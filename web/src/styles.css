@@ -617,3 +617,10 @@ svg .node:focus-visible > path:nth-of-type(2) { stroke-width: 3; stroke-opacity:
 .app .chat-wrap .copilotKitInput textarea { color: var(--app-text); }
 .app .chat-wrap .copilotKitInput textarea::placeholder { color: var(--app-muted); opacity: 1; }
 .app .chat-wrap .copilotKitInput button { color: var(--app-muted); }
+.sequence { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 1; }
+.sequence svg { display: block; margin: 0 auto; }
+.seq-participant, .seq-step { cursor: pointer; }
+.seq-step:hover rect { fill: color-mix(in srgb, var(--amber) 6%, transparent); }
+.flow-bar .seg-control button { color: var(--c-fde68a); }
+.flow-bar .seg-control button.on { background: var(--c-5a4613); color: var(--text); }
+.stage > .view-title, .stage > .flow-bar, .stage > .legend, .stage > .rev-banner { z-index: 2; }

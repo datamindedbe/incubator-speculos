@@ -13,7 +13,7 @@
 
 use crate::format::relationship_id;
 use crate::model::{
-    slugify, ContextPattern, Element, Flow, FlowStep, Interaction, Kind, Model, Relationship, Status, SubdomainType, TermKind,
+    slugify, ContextPattern, Element, Flow, FlowStep, FlowStyle, Interaction, Kind, Model, Relationship, Status, SubdomainType, TermKind,
 };
 
 use crate::resolve::{resolve, resolve_context};
@@ -152,6 +152,9 @@ pub enum Op {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// `diagram` or `sequence`. Left out: keep the flow's current style.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<FlowStyle>,
         steps: Vec<FlowStep>,
     },
     RemoveFlow {
@@ -608,9 +611,11 @@ pub fn apply_op(model: &mut Model, op: &Op) -> Result<Change, OpError> {
             id,
             name,
             description,
+            style,
             steps,
         } => {
             let fid = id.clone().unwrap_or_else(|| slugify(name));
+            let existing_style = model.flows.iter().find(|f| f.id == fid).map(|f| f.style);
             let mut resolved = vec![];
             for s in steps {
                 resolved.push(FlowStep {
@@ -623,6 +628,7 @@ pub fn apply_op(model: &mut Model, op: &Op) -> Result<Change, OpError> {
                 id: fid.clone(),
                 name: name.clone(),
                 description: blank_to_none(description.clone()),
+                style: style.or(existing_style).unwrap_or_default(),
                 steps: resolved,
             };
             if let Some(existing) = model.flows.iter_mut().find(|f| f.id == fid) {

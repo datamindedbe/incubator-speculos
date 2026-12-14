@@ -32,8 +32,8 @@
 
 use crate::format::{relationship_id, FormatError};
 use crate::model::{
-    slugify, BoundedContext, ContextPattern, ContextRelation, Element, Flow, FlowStep, Interaction, Kind, Model, Relationship, Status,
-    SubdomainType, Term, TermKind, TermRelation,
+    slugify, BoundedContext, ContextPattern, ContextRelation, Element, Flow, FlowStep, FlowStyle, Interaction, Kind, Model, Relationship,
+    Status, SubdomainType, Term, TermKind, TermRelation,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -331,6 +331,7 @@ struct RawFlow {
     id: String,
     title: Option<String>,
     description: Option<String>,
+    style: FlowStyle,
     steps: Vec<RawStep>,
     file: String,
 }
@@ -769,6 +770,7 @@ impl Parser<'_> {
             id,
             title: None,
             description: None,
+            style: FlowStyle::Diagram,
             steps: vec![],
             file: self.file.to_string(),
         };
@@ -784,12 +786,20 @@ impl Parser<'_> {
                     self.i += 1;
                     f.description = Some(self.prop_string()?);
                 }
+                Some(Tok::Id(w)) if w == "variant" && matches!(self.peek_at(1), Some(Tok::Id(_))) => {
+                    self.i += 1;
+                    f.style = match self.ident()?.as_str() {
+                        "sequence" => FlowStyle::Sequence,
+                        "diagram" => FlowStyle::Diagram,
+                        v => return Err(self.err(format!("unknown dynamic view variant `{v}` (diagram or sequence)"))),
+                    };
+                }
                 Some(Tok::Id(_)) => {
                     let line = self.line();
                     let from = self.path()?;
                     if !self.eat("->") {
                         return Err(self.err(format!(
-                            "speculos reads only `title`, `description` and `a -> b \"label\"` steps in a dynamic view, found {}",
+                            "speculos reads only `title`, `description`, `variant` and `a -> b \"label\"` steps in a dynamic view, found {}",
                             self.describe()
                         )));
                     }
@@ -1179,6 +1189,7 @@ pub fn read(files: &[(String, String)]) -> Result<Model, FormatError> {
             id: flow_id_from_view(&f.id),
             name: f.title.clone().unwrap_or_else(|| f.id.clone()),
             description: f.description.clone(),
+            style: f.style,
             steps,
         });
     }
@@ -1588,6 +1599,9 @@ fn flow_block(out: &mut String, f: &Flow, names: &Names) -> Result<(), FormatErr
     let _ = writeln!(out, "    title {}", q(&f.name));
     if let Some(d) = &f.description {
         let _ = writeln!(out, "    description {}", q(d));
+    }
+    if f.style == FlowStyle::Sequence {
+        let _ = writeln!(out, "    variant sequence");
     }
     for s in &f.steps {
         let end = |id: &str| {

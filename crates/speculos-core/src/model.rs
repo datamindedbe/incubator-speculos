@@ -260,12 +260,31 @@ pub struct FlowStep {
     pub label: Option<String>,
 }
 
+/// How a flow is drawn. Both show the same numbered steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FlowStyle {
+    /// Numbered arrows on the boxes of the current view (a collaboration diagram).
+    #[default]
+    Diagram,
+    /// Participants across the top, one arrow per step going down.
+    Sequence,
+}
+
+impl FlowStyle {
+    pub fn is_default(&self) -> bool {
+        *self == FlowStyle::Diagram
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Flow {
     pub id: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "FlowStyle::is_default")]
+    pub style: FlowStyle,
     #[serde(default)]
     pub steps: Vec<FlowStep>,
 }

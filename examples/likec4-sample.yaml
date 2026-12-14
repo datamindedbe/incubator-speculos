@@ -146,6 +146,7 @@ flows:
   - id: checkout
     name: Checkout
     description: From cart to payment
+    style: sequence
     steps:
       - from: customer
         to: web

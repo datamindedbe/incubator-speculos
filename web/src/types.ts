@@ -103,6 +103,8 @@ export interface Flow {
   id: string;
   name: string;
   description?: string;
+  /** How it is drawn: numbered arrows on the boxes (default) or a sequence diagram. */
+  style?: 'diagram' | 'sequence';
   steps: FlowStep[];
 }
 

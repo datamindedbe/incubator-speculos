@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, connect, type Diff, type ServerMessage } from './api';
+import { api, connect, report, type Diff, type ServerMessage } from './api';
+import { Sequence } from './Sequence';
 import { Canvas, type CanvasHandle } from './Canvas';
 import { Icon } from './icons';
 import { layoutView, type Layout } from './layout';
@@ -332,9 +333,10 @@ export default function App() {
   };
 
   const copyMermaid = async () => {
-    const text = await api.exportText('mermaid', viewKey);
+    const seq = flow?.style === 'sequence';
+    const text = await api.exportText('mermaid', viewKey, seq ? flow.id : undefined);
     await navigator.clipboard.writeText(text).catch(() => {});
-    flash('Mermaid flowchart copied to the clipboard');
+    flash(`Mermaid ${seq ? 'sequence diagram' : 'flowchart'} copied to the clipboard`);
   };
 
   return (
@@ -470,6 +472,9 @@ export default function App() {
       </aside>
 
       <main className="stage">
+        {flow?.style === 'sequence' && view?.flow && model && (
+          <Sequence steps={view.flow} nodes={view.nodes} model={model} paint={paint} step={flowStep} selected={selected} onStep={setFlowStep} onSelect={setSelected} />
+        )}
         <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={viewKey} paint={paint} selected={selected} flow={view?.flow} flowStep={flowStep} diff={view?.diff} onSelect={setSelected} onZoom={navigate} focus={focus} />
         {view && (
           <div className="view-title">
@@ -503,6 +508,20 @@ export default function App() {
               {view?.flow && flowStep > 0 && !view.flow[flowStep - 1]?.edge && <span className="muted"> (not visible in this view)</span>}
             </div>
             <button className="icon-btn" aria-label="Next step" title="Next step" onClick={() => setFlowStep((s) => Math.min(flow.steps.length, s + 1))}>›</button>
+            <div className="seg-control" role="radiogroup" aria-label="Draw the flow as">
+              {(['diagram', 'sequence'] as const).map((st) => (
+                <button
+                  key={st}
+                  role="radio"
+                  aria-checked={(flow.style ?? 'diagram') === st}
+                  className={(flow.style ?? 'diagram') === st ? 'on' : ''}
+                  disabled={!!rev}
+                  onClick={() => api.ops([{ op: 'flow', id: flow.id, name: flow.name, description: flow.description, style: st, steps: flow.steps }]).catch(report)}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
             <button className="icon-btn" aria-label="Close flow" title="Close flow" onClick={() => (setFlowId(''), setFlowStep(0))}>×</button>
           </div>
         )}

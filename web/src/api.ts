@@ -30,8 +30,8 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, speaker, source: 'keyboard' }),
     }).then(json),
-  exportText: (format: string, view?: string) =>
-    fetch(`/api/export?format=${format}${view ? `&view=${encodeURIComponent(view)}` : ''}`).then((r) => r.text()),
+  exportText: (format: string, view?: string, flow?: string) =>
+    fetch(`/api/export?format=${format}${view ? `&view=${encodeURIComponent(view)}` : ''}${flow ? `&flow=${encodeURIComponent(flow)}` : ''}`).then((r) => r.text()),
 };
 
 export interface Commit {

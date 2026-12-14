@@ -209,6 +209,9 @@ enum Cmd {
         steps: Vec<String>,
         #[arg(long, short = 'd')]
         desc: Option<String>,
+        /// How to draw it: diagram (numbered arrows on the boxes) or sequence
+        #[arg(long)]
+        style: Option<String>,
     },
     /// Add or update a bounded context
     Context {
@@ -331,6 +334,9 @@ enum Cmd {
         format: String,
         #[arg(long, default_value = "landscape")]
         view: String,
+        /// With mermaid: a sequence flow, drawn at the level of --view
+        #[arg(long)]
+        flow: Option<String>,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -732,13 +738,20 @@ async fn run() -> Result<()> {
             .await?
         }
         Cmd::Move { target, parent } => ctx.mutate(vec![Op::Move { target, parent }], "cli").await?,
-        Cmd::Flow { name, steps, desc } => {
+        Cmd::Flow { name, steps, desc, style } => {
             let steps = steps.iter().map(|s| parse_step(s)).collect::<Result<Vec<_>>>()?;
+            let style = style
+                .map(|s| {
+                    serde_json::from_value(serde_json::Value::String(s.clone()))
+                        .map_err(|_| anyhow!("unknown style `{s}` (diagram or sequence)"))
+                })
+                .transpose()?;
             ctx.mutate(
                 vec![Op::Flow {
                     id: None,
                     name,
                     description: desc,
+                    style,
                     steps,
                 }],
                 "cli",
@@ -962,6 +975,7 @@ async fn run() -> Result<()> {
         Cmd::Export {
             format: f,
             view: v,
+            flow,
             output,
         } => {
             let m = workspace::load(&ctx.file)?;
@@ -974,7 +988,7 @@ async fn run() -> Result<()> {
                 "structurizr" | "dsl" => export::structurizr(&m),
                 "mermaid" => {
                     let kind = ViewKind::parse(&v).map_err(|e| anyhow!(e))?;
-                    export::mermaid(&view::compute(&m, &kind, Lens::All, None)?)
+                    export::mermaid_for(&m, &kind, flow.as_deref())?
                 }
                 other => bail!("unknown format `{other}` (yaml, json, outline, glossary, owl, mermaid, structurizr)"),
             };

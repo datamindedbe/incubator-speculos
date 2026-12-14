@@ -1,8 +1,8 @@
 //! Text renderings: an outline for humans and agents, and exports to other
 //! diagram-as-code tools (Mermaid C4, Structurizr DSL).
 
-use crate::model::{Element, Interaction, Kind, Model, Status, Term};
-use crate::view::View;
+use crate::model::{Element, FlowStyle, Interaction, Kind, Model, Status, Term};
+use crate::view::{Lens, View, ViewError, ViewKind};
 use std::fmt::Write;
 
 fn element_line(e: &Element) -> String {
@@ -286,6 +286,45 @@ fn first_sentence(s: &str, max: usize) -> String {
     }
 }
 
+/// Mermaid sequence diagram of the flow highlighted in `view`, at that view's level.
+///
+/// Participants are the view's nodes in order of first appearance. Returns
+/// `None` when the view was computed without a flow.
+pub fn mermaid_sequence(view: &View, title: &str) -> Option<String> {
+    let steps = view.flow.as_ref()?;
+    let name = |id: &str| view.nodes.iter().find(|n| n.id == id).map_or(id.to_string(), |n| n.name.clone());
+    let mut out = format!("---\ntitle: \"{}\"\n---\nsequenceDiagram\n  autonumber\n", q(title));
+    let mut seen: Vec<&str> = vec![];
+    for s in steps {
+        for id in [s.from.as_str(), s.to.as_str()] {
+            if !seen.contains(&id) {
+                seen.push(id);
+                let _ = writeln!(out, "  participant {} as {}", mermaid_id(id), q(&name(id)).replace([';', '#'], " "));
+            }
+        }
+    }
+    for s in steps {
+        let label = s.label.as_deref().map(|l| q(l).replace([';', '#'], " ")).unwrap_or_default();
+        let _ = writeln!(out, "  {}->>{}: {label}", mermaid_id(&s.from), mermaid_id(&s.to));
+    }
+    Some(out)
+}
+
+/// Mermaid for a view, or for `flow` drawn at that view's level when the flow
+/// is a sequence.
+///
+/// # Errors
+///
+/// Fails when the view cannot be computed (an unknown element or context).
+pub fn mermaid_for(model: &Model, kind: &ViewKind, flow: Option<&str>) -> Result<String, ViewError> {
+    let f = flow.and_then(|id| model.flows.iter().find(|f| f.id == id));
+    let view = crate::view::compute(model, kind, Lens::All, f.map(|f| f.id.as_str()))?;
+    Ok(match f {
+        Some(f) if f.style == FlowStyle::Sequence => mermaid_sequence(&view, &f.name).unwrap_or_default(),
+        _ => mermaid(&view),
+    })
+}
+
 /// Mermaid diagram for a computed view.
 ///
 /// C4 views become a flowchart, not Mermaid's C4 diagram type: that one is
@@ -445,6 +484,31 @@ mod tests {
     use super::*;
     use crate::ops::{apply_all, parse_ops};
     use crate::view::{compute, Lens, ViewKind};
+
+    #[test]
+    fn mermaid_sequence_flows_at_the_view_level() {
+        let ops = parse_ops(
+            r#"[
+          {"op":"add","kind":"person","name":"Customer"},
+          {"op":"add","kind":"system","name":"Shop"},
+          {"op":"add","kind":"container","name":"Web","in":"shop"},
+          {"op":"add","kind":"container","name":"API","in":"shop"},
+          {"op":"flow","name":"Buy","style":"sequence","steps":[{"from":"customer","to":"web","label":"Opens; pays"},{"from":"web","to":"api"}]},
+          {"op":"flow","name":"Buy","steps":[{"from":"customer","to":"web","label":"Opens; pays"},{"from":"web","to":"api"}]}
+        ]"#,
+        )
+        .unwrap();
+        let m = apply_all(&Model::new("Shop"), &ops).unwrap().0;
+        // Replacing the flow without a style keeps the style it had.
+        assert_eq!(m.flows[0].style, FlowStyle::Sequence);
+        let out = mermaid_for(&m, &ViewKind::Containers("shop".into()), Some("buy")).unwrap();
+        assert!(out.contains("sequenceDiagram\n  autonumber\n"), "{out}");
+        assert!(out.contains("participant web as Web"), "{out}");
+        assert!(out.contains("customer->>web: Opens  pays\n  web->>api: \n"), "{out}");
+        // On the landscape both containers are the shop: the step is a self-message.
+        let out = mermaid_for(&m, &ViewKind::Landscape, Some("buy")).unwrap();
+        assert!(out.contains("shop->>shop"), "{out}");
+    }
 
     #[test]
     fn mermaid_c4_views_are_flowcharts_with_short_labels() {

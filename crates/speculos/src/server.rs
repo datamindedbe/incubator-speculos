@@ -502,6 +502,8 @@ struct ExportQuery {
     format: String,
     #[serde(default)]
     view: Option<String>,
+    #[serde(default)]
+    flow: Option<String>,
 }
 
 async fn get_export(State(s): State<Shared>, Query(q): Query<ExportQuery>) -> Response {
@@ -528,8 +530,8 @@ async fn get_export(State(s): State<Shared>, Query(q): Query<ExportQuery>) -> Re
                 Ok(k) => k,
                 Err(e) => return bad(StatusCode::BAD_REQUEST, json!({"error": e})),
             };
-            match view::compute(&s.model, &kind, Lens::All, None) {
-                Ok(v) => export::mermaid(&v),
+            match export::mermaid_for(&s.model, &kind, q.flow.as_deref()) {
+                Ok(t) => t,
                 Err(e) => return bad(StatusCode::NOT_FOUND, json!({"error": e.to_string()})),
             }
         }

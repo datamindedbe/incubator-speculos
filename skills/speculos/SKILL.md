@@ -125,7 +125,7 @@ speculos apply - <<'EOF'
   {"op":"add","kind":"container","name":"Orders DB","in":"shop","type":"database","technology":"PostgreSQL"},
   {"op":"relate","from":"order-service","to":"orders-db","label":"Stores orders","technology":"SQL"},
   {"op":"update","target":"order-service","set":{"team":"Checkout","status":"existing"}},
-  {"op":"flow","name":"Checkout","steps":[{"from":"customer","to":"storefront","label":"Pays"},{"from":"storefront","to":"order-service","label":"Places order"}]}
+  {"op":"flow","name":"Checkout","style":"sequence","steps":[{"from":"customer","to":"storefront","label":"Pays"},{"from":"storefront","to":"order-service","label":"Places order"}]}
 ]
 EOF
 ```
@@ -133,7 +133,10 @@ EOF
 Other operations: `remove` (`target`, cascades to children and
 relationships), `move` (`target`, `in`), `unrelate` (`from`+`to` or `id`),
 `updateRelationship` (`from`+`to` or `id`, `set`), `meta` (`name`,
-`description`), `removeFlow` (`target`). Use `--dry-run` to validate first.
+`description`), `removeFlow` (`target`). A flow's `style` is `diagram`
+(numbered arrows on the boxes, the default) or `sequence` (a sequence
+diagram); left out, a replaced flow keeps its style. Use `--dry-run` to
+validate first.
 
 Single changes have shortcuts:
 
@@ -190,6 +193,7 @@ understand a sentence; add `--apply` to apply it.
 
 ```bash
 speculos export mermaid --view containers:shop   # Mermaid flowchart, C4 styled
+speculos export mermaid --view containers:shop --flow checkout   # a sequence flow as a sequenceDiagram
 speculos export structurizr                      # Structurizr DSL
 speculos export outline
 speculos export glossary

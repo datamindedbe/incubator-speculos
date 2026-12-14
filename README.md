@@ -35,7 +35,7 @@ derived, checked and styled instead of drawn:
 | **Ownership** | `team` | **Colour by team** shows Conway's law at a glance. |
 | **Views as queries** | `landscape`, `context:<system>`, `containers:<system>`, `components:<container>` | Views are computed, never drawn, so they can't contradict each other. |
 | **Relationship roll-up** | Model a relationship once, between the most detailed elements you know | It shows up between their containers and systems in every higher view, merged and counted. |
-| **Flows** | Ordered steps over relationships | Walk through a use case step by step, on any view (dynamic views). |
+| **Flows** | Ordered steps over relationships, drawn on the diagram or as a sequence diagram | Walk through a use case step by step, on any view (dynamic views). |
 | **Lint** | Orphans, missing labels or technology, unknown types, status mismatches, flow steps that don't follow a relationship | The model stays a trustworthy shared reference. |
 | **Deterministic layout** | ELK layered layout with orthogonal routing and nested boundaries | The same model always gives the same picture, so people can build a mental map. |
 
@@ -50,7 +50,8 @@ derived, checked and styled instead of drawn:
 - semantic zoom: double-click a system to open its containers, a container to
   open its components, with animated transitions; the layout eases into
   place when the model changes live;
-- flow playback with numbered steps; hovering highlights a node's neighbours;
+- flow playback with numbered steps, on the diagram or as a sequence
+  diagram at the level of the current view; hovering highlights a node's neighbours;
 - search with ⌘K or `/`: jump to any element, view, bounded context, term or
   flow;
 - exports to SVG, Mermaid and Structurizr DSL.
@@ -339,7 +340,7 @@ speculos add <kind> <name> [--in P] [--type T] [--tech T] [-d D] [--team T] [--s
 speculos relate <from> <to> [label] [--tech T] [-i sync|async|data]
 speculos update <target> [--name] [--type] [--tech] [-d] [--team] [--status] [--context C]
 speculos remove <target> | unrelate <from> <to> | move <target> --in <parent>
-speculos flow <name> --step "a>b:label" ...
+speculos flow <name> --step "a>b:label" ... [--style diagram|sequence]
 speculos context <name> [-t core|supporting|generic] [-d D] [--namespace IRI] [--remove]
 speculos map <upstream> <downstream> -p open-host-service -p conformist ...
 speculos define <name> [definition] [-c context] [-k kind] [-a alias] [--avoid W] [--aggregate T] [--is-a T] [--maps-to T]
