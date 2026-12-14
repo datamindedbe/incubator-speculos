@@ -619,6 +619,8 @@ svg .node:focus-visible > path:nth-of-type(2) { stroke-width: 3; stroke-opacity:
 .app .chat-wrap .copilotKitInput button { color: var(--app-muted); }
 .sequence { position: absolute; inset: 0; overflow: auto; background: var(--bg); z-index: 1; }
 .sequence svg { display: block; margin: 0 auto; }
+.seq-head { position: sticky; top: 0; z-index: 1; display: block; background: linear-gradient(var(--bg) 85%, transparent); }
+.sequence > svg { display: block; }
 .seq-participant, .seq-step { cursor: pointer; }
 .seq-step:hover rect { fill: color-mix(in srgb, var(--amber) 6%, transparent); }
 .flow-bar .seg-control button { color: var(--c-fde68a); }

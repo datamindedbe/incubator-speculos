@@ -31,27 +31,34 @@ export function Sequence({ steps, nodes, model, paint, step, selected, onStep, o
   const x = (id: string) => 40 + ids.indexOf(id) * COL + COL / 2;
   // Self-step labels run to the right of their lifeline, so leave room for the longest one.
   const width = Math.max(80 + ids.length * COL, ...steps.filter((s) => s.from === s.to).map((s) => x(s.from) + 56 + (s.label?.length ?? 0) * 7));
-  const height = TOP + HEAD + 30 + steps.length * ROW + 40;
+
+  const head = TOP + HEAD; // the sticky header: room for the view title, then the participant boxes
+  const body = 30 + steps.length * ROW + 120; // bottom room so the flow bar does not cover the last step
 
   return (
     <div className="sequence">
-      <svg width={width} height={height} fontFamily={FONT}>
+      <svg className="seq-head" width={width} height={head} fontFamily={FONT}>
+        {ids.map((id) => (
+          <g key={id} className="seq-participant" onClick={() => onSelect(id)}>
+            <rect x={x(id) - COL / 2 + 10} y={TOP} width={COL - 20} height={HEAD - 10} rx={10} fill="var(--c-0f1729)" stroke={color(id)} strokeWidth={selected === id ? 2.5 : 1.4} />
+            <text x={x(id)} y={TOP + (HEAD - 10) / 2 + 5} textAnchor="middle" fill="var(--text)" fontSize={13} fontWeight={650}>
+              <title>{name(id)}</title>
+              {name(id).length > 22 ? `${name(id).slice(0, 21)}…` : name(id)}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <svg width={width} height={body} fontFamily={FONT}>
         <defs>
           <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="context-stroke" />
           </marker>
         </defs>
         {ids.map((id) => (
-          <g key={id} className="seq-participant" onClick={() => onSelect(id)}>
-            <line x1={x(id)} x2={x(id)} y1={TOP + HEAD} y2={height - 20} stroke="var(--line-2)" strokeDasharray="4 4" />
-            <rect x={x(id) - COL / 2 + 10} y={TOP} width={COL - 20} height={HEAD - 10} rx={10} fill="var(--c-0f1729)" stroke={color(id)} strokeWidth={selected === id ? 2.5 : 1.4} />
-            <text x={x(id)} y={TOP + (HEAD - 10) / 2 + 5} textAnchor="middle" fill="var(--text)" fontSize={13} fontWeight={650}>
-              {name(id).length > 22 ? `${name(id).slice(0, 21)}…` : name(id)}
-            </text>
-          </g>
+          <line key={id} x1={x(id)} x2={x(id)} y1={0} y2={body - 100} stroke="var(--line-2)" strokeDasharray="4 4" />
         ))}
         {steps.map((s, i) => {
-          const y = TOP + HEAD + 30 + i * ROW + ROW / 2;
+          const y = 30 + i * ROW + ROW / 2;
           const current = step === s.index;
           const stroke = current ? 'var(--amber)' : 'var(--muted)';
           const a = x(s.from);
