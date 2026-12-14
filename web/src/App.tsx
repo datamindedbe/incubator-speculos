@@ -505,7 +505,7 @@ export default function App() {
             <button className="icon-btn" aria-label="Previous step" title="Previous step" onClick={() => setFlowStep((s) => Math.max(1, s - 1))}>‹</button>
             <div className="flow-step">
               <b>{flowStep}</b>/{flow.steps.length} {flow.steps[flowStep - 1]?.label ?? ''}
-              {view?.flow && flowStep > 0 && !view.flow[flowStep - 1]?.edge && <span className="muted"> (not visible in this view)</span>}
+              {view?.flow && flow.style !== 'sequence' && flowStep > 0 && !view.flow[flowStep - 1]?.edge && <span className="muted"> (not visible in this view)</span>}
             </div>
             <button className="icon-btn" aria-label="Next step" title="Next step" onClick={() => setFlowStep((s) => Math.min(flow.steps.length, s + 1))}>›</button>
             <div className="seg-control" role="radiogroup" aria-label="Draw the flow as">

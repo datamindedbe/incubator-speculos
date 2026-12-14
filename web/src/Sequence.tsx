@@ -29,7 +29,8 @@ export function Sequence({ steps, nodes, model, paint, step, selected, onStep, o
     return n ? accent(n, paint) : 'var(--muted)';
   };
   const x = (id: string) => 40 + ids.indexOf(id) * COL + COL / 2;
-  const width = 80 + ids.length * COL;
+  // Self-step labels run to the right of their lifeline, so leave room for the longest one.
+  const width = Math.max(80 + ids.length * COL, ...steps.filter((s) => s.from === s.to).map((s) => x(s.from) + 56 + (s.label?.length ?? 0) * 7));
   const height = TOP + HEAD + 30 + steps.length * ROW + 40;
 
   return (
