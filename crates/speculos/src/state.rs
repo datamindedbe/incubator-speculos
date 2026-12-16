@@ -83,6 +83,22 @@ pub struct Settings {
     pub ollama_model: String,
     /// WebSocket URL of the voice service, used by browsers to stream audio.
     pub voice_url: String,
+    /// What this server offers, for the UI. Set by the server; ignored when a
+    /// client sends settings.
+    #[serde(default, skip_deserializing)]
+    pub offers: Offers,
+}
+
+/// Transcription engines and the language model this server can use.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offers {
+    /// The local voice service (`voice/`).
+    pub local_voice_url: String,
+    /// The server's own Scribe relay, when it has an ElevenLabs key.
+    pub scribe_voice_url: Option<String>,
+    /// The LLM interpreter's backend and model, for display.
+    pub llm: String,
 }
 
 impl Default for Settings {
@@ -93,6 +109,7 @@ impl Default for Settings {
             ollama_url: std::env::var("SPECULOS_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into()),
             ollama_model: std::env::var("SPECULOS_OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:7b".into()),
             voice_url: std::env::var("SPECULOS_VOICE_URL").unwrap_or_else(|_| "ws://127.0.0.1:4322".into()),
+            offers: Offers::default(),
         }
     }
 }
@@ -280,7 +297,8 @@ impl Session {
         }
     }
 
-    pub fn set_settings(&mut self, s: Settings) {
+    pub fn set_settings(&mut self, mut s: Settings) {
+        s.offers = std::mem::take(&mut self.settings.offers);
         self.settings = s;
         self.send(json!({"type": "settings", "settings": self.settings}));
     }

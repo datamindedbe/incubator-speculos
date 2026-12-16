@@ -6,6 +6,7 @@
 
 mod git;
 mod llm;
+mod scribe;
 mod server;
 mod state;
 mod workspace;
@@ -93,6 +94,17 @@ enum Cmd {
         /// AG-UI endpoint of the chat agent (see agent/); shows the Chat tab
         #[arg(long, env = "SPECULOS_AGENT_URL")]
         agent: Option<String>,
+        /// ElevenLabs API key: transcribe voice with Scribe v3 Live through
+        /// this server instead of the local voice service
+        #[arg(long, env = "ELEVENLABS_API_KEY", hide_env_values = true)]
+        elevenlabs_key: Option<String>,
+        /// OpenRouter API key: run the LLM interpreter on OpenRouter instead
+        /// of a local Ollama
+        #[arg(long, env = "OPENROUTER_API_KEY", hide_env_values = true)]
+        openrouter_key: Option<String>,
+        /// Model for the LLM interpreter on OpenRouter [default: anthropic/claude-sonnet-5.5]
+        #[arg(long, env = "SPECULOS_LLM_MODEL")]
+        llm_model: Option<String>,
     },
     /// Print the model as an outline (the best way for an agent to read it)
     Show {
@@ -566,6 +578,9 @@ async fn run() -> Result<()> {
             branch,
             checkout,
             agent,
+            elevenlabs_key,
+            openrouter_key,
+            llm_model,
         } => {
             let file = match &repo {
                 Some(url) => {
@@ -594,6 +609,9 @@ async fn run() -> Result<()> {
                 settings,
                 remote: repo,
                 agent,
+                elevenlabs_key,
+                openrouter_key,
+                llm_model,
             })
             .await?;
         }

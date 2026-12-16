@@ -1,4 +1,4 @@
-//! Optional LLM interpreter backed by a local Ollama server.
+//! Optional LLM interpreter, backed by a local Ollama server or by OpenRouter.
 //!
 //! The rule-based interpreter handles explicit commands deterministically. For
 //! free-form discussion ("we'll probably put a queue between checkout and
@@ -42,9 +42,64 @@ Respond with JSON: {"ops": [...]} where each op is one of
 {"op":"update","target":"<element id>","set":{"context":"<context id>"}}
 Use {"ops": []} when nothing should change."#;
 
-pub async fn interpret(url: &str, model_name: &str, model: &Model, segments: &[Segment]) -> Result<Vec<Op>> {
+/// OpenRouter's OpenAI-compatible chat endpoint.
+const OPENROUTER: &str = "https://openrouter.ai/api/v1/chat/completions";
+
+/// Model used on OpenRouter unless `--llm-model` says otherwise.
+pub const OPENROUTER_MODEL: &str = "anthropic/claude-sonnet-5.5";
+
+/// Where the interpreter's language model runs.
+pub enum Backend {
+    /// A local Ollama server; URL and model come from the settings.
+    Ollama { url: String, model: String },
+    /// OpenRouter, with the server's API key.
+    OpenRouter { key: std::sync::Arc<str>, model: String },
+}
+
+/// Asks the language model which operations the conversation implies.
+///
+/// # Errors
+///
+/// Fails when the backend cannot be reached or answers with something other
+/// than a chat response. Operations that do not apply are dropped, not errors.
+pub async fn interpret(backend: &Backend, model: &Model, segments: &[Segment]) -> Result<Vec<Op>> {
     let conversation: String = segments.iter().map(|s| format!("{}: {}\n", s.speaker, s.text)).collect();
     let user = format!("Current model:\n{}\nConversation:\n{}", export::outline(model), conversation);
+    let content = match backend {
+        Backend::Ollama { url, model } => ollama(url, model, &user).await?,
+        Backend::OpenRouter { key, model } => openrouter(key, model, &user).await?,
+    };
+    Ok(validate(model, &content))
+}
+
+async fn openrouter(key: &str, model_name: &str, user: &str) -> Result<String> {
+    let body = json!({
+        "model": model_name,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+    });
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
+    let resp = client
+        .post(OPENROUTER)
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| anyhow!("cannot reach OpenRouter: {e}"))?;
+    let status = resp.status();
+    let resp: serde_json::Value = resp.json().await?;
+    if !status.is_success() {
+        return Err(anyhow!("OpenRouter {status}: {}", resp["error"]["message"].as_str().unwrap_or("no details")));
+    }
+    let content = resp["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or_else(|| anyhow!("unexpected OpenRouter response"))?;
+    // Some models wrap JSON in a code fence despite response_format.
+    Ok(content.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").to_string())
+}
+
+async fn ollama(url: &str, model_name: &str, user: &str) -> Result<String> {
     let body = json!({
         "model": model_name,
         "stream": false,
@@ -65,7 +120,7 @@ pub async fn interpret(url: &str, model_name: &str, model: &Model, segments: &[S
     let content = resp["message"]["content"]
         .as_str()
         .ok_or_else(|| anyhow!("unexpected Ollama response"))?;
-    Ok(validate(model, content))
+    Ok(content.to_string())
 }
 
 /// Parse the model's answer and keep only operations that apply cleanly, in order.

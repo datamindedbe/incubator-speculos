@@ -416,7 +416,7 @@ export function Issues({ issues, onSelect }: { issues: Issue[]; onSelect: (id: s
 export function VoicePanel({ model, settings, transcript, suggestions }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[] }) {
   const lex = useMemo(() => lexicon(model), [model]);
   const [name, setName] = useState(() => localStorage.getItem('speculos.name') ?? '');
-  const [mode, setMode] = useState<VoiceMode>('personal');
+  const [mode, setMode] = useState<VoiceMode>('room');
   const [status, setStatus] = useState<string>('idle');
   const [level, setLevel] = useState(0);
   const [text, setText] = useState('');
@@ -439,9 +439,12 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
     }
     if (!settings) return;
     try {
-      session.current = await startVoice(settings.voiceUrl, name || 'Guest', mode, {
+      session.current = await startVoice(settings.voiceUrl, mode === 'room' ? 'Room' : name || 'Guest', mode, {
         onLevel: setLevel,
-        onStatus: (s, d) => setStatus(d ? `${s}: ${d}` : s),
+        onStatus: (s, d) => setStatus((prev) => (s === 'closed' && prev.startsWith('error') ? prev : d ? `${s}: ${d}` : s)),
+        onMessage: (m) => {
+          if (m.type === 'error') setStatus(`error: ${m.error}`);
+        },
       });
     } catch (e) {
       setStatus(`error: ${e instanceof Error ? e.message : e}`);
@@ -461,27 +464,44 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
   return (
     <div className="voice">
       <div className="voice-join">
-        <input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} disabled={!!session.current} />
-        <select value={mode} onChange={(e) => setMode(e.target.value as VoiceMode)} disabled={!!session.current} title="Personal: this microphone is you. Room: one microphone, many voices, speakers are told apart automatically.">
-          <option value="personal">My microphone</option>
+        <select value={mode} onChange={(e) => setMode(e.target.value as VoiceMode)} disabled={!!session.current} title="Room: one microphone, many voices, speakers are told apart automatically. Personal: this microphone is you.">
           <option value="room">Room microphone</option>
+          <option value="personal">My microphone</option>
         </select>
+        {mode === 'personal' && <input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} disabled={!!session.current} />}
         <button className={`btn mic${live ? ' live' : ''}`} onClick={toggle}>
           <span className="meter" style={{ transform: `scaleY(${Math.min(1, level * 8)})` }} />
           {session.current ? 'Leave' : 'Join'}
         </button>
       </div>
-      <div className="voice-status muted small">{status === 'idle' ? 'Voice is processed locally by the speculOS voice service.' : status}</div>
+      <div className="voice-status muted small">{status === 'idle' ? (settings?.voiceUrl.includes('/api/voice') ? 'Voice is sent to ElevenLabs Scribe for transcription.' : 'Voice is processed locally by the speculOS voice service.') : status}</div>
 
       {settings && (
         <div className="voice-settings">
+          {settings.offers?.scribeVoiceUrl && (
+            <label>
+              Transcription
+              <select
+                value={settings.voiceUrl === settings.offers.scribeVoiceUrl ? 'scribe' : 'local'}
+                disabled={!!session.current}
+                onChange={(e) => {
+                  const o = settings.offers!;
+                  const voiceUrl = e.target.value === 'scribe' ? o.scribeVoiceUrl! : o.localVoiceUrl;
+                  api.settings({ ...settings, voiceUrl }).catch(report);
+                }}
+              >
+                <option value="scribe">ElevenLabs Scribe (cloud)</option>
+                <option value="local">local voice service</option>
+              </select>
+            </label>
+          )}
           <label>
             Interpreter
             <select value={settings.interpreter} onChange={(e) => api.settings({ ...settings, interpreter: e.target.value as Settings['interpreter'] }).catch(report)}>
               <option value="off">off (agent reads transcript)</option>
               <option value="rules">rules (deterministic)</option>
-              <option value="llm">local LLM</option>
-              <option value="hybrid">rules + local LLM</option>
+              <option value="llm">LLM ({settings.offers?.llm ?? 'local'})</option>
+              <option value="hybrid">rules + LLM ({settings.offers?.llm ?? 'local'})</option>
             </select>
           </label>
           <label className="check">

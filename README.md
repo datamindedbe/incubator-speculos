@@ -251,6 +251,22 @@ recognised in parallel on a thread pool, so people talking **at the same
 time** on separate microphones are transcribed independently. Everything runs
 on your machine; no audio leaves it.
 
+#### Voice through ElevenLabs Scribe
+
+Instead of the local voice service, the server can transcribe with
+[Scribe v3 Live](https://elevenlabs.io/blog/scribe-v3). Audio then leaves your
+machine. Start the server with an ElevenLabs API key:
+
+```bash
+ELEVENLABS_API_KEY=... speculos serve    # macOS: "$(security find-generic-password -s elevenlabs-api-key -w)"
+```
+
+The Voice tab then streams to `/api/voice/listen` on the server, which relays
+the audio to Scribe. In **Room microphone** mode Scribe tells the voices apart
+and picks up names when people introduce themselves; in **My microphone** mode
+every turn is yours. Element names are sent as key terms so Scribe spells them
+right. Measurements and limits are in [voice/spikes/README.md](voice/spikes/README.md).
+
 Other ways to feed audio:
 
 ```bash
@@ -268,7 +284,7 @@ Voice tab:
 | mode | what it does |
 |---|---|
 | `rules` (default) | Deterministic grammar in `speculos-core`. Understands commands and common phrasing: “add a postgres database called orders db in the shop”, “the web app calls the order service over https”, “the order service publishes events to the order events queue”, “mark the legacy importer as deprecated”, “the billing service is owned by the payments team”, “zoom into the shop”, “go back”, “undo that”. Names are matched fuzzily, filler words are ignored, and common recognition errors (“cue” → queue) are corrected. |
-| `llm` | A local model through [Ollama](https://ollama.com) reads the conversation and proposes operations for free-form discussion. Set `SPECULOS_OLLAMA_URL` / `SPECULOS_OLLAMA_MODEL` (default `qwen2.5:7b`). |
+| `llm` | A language model reads the conversation and proposes operations for free-form discussion. With `OPENROUTER_API_KEY` set it runs on [OpenRouter](https://openrouter.ai) (`--llm-model`, default `anthropic/claude-sonnet-5.5`), and the conversation and the model outline leave your machine. Otherwise it uses a local [Ollama](https://ollama.com): set `SPECULOS_OLLAMA_URL` / `SPECULOS_OLLAMA_MODEL` (default `qwen2.5:7b`). |
 | `hybrid` | Rules first; whatever they didn't understand goes to the LLM. |
 | `off` | Transcript only: an agent reads it with `speculos transcript`. |
 

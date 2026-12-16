@@ -214,6 +214,8 @@ export interface Settings {
   ollamaUrl: string;
   ollamaModel: string;
   voiceUrl: string;
+  /** What the server offers; read-only. */
+  offers?: { localVoiceUrl: string; scribeVoiceUrl?: string | null; llm: string };
 }
 
 export const ARCHETYPES: Record<Kind, string[]> = {

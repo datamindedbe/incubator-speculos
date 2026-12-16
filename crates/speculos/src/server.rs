@@ -3,7 +3,7 @@
 //! and keeps every client in sync.
 
 use crate::state::{InterpreterMode, Segment, Session, Settings};
-use crate::{git, llm, workspace};
+use crate::{git, llm, scribe, workspace};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxPath, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -37,6 +37,13 @@ pub struct ServeOptions {
     pub remote: Option<String>,
     /// AG-UI endpoint of the chat agent, for the web app.
     pub agent: Option<String>,
+    /// ElevenLabs API key: browsers stream voice to `/api/voice/listen` and the
+    /// server transcribes it with Scribe.
+    pub elevenlabs_key: Option<String>,
+    /// OpenRouter API key: the LLM interpreter uses OpenRouter instead of Ollama.
+    pub openrouter_key: Option<String>,
+    /// Model for the LLM interpreter on OpenRouter.
+    pub llm_model: Option<String>,
 }
 
 /// How long the model must be quiet before an edit is committed and pushed.
@@ -54,6 +61,19 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     let (text, model) = workspace::snapshot(&file)?;
     let mut session = Session::new(file.clone(), model, text);
     session.settings = opts.settings;
+    let offers = &mut session.settings.offers;
+    offers.local_voice_url = session.settings.voice_url.clone();
+    offers.llm = match &opts.openrouter_key {
+        Some(_) => format!("OpenRouter: {}", opts.llm_model.as_deref().unwrap_or(llm::OPENROUTER_MODEL)),
+        None => format!("Ollama: {}", session.settings.ollama_model),
+    };
+    if opts.elevenlabs_key.is_some() {
+        let scribe = format!("ws://{}:{}/api/voice", opts.host, opts.port);
+        offers.scribe_voice_url = Some(scribe.clone());
+        if std::env::var_os("SPECULOS_VOICE_URL").is_none() {
+            session.settings.voice_url = scribe;
+        }
+    }
     session.remote = opts.remote.clone();
     session.agent = opts.agent.clone();
     let saved = opts.remote.as_ref().map(|_| {
@@ -67,7 +87,12 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     }
 
     watch_file(shared.clone(), file.clone())?;
-    spawn_llm_worker(shared.clone());
+    let openrouter = opts.openrouter_key.map(|key| {
+        let model = opts.llm_model.clone().unwrap_or_else(|| llm::OPENROUTER_MODEL.into());
+        eprintln!("interpreter: LLM on OpenRouter ({model})");
+        (Arc::<str>::from(key), model)
+    });
+    spawn_llm_worker(shared.clone(), openrouter);
 
     let api = Router::new()
         .route("/info", get(info))
@@ -91,6 +116,14 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/git/diff", get(git_diff))
         .route("/ws", get(ws))
         .with_state(shared.clone());
+    let api = match opts.elevenlabs_key {
+        Some(key) => {
+            let relay = scribe::Relay { shared: shared.clone(), key: key.into() };
+            eprintln!("voice: transcribing with ElevenLabs Scribe at /api/voice/listen");
+            api.merge(Router::new().route("/voice/listen", get(scribe::listen)).with_state(relay))
+        }
+        None => api,
+    };
 
     let mut app = Router::new().nest("/api", api);
     match find_web_dir(opts.web_dir) {
@@ -188,12 +221,12 @@ fn watch_file(shared: Shared, file: PathBuf) -> anyhow::Result<()> {
 
 /// Batches transcript for the LLM interpreter: waits for a pause in the
 /// conversation, then sends the recent window to the local model.
-fn spawn_llm_worker(shared: Shared) {
+fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
     tokio::spawn(async move {
         let mut context: Vec<Segment> = vec![];
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let (batch, model, url, name) = {
+            let (batch, model, backend) = {
                 let mut s = shared.lock().await;
                 let quiet = s
                     .llm_pending
@@ -206,17 +239,16 @@ fn spawn_llm_worker(shared: Shared) {
                     }
                     continue;
                 }
-                (
-                    std::mem::take(&mut s.llm_pending),
-                    s.model.clone(),
-                    s.settings.ollama_url.clone(),
-                    s.settings.ollama_model.clone(),
-                )
+                let backend = match &openrouter {
+                    Some((key, model)) => llm::Backend::OpenRouter { key: key.clone(), model: model.clone() },
+                    None => llm::Backend::Ollama { url: s.settings.ollama_url.clone(), model: s.settings.ollama_model.clone() },
+                };
+                (std::mem::take(&mut s.llm_pending), s.model.clone(), backend)
             };
             context.extend(batch.iter().cloned());
             let keep = context.len().saturating_sub(30);
             context.drain(..keep);
-            match llm::interpret(&url, &name, &model, &context).await {
+            match llm::interpret(&backend, &model, &context).await {
                 Ok(ops) if !ops.is_empty() => {
                     let last = batch.last().cloned().unwrap();
                     let joined = Segment {
