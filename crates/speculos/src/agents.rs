@@ -909,7 +909,7 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         if entered && open.is_empty() && review.is_empty() && s.level() == Some(level) {
             if level == Level::Code {
                 s.implement_feature();
-            } else if let Err(e) = s.act(crate::state::Action::Down { into: None }) {
+            } else if let Err(e) = s.act(crate::state::Action::Down { into: None, force: true }) {
                 s.say(&e);
             }
         }

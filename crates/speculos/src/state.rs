@@ -8,10 +8,11 @@ use speculos_core::decision::{Decision, Draft, Level, Status};
 use speculos_core::feature::{self, Feature};
 use speculos_core::interpret::{self, Command, Context};
 use speculos_core::session::Session as Meeting;
+use speculos_core::spec::Spec;
+use std::path::PathBuf;
 use speculos_core::{lint, ops, Model, Op, ViewKind};
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
 
@@ -118,7 +119,7 @@ fn steer(text: &str) -> Option<Action> {
         "naar beneden",
         "zoom in",
     ]) {
-        return Some(Action::Down { into: None });
+        return Some(Action::Down { into: None, force: false });
     }
     if has(&[
         "skip this level",
@@ -182,6 +183,29 @@ pub enum Action {
         why: String,
         #[serde(default)]
         what: Option<String>,
+        /// The GitHub issue it comes from: a URL or `#46`.
+        #[serde(default)]
+        issue: Option<String>,
+    },
+    /// Work on another open feature: the building's "open the doors".
+    Switch { feature: u32 },
+    /// Add an item to, or remove one from, a section of a floor's spec.
+    Spec {
+        #[serde(default)]
+        level: Option<Level>,
+        section: String,
+        #[serde(default)]
+        add: Option<String>,
+        #[serde(default)]
+        remove: Option<String>,
+    },
+    /// Fill a role on a floor: a person's name, `proxy:Name`, or an agent id.
+    Crew {
+        #[serde(default)]
+        feature: Option<u32>,
+        level: Level,
+        role: String,
+        who: String,
     },
     /// Update the open feature from what people said about it.
     Describe {
@@ -196,6 +220,9 @@ pub enum Action {
     Down {
         #[serde(default)]
         into: Option<String>,
+        /// Leave even when the floor's gate is not green.
+        #[serde(default)]
+        force: bool,
     },
     Up,
     /// Reopen an earlier decision.
@@ -485,7 +512,7 @@ impl Session {
             "transcript": self.session_transcript(),
             "sharedView": self.shared_view,
             "decisions": self.decisions,
-            "features": self.features,
+            "features": self.features_json(),
             "sessions": self.sessions,
             "reviewing": self.reviewing,
         })
@@ -793,14 +820,123 @@ impl Session {
             Some(x) => *x = f,
             None => self.features.push(f),
         }
-        self.send(json!({"type": "features", "features": self.features}));
+        self.send(json!({"type": "features", "features": self.features_json()}));
+    }
+
+    /// The folder next to a feature's file: its specs, proof, meetings and log.
+    fn feature_dir(&self, f: &Feature) -> PathBuf {
+        records_dir(&self.file, "features").join(f.folder())
+    }
+
+    /// A floor's spec as it is on disk, or an empty one.
+    pub fn spec_of(&self, f: &Feature, level: Level) -> Spec {
+        let path = self.feature_dir(f).join(Spec::file_name(level));
+        std::fs::read_to_string(path).map_or_else(|_| Spec::new(level), |t| Spec::parse(level, &t))
+    }
+
+    fn save_spec(&mut self, f: &Feature, spec: &Spec) {
+        let dir = self.feature_dir(f);
+        let written = std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(dir.join(Spec::file_name(spec.level)), spec.render(&f.title)));
+        if let Err(e) = written {
+            eprintln!("features: cannot write the {} spec of {}: {e}", spec.level.name(), f.file);
+        }
+        self.send(json!({"type": "features", "features": self.features_json()}));
+    }
+
+    /// Whether a feature may leave a floor, line by line.
+    pub fn gate_of(&self, f: &Feature, level: Level) -> Vec<speculos_core::spec::Check> {
+        let open = self
+            .decisions
+            .iter()
+            .filter(|d| d.feature == Some(f.number) && d.level == Some(level) && d.status == Status::Proposed)
+            .count();
+        speculos_core::spec::gate(&self.spec_of(f, level), &f.crew_at(level, None), open)
+    }
+
+    /// Features with, per floor, the spec, the crew and the gate.
+    pub fn features_json(&self) -> Value {
+        let list: Vec<Value> = self
+            .features
+            .iter()
+            .map(|f| {
+                let floors: Vec<Value> = Level::ALL
+                    .iter()
+                    .map(|&l| {
+                        let t = speculos_core::spec::template(l);
+                        json!({
+                            "level": l,
+                            "spec": t.spec,
+                            "sections": self.spec_of(f, l).sections,
+                            "roles": t.roles.iter().map(|r| r.name).collect::<Vec<_>>(),
+                            "crew": f.crew_at(l, None),
+                            "gate": self.gate_of(f, l),
+                        })
+                    })
+                    .collect();
+                let mut v = serde_json::to_value(f).unwrap_or_default();
+                v["floors"] = json!(floors);
+                v
+            })
+            .collect();
+        json!(list)
+    }
+
+    /// Appends one event to the feature's log, `features/<feature>/log.jsonl`.
+    pub fn log_event(&self, f: &Feature, kind: &str, data: Value) {
+        use std::io::Write;
+        let dir = self.feature_dir(f);
+        let line = json!({"at": now_stamp(), "kind": kind, "level": self.level(), "data": data});
+        let written = std::fs::create_dir_all(&dir).and_then(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("log.jsonl"))
+                .and_then(|mut file| writeln!(file, "{line}"))
+        });
+        if let Err(e) = written {
+            eprintln!("features: cannot log to {}: {e}", f.folder());
+        }
+    }
+
+    /// Makes an open feature the one the room works on, and rides to its floor.
+    pub fn switch_feature(&mut self, number: u32) -> Result<(), String> {
+        let i = self.features.iter().position(|f| f.number == number).ok_or("unknown feature")?;
+        let mut f = self.features.remove(i);
+        f.status = feature::Status::Open;
+        let (level, title) = (f.level, f.title.clone());
+        self.save_feature(f);
+        self.say(&format!("Feature {number:04}: {title}, on the {} floor.", level.name()));
+        self.navigate(&self.view_of_level(level));
+        Ok(())
+    }
+
+    /// A view that shows a floor: the brief, the context map, or the C4 views.
+    fn view_of_level(&self, level: Level) -> String {
+        use speculos_core::model::Kind;
+        let first = |kind: Kind| {
+            self.model
+                .elements
+                .iter()
+                .find(|e| e.kind == kind && !e.external && self.model.elements.iter().any(|c| c.parent.as_deref() == Some(e.id.as_str())))
+                .map(|e| e.id.clone())
+        };
+        match level {
+            Level::Idea => "idea".into(),
+            Level::Domain => "contextmap".into(),
+            Level::Context => "landscape".into(),
+            Level::Container => first(Kind::System).map_or("landscape".into(), |e| format!("containers:{e}")),
+            Level::Component => first(Kind::Container).map_or("landscape".into(), |e| format!("components:{e}")),
+            Level::Code => first(Kind::Component).map_or("landscape".into(), |e| format!("code:{e}")),
+        }
     }
 
     /// Starts a feature from a request and its why. Every level starts with the
     /// people heard recently and the agents meant for that level.
-    pub fn start_feature(&mut self, title: &str, why: &str) -> u32 {
+    pub fn start_feature(&mut self, title: &str, why: &str, issue: Option<String>) -> u32 {
         let number = self.features.iter().map(|f| f.number).max().unwrap_or(0) + 1;
         let mut f = Feature::new(number, title, why, &today());
+        f.issue = issue.filter(|i| !i.trim().is_empty());
         f.started = Some(now_stamp());
         let start = self.transcript.len().saturating_sub(60);
         let mut people: Vec<String> = vec![];
@@ -824,20 +960,16 @@ impl Session {
             );
             f.participants.insert(level, who);
         }
-        for older in self
-            .features
-            .iter()
-            .filter(|x| x.status == feature::Status::Open)
-            .cloned()
-            .collect::<Vec<_>>()
-        {
-            self.save_feature(Feature {
-                status: feature::Status::Done,
-                ..older
-            });
-        }
+        // Earlier features stay open: they wait in the building.
+        let first = f.clone();
         self.save_feature(f);
-        self.bell_run(Level::Context);
+        let mut brief = Spec::new(Level::Idea);
+        brief.add("Problem", why);
+        if let Some(i) = &first.issue {
+            brief.add("Issues", i);
+        }
+        self.save_spec(&first, &brief);
+        self.bell_run(Level::Idea);
         self.session_touch();
         if let Some(mut m) = self.sessions.last().cloned() {
             if !m.features.contains(&number) {
@@ -848,7 +980,7 @@ impl Session {
         // The new feature starts with an empty conversation.
         self.send(json!({"type": "transcript", "transcript": []}));
         self.say(&format!("New feature {number:04}: {title}. Why: {}", why.trim()));
-        self.navigate("landscape");
+        self.navigate("idea");
         number
     }
 
@@ -1026,9 +1158,13 @@ impl Session {
 
     /// Carries out something the room asked for: by voice, chat or the CLI.
     pub fn act(&mut self, a: Action) -> Result<(), String> {
+        // Everything the room does is logged with the feature it was done on.
+        if let Some(f) = self.feature().cloned() {
+            self.log_event(&f, "action", serde_json::to_value(&a).unwrap_or_default());
+        }
         match a {
-            Action::Feature { title, why, what } => {
-                self.start_feature(&title, &why);
+            Action::Feature { title, why, what, issue } => {
+                self.start_feature(&title, &why, issue);
                 if let Some(what) = what.filter(|w| !w.trim().is_empty()) {
                     self.act(Action::Describe {
                         title: None,
@@ -1055,7 +1191,36 @@ impl Session {
                     format!("Feature updated. What: {what}")
                 });
             }
-            Action::Down { into } => self.go_down(into.as_deref())?,
+            Action::Down { into, force } => {
+                if let (Some(f), Some(level)) = (self.feature().cloned(), self.level()) {
+                    let missing: Vec<String> =
+                        self.gate_of(&f, level).into_iter().filter(|c| !c.ok).map(|c| c.what).collect();
+                    if !missing.is_empty() && !force {
+                        return Err(format!("not ready to leave the {} floor: {}", level.name(), missing.join("; ")));
+                    }
+                }
+                self.go_down(into.as_deref())?;
+            }
+            Action::Switch { feature } => self.switch_feature(feature)?,
+            Action::Spec { level, section, add, remove } => {
+                let f = self.feature().cloned().ok_or("no feature yet: start one with its why")?;
+                let level = level.or_else(|| self.level()).unwrap_or(f.level);
+                let mut spec = self.spec_of(&f, level);
+                if let Some(a) = add {
+                    spec.add(&section, &a);
+                }
+                if let Some(r) = remove {
+                    spec.remove(&section, &r);
+                }
+                self.save_spec(&f, &spec);
+            }
+            Action::Crew { feature, level, role, who } => {
+                let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
+                let mut f = self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?;
+                f.crew.entry(level).or_default().insert(role.clone(), who.trim().to_string());
+                self.save_feature(f);
+                self.say(&format!("{role} on the {} floor: {}", level.name(), if who.trim().is_empty() { "nobody" } else { who.trim() }));
+            }
             Action::Up => self.go_up()?,
             Action::Review { decision } => self.review(decision)?,
             Action::Delegate { levels } => {
@@ -1687,10 +1852,18 @@ mod tests {
             title: "Digest".into(),
             why: "leads want one overview".into(),
             what: None,
+            issue: None,
         })
         .unwrap();
+        // A new feature starts on the Idea floor, whose gate needs an owner and an outcome.
+        assert_eq!(s.level(), Some(Level::Idea));
+        let err = s.act(Action::Down { into: None, force: false }).unwrap_err();
+        assert!(err.contains("Owner is filled") && err.contains("Outcome"), "{err}");
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+        s.act(Action::Down { into: None, force: true }).unwrap();
         // Going down never waits for a decision; this empty model just has nowhere to go.
-        let err = s.act(Action::Down { into: None }).unwrap_err();
+        let err = s.act(Action::Down { into: None, force: true }).unwrap_err();
         assert!(err.contains("no system to open"), "{err}");
         s.act(Action::Skip { level: None }).unwrap();
         assert!(s.feature().unwrap().delegated.contains(&Level::Context));
