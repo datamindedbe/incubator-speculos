@@ -399,6 +399,8 @@ enum Cmd {
         #[arg(long)]
         back: bool,
     },
+    /// Build the open feature from its accepted decisions: the Implementer designs missing levels
+    Implement,
     /// Skip a level (the current one when not given): the Specifier writes its decisions
     Skip {
         /// context, container or component
@@ -976,6 +978,7 @@ async fn run() -> Result<()> {
         Cmd::Session { title } => act(&ctx, json!({"do": "session", "title": title})).await?,
         Cmd::Review { decision } => act(&ctx, json!({"do": "review", "decision": decision})).await?,
         Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
+        Cmd::Implement => act(&ctx, json!({"do": "implement"})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Participants { level, add, remove } => {
             act(&ctx, json!({"do": "participants", "level": level, "add": add, "remove": remove})).await?

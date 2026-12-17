@@ -212,6 +212,10 @@ pub enum Action {
     TakeBack {
         levels: Vec<Level>,
     },
+    /// Build the feature now, from what is decided so far.
+    Implement {},
+    /// Have the bellboy check the level the room is at.
+    Check {},
     /// Go to a level, one floor at a time: the elevator.
     Level {
         level: Level,
@@ -692,6 +696,33 @@ impl Session {
         Ok(())
     }
 
+    /// The Implementer builds the feature from its accepted decisions, in one
+    /// run, in a workspace of its own. Levels nobody specified it designs itself.
+    pub fn implement_feature(&mut self) {
+        let f = self.feature().map(|f| f.number);
+        let specs: Vec<u32> = self
+            .decisions
+            .iter()
+            .filter(|d| f.is_some() && d.feature == f && d.status == Status::Accepted)
+            .map(|d| d.number)
+            .collect();
+        let Some(first) = specs.first().copied() else { return };
+        for n in &specs {
+            if let Some(d) = self.decisions.iter_mut().find(|d| d.number == *n) {
+                d.status = Status::Implementing;
+                let d = d.clone();
+                self.write_decision(&d);
+            }
+        }
+        self.broadcast_decisions();
+        let names: Vec<String> = specs.iter().map(|n| format!("{n:04}")).collect();
+        self.say(&format!(
+            "The Implementer starts building from decisions {} in a workspace of its own; it does not push.",
+            names.join(", ")
+        ));
+        self.emit(crate::agents::Trigger::DecisionImplementing, Some(first));
+    }
+
     /// The feature the room is working on: the newest open one.
     pub fn feature(&self) -> Option<&Feature> {
         self.features.iter().rev().find(|f| f.status == feature::Status::Open)
@@ -997,6 +1028,13 @@ impl Session {
                 }
             }
             Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::Check {} => self.bell_run(self.level().unwrap_or(Level::Context)),
+            Action::Implement {} => {
+                if self.feature().is_none() {
+                    return Err("no feature yet: start one with its why".into());
+                }
+                self.implement_feature();
+            }
             Action::Level { level } => {
                 for _ in 0..4 {
                     match self.level().unwrap_or(Level::Context) {

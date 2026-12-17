@@ -306,7 +306,12 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                         };
                         let mut s = shared.lock().await;
                         match result {
-                            Ok(note) => s.agent_status(&id, RunStatus::Done, &note),
+                            Ok(note) => {
+                                if event.trigger == Trigger::DecisionImplementing {
+                                    s.say(&format!("{}: {note}", def.name));
+                                }
+                                s.agent_status(&id, RunStatus::Done, &note)
+                            }
                             Err(e) => {
                                 eprintln!("agent {id}: {e:#}");
                                 s.agent_status(&id, RunStatus::Failed, &format!("{e:#}"));
@@ -361,7 +366,7 @@ async fn moderate(
         list(&others)
     );
     let system = format!(
-        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"say\": \"your answer, when you answer a question yourself\", \"why\": \"one sentence\"}} and nothing else. An empty route and no say is the usual answer.",
+        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"say\": \"your answer, when you answer a question yourself\", \"do\": [{{\"do\": \"down\"}}], \"why\": \"one sentence\"}} and nothing else. \"do\" takes {{\"do\":\"down\"}}, {{\"do\":\"up\"}}, {{\"do\":\"check\"}} (the bellboy checks this level) and {{\"do\":\"implement\"}} (only when people want it built); leave it out otherwise.",
         m.instructions
     );
     let answer = match llm::complete(&backend, &system, &user, 1_200).await {
@@ -381,6 +386,12 @@ async fn moderate(
     let route: Vec<&str> = v["route"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let why = v["why"].as_str().unwrap_or("");
     let say = v["say"].as_str().unwrap_or("").trim();
+    let actions: Vec<crate::state::Action> = v["do"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| serde_json::from_value(a.clone()).ok())
+        .collect();
     let picked: Vec<Def> = roster
         .into_iter()
         .chain(others)
@@ -396,6 +407,11 @@ async fn moderate(
     } else {
         format!("nobody: {why}")
     };
+    for a in actions {
+        if let Err(e) = s.act(a) {
+            s.say(&e);
+        }
+    }
     s.agent_status(&m.id, RunStatus::Done, &note);
     picked
 }
@@ -457,6 +473,39 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
             "\nJust said:\n{}",
             new.iter().map(|x| format!("{}: {}\n", x.speaker, x.text)).collect::<String>()
         );
+    }
+    if event.trigger == Trigger::DecisionImplementing {
+        let f = s.feature().map(|f| f.number);
+        let specs: String = s
+            .decisions
+            .iter()
+            .filter(|d| f.is_some() && d.feature == f && d.status == Status::Implementing)
+            .map(|d| {
+                format!(
+                    "\n### Decision {:04} ({} level): {}\n{}\n",
+                    d.number,
+                    d.level.map_or("?", Level::name),
+                    d.title,
+                    d.body.trim()
+                )
+            })
+            .collect();
+        let missing: Vec<&str> = Level::ALL
+            .into_iter()
+            .filter(|l| {
+                !s.decisions
+                    .iter()
+                    .any(|d| d.feature == f && d.level == Some(*l) && d.status == Status::Implementing)
+            })
+            .map(Level::name)
+            .collect();
+        out += &format!("\nBuild the feature from these decisions, in this run:\n{specs}");
+        if !missing.is_empty() {
+            out += &format!(
+                "\nNobody specified the {} level: design it yourself, in line with the decisions above, and say what you chose in the change description.\n",
+                missing.join(" and ")
+            );
+        }
     }
     if let Some(d) = event.decision.and_then(|n| s.decisions.iter().find(|d| d.number == n)) {
         let dir = crate::state::decisions_dir(&s.file);
@@ -594,11 +643,16 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
                 .collect()
         };
         let open = if entered { list("open") } else { vec![] };
+        // A delegated code level is complete when the Specifier is done.
+        let code_done = !entered && level == Level::Code && s.feature().is_some_and(|f| f.delegated.contains(&Level::Code));
         let review = list("review");
         s.set_open(level, open.clone());
+        if code_done {
+            s.implement_feature();
+        }
         if entered && open.is_empty() && review.is_empty() && s.level() == Some(level) {
             if level == Level::Code {
-                s.say("The feature is specified down to the code level.");
+                s.implement_feature();
             } else if let Err(e) = s.act(crate::state::Action::Down { into: None }) {
                 s.say(&e);
             }
@@ -640,6 +694,11 @@ fn decision_workspace(repo: &Path, number: u32) -> Result<PathBuf> {
     let path = repo.with_file_name(format!("{name}-agents")).join(format!("d{number:04}"));
     if !path.exists() {
         std::fs::create_dir_all(path.parent().unwrap())?;
+        // Other workspaces moved on meanwhile: catch up first, or jj refuses.
+        let _ = std::process::Command::new("jj")
+            .args(["workspace", "update-stale"])
+            .current_dir(repo)
+            .output();
         let out = std::process::Command::new("jj")
             .args(["workspace", "add", "--name", &format!("d{number:04}")])
             .arg(&path)

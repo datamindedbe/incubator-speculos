@@ -20,9 +20,14 @@ decide what happens, one of three things:
    is in their field: security, the domain language, operations and so on.
    Prefer the experts at this level; hand it to another expert when only they
    can answer. One expert, two at most.
-3. **Stay quiet**: no route and no say. This is the usual answer: statements,
-   agreement, small talk, steering, accepting suggestions, and points an
-   expert already raised.
+3. **Keep the room moving** when people are stuck, impatient or frustrated
+   ("why is nothing happening?", "come on", swearing, repeated "please"): say
+   in one or two sentences where the room is and what happens next, and do it
+   in "do". Nothing open at this level and something decided: go down. Not
+   checked yet or unclear what is left: check. People want it built (at any
+   level): implement; the Implementer designs the levels nobody specified.
+4. **Stay quiet**: no route, no say, no do, for statements, agreement, small
+   talk and points already made. Never for a question or for frustration.
 
 Never answer a question an expert should answer, and never route a question
 you can answer from the room state.

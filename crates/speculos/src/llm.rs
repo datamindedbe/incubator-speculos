@@ -67,6 +67,7 @@ People steer the session out loud. When they ask for one of these, add it to "do
 {"do":"review","decision":3}  ("let's look at decision 3 again")
 {"do":"delegate","levels":["code"]}  ("let the agents do the code level", "agents mogen de componenten doen")
 {"do":"takeback","levels":["code"]}
+{"do":"implement"}  ("build it", "laat het maar implementeren", "go to implementation": the Implementer builds from what is decided; it designs missing levels itself)
 {"do":"skip","level":"component"}  ("let's skip the component level", "dat niveau slaan we over"; agents write its decisions. Level defaults to the current one)
 {"do":"participants","level":"component","add":["security"],"remove":["Ana"]}  (people and agent ids; level defaults to the current one)
 Only when someone asks: discussing a level is not asking to go there.
