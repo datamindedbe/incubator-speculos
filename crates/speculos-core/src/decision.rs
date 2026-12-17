@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
+    /// Why we build it, and for whom: the top floor of a feature.
+    Idea,
+    /// The words, rules and bounded contexts it needs (context map views).
+    Domain,
     /// The system in its environment (landscape and system context views).
     Context,
     Container,
@@ -20,11 +24,42 @@ pub enum Level {
 }
 
 impl Level {
-    pub const ALL: [Level; 4] = [Level::Context, Level::Container, Level::Component, Level::Code];
+    pub const ALL: [Level; 6] = [
+        Level::Idea,
+        Level::Domain,
+        Level::Context,
+        Level::Container,
+        Level::Component,
+        Level::Code,
+    ];
+
+    /// The floor's name with a capital, for people.
+    pub fn title(self) -> &'static str {
+        match self {
+            Level::Idea => "Idea",
+            Level::Domain => "Domain",
+            Level::Context => "Context",
+            Level::Container => "Container",
+            Level::Component => "Component",
+            Level::Code => "Code",
+        }
+    }
+
+    /// The level below, if any.
+    pub fn below(self) -> Option<Level> {
+        Level::ALL.into_iter().find(|l| *l > self)
+    }
+
+    /// The level above, if any.
+    pub fn above(self) -> Option<Level> {
+        Level::ALL.into_iter().rev().find(|l| *l < self)
+    }
 
     /// The level a view key shows: `landscape`, `context:x`, `containers:x`, `components:x`, `code:x`.
     pub fn of_view(view: &str) -> Option<Level> {
         match view.split(':').next()? {
+            "idea" => Some(Level::Idea),
+            "contextmap" | "domain" => Some(Level::Domain),
             "landscape" | "context" => Some(Level::Context),
             "containers" => Some(Level::Container),
             "components" => Some(Level::Component),
@@ -35,6 +70,8 @@ impl Level {
 
     pub fn name(self) -> &'static str {
         match self {
+            Level::Idea => "idea",
+            Level::Domain => "domain",
             Level::Context => "context",
             Level::Container => "container",
             Level::Component => "component",

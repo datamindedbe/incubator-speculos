@@ -1144,7 +1144,23 @@ impl Session {
         // Leaving a level with nothing decided: the Specifier writes it from the
         // levels above, in the background, so the code level has a full chain.
         let unfinished = self.feature().is_some_and(|f| !f.delegated.contains(&level)) && !self.level_done(level);
+        // The two floors above the C4 levels have one view each.
+        let simple = match level {
+            Level::Idea => Some("contextmap"),
+            Level::Domain => Some("landscape"),
+            _ => None,
+        };
+        if let Some(view) = simple {
+            if unfinished {
+                self.delegate_run(level);
+            }
+            let next = level.below().unwrap_or(Level::Code);
+            self.say(&format!("Down to the {} floor.", next.name()));
+            self.navigate(view);
+            return Ok(());
+        }
         let (kind, prefix) = match level {
+            Level::Idea | Level::Domain => unreachable!("handled above"),
             Level::Context => (Kind::System, "containers"),
             Level::Container => (Kind::Container, "components"),
             Level::Component => (Kind::Component, "code"),
@@ -1213,7 +1229,9 @@ impl Session {
         let up = match view.split_once(':') {
             Some(("code", c)) => parent(c).map(|p| format!("components:{p}")),
             Some(("components", c)) => parent(c).map(|p| format!("containers:{p}")),
-            _ => Some("landscape".to_string()),
+            Some(("containers", _)) => Some("landscape".to_string()),
+            _ if Level::of_view(&view) == Some(Level::Context) => Some("contextmap".to_string()),
+            _ => Some("idea".to_string()),
         };
         let up = up.unwrap_or_else(|| "landscape".into());
         self.say(&format!("Up to the {} level.", Level::of_view(&up).map_or("context", Level::name)));
