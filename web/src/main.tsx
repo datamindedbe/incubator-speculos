@@ -7,6 +7,11 @@ import '@fontsource-variable/inter';
 import './styles.css';
 import './tokens.css';
 
+// The saved theme, also for pages that do not mount App (the room).
+const theme = localStorage.getItem('speculos.theme') ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+document.documentElement.dataset.theme = theme;
+document.documentElement.classList.toggle('dark', theme === 'dark');
+
 // #/room/<track>/<stage> is the room prototype; everything else is the app.
 function Root() {
   const [hash, setHash] = useState(location.hash);

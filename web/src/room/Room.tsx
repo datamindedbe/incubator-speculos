@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '../Canvas';
 import { Sequence } from '../Sequence';
-import { api } from '../api';
+import { api, connect } from '../api';
+import { RoomChat } from '../room';
+import { startVoice, type VoiceSession } from '../voice';
 import { layoutView, type Layout } from '../layout';
 import { makePaint } from '../theme';
-import type { Model, View } from '../types';
+import type { Model, Segment, Settings, View } from '../types';
 import { GATES, STAGES, TRACK, type Artifact, type GateKey, type StageKey, type Stance, type Track } from './fixture';
 import './room.css';
 
@@ -27,6 +29,43 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
   const [showTranscript, setShowTranscript] = useState(false);
   const [showIntake, setShowIntake] = useState(false);
   const [asking, setAsking] = useState(false);
+  // The live room session: the same transcript, voice and Claude agent as the main screen.
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [transcript, setTranscript] = useState<Segment[]>([]);
+  const [thinking, setThinking] = useState(false);
+  const [voice, setVoice] = useState('idle');
+  const [level, setLevel] = useState(0);
+  const mic = useRef<VoiceSession | null>(null);
+  useEffect(() => {
+    const ws = connect((m) => {
+      if (m.type === 'hello') (setSettings(m.settings), setTranscript(m.transcript));
+      else if (m.type === 'segment') setTranscript((t) => [...t.slice(-299), m.segment]);
+      else if (m.type === 'transcript') setTranscript(m.transcript);
+      else if (m.type === 'thinking') setThinking(m.on);
+    }, () => {});
+    return () => (ws.close(), mic.current?.stop());
+  }, []);
+  const join = async () => {
+    if (mic.current) {
+      mic.current.stop();
+      mic.current = null;
+      setVoice('idle');
+      setLevel(0);
+      return;
+    }
+    if (!settings) return;
+    try {
+      mic.current = await startVoice(settings.voiceUrl, 'Room', 'room', {
+        onLevel: setLevel,
+        onStatus: (st, d) => setVoice(d ? `${st}: ${d}` : st),
+        onMessage: (m) => m.type === 'error' && setVoice(`error: ${m.error}`),
+      });
+    } catch (e) {
+      setVoice(`error: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+  const lastReply = [...transcript].reverse().find((t) => t.source === 'speculos');
+  const lastHeard = [...transcript].reverse().find((t) => t.source !== 'speculos' && !t.source.startsWith('agent:') && !t.tool);
   const [view, setView] = useState<View | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
 
@@ -293,6 +332,7 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
       </aside>
 
       <footer className="rm-people">
+        <div className="rm-people-list">
         {track.participants.map((p) => {
           const s = stance[`${stageKey}:${p.id}`];
           const why = s !== 'unasked' ? p.answers[stageKey]?.why : 'Not asked yet';
@@ -304,6 +344,20 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
             </div>
           );
         })}
+        </div>
+        <div className="rm-live">
+          {thinking ? (
+            <span className="rm-muted">Agent is thinking…</span>
+          ) : lastReply ? (
+            <span title={lastReply.text}><b>Agent:</b> {lastReply.text}</span>
+          ) : lastHeard ? (
+            <span className="rm-muted" title={lastHeard.text}>{lastHeard.speaker}: {lastHeard.text}</span>
+          ) : null}
+        </div>
+        <button className={`rm-btn rm-join${mic.current ? ' live' : ''}`} onClick={join} disabled={!settings} title={voice === 'idle' ? 'Listen with this microphone (ElevenLabs Scribe)' : voice}>
+          <span className="rm-meter" style={{ transform: `scaleY(${Math.min(1, level * 8)})` }} />
+          {mic.current ? (voice === 'live' ? 'Listening' : voice) : 'Join'}
+        </button>
         <button className="rm-btn rm-transcript-btn" onClick={() => setShowTranscript(!showTranscript)} aria-expanded={showTranscript}>
           Transcript
         </button>
@@ -315,11 +369,7 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
             <b>Transcript</b> <span className="rm-muted">ElevenLabs Scribe, live</span>
             <button onClick={() => setShowTranscript(false)} aria-label="Close">×</button>
           </div>
-          {track.transcript.map((t, i) => (
-            <p key={i}>
-              <b>{t.speaker}:</b> {t.text}
-            </p>
-          ))}
+          <RoomChat transcript={transcript} name="Room" />
         </div>
       )}
     </div>
