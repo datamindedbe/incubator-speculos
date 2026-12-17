@@ -112,3 +112,10 @@
 .rm-source { font-size: 12px; word-break: break-all; color: var(--muted); }
 .rm-empty { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100%; min-height: 50vh; color: var(--muted); text-align: center; }
 .rm-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Click a seat to swap who sits there. */
+.rm-person { cursor: pointer; }
+.rm-person.picked .rm-pname { font-weight: 600; text-decoration: underline; }
+.rm-seatpanel { display: flex; flex-direction: column; gap: 6px; font-size: 12px; margin-bottom: 8px; }
+.rm-seatpanel select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
+.rm-seatacts { display: flex; flex-wrap: wrap; gap: 4px; }

@@ -327,6 +327,12 @@ pub enum Action {
         #[serde(default)]
         by: Option<String>,
     },
+    /// The moderator's agenda for a floor of the open feature (the current floor when left out).
+    Agenda {
+        items: Vec<AgendaItem>,
+        #[serde(default)]
+        level: Option<Level>,
+    },
     /// Make an ADR a feature decision (DR) again.
     Demote {
         #[serde(alias = "decision")]
@@ -1698,6 +1704,10 @@ impl Session {
                 }
             }
             Action::Promote { number, why, by } => self.set_scope(number, Scope::Architecture, why.as_deref(), by.as_deref())?,
+            Action::Agenda { items, level } => {
+                let l = level.or(self.level()).ok_or("no feature is open")?;
+                self.set_agenda(l, items);
+            }
             Action::Demote { number, by } => self.set_scope(number, Scope::Feature, None, by.as_deref())?,
             Action::Gate { override_reason } => {
                 let reason = override_reason.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());

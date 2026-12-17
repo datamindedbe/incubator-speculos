@@ -362,6 +362,37 @@ function Table({ track, level, settings }: { track: Track; level: TrackLevel; se
     }
   };
   const seats = seating(track.participants);
+  const [pick, setPick] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [people, setPeople] = useState<{ id: string; name: string; role: string }[]>([]);
+  const [agents, setAgents] = useState<{ id: string; name: string; role: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/people').then((r) => r.json()).then(setPeople).catch(() => {});
+    api.agents().then((as) => setAgents(as.map((a) => a.agent).filter((a) => a.enabled && a.id !== 'moderator' && !a.id.startsWith('cat')))) .catch(() => {});
+  }, []);
+  const act = (a: Record<string, unknown>) => api.track(track.number, a);
+  const picked = track.participants.find((p) => p.id === pick);
+  // Who can take a seat: people and agents not at the table yet.
+  const free = [
+    ...people.filter((p) => !track.participants.some((q) => q.id === p.id)).map((p) => ({ ...p, kind: 'person' })),
+    ...agents.filter((a) => !track.participants.some((q) => q.id === a.id)).map((a) => ({ ...a, kind: 'agent' })),
+  ];
+  // Swap: the newcomer takes the seat's role, the old holder leaves.
+  const seat = async (id: string, out?: string) => {
+    const who = free.find((f) => f.id === id) ?? (id.startsWith('cat-') ? { id, name: `${picked?.name}'s cat`, kind: 'agent', role: '' } : null);
+    const back = out?.startsWith('cat-') ? people.find((p) => `cat-${p.id}` === out) : undefined;
+    const n = who ?? (back ? { ...back, kind: 'person' } : null);
+    if (!n) return;
+    try {
+      await act({ do: 'join', id: n.id, name: n.name, kind: n.kind, role: picked?.role || n.role });
+      if (out) await act({ do: 'leave', id: out });
+      setPick(null);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const personOf = (id: string) => people.find((p) => `cat-${p.id}` === id);
   return (
     <footer className="rm-people">
       <div className="rm-table">
@@ -374,7 +405,10 @@ function Table({ track, level, settings }: { track: Track; level: TrackLevel; se
           return (
             <div
               key={p.id}
-              className={`rm-person ${p.kind} ${s}`}
+              className={`rm-person ${p.kind} ${s}${pick === p.id ? ' picked' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => setPick(pick === p.id ? null : p.id)}
               style={{ left: `${50 + 40 * Math.cos(angle)}%`, bottom: `${8 + 100 * Math.sin(angle)}px` }}
               title={`${p.name}, ${p.role}. ${a ? a.why : 'Not asked yet'}`}
             >
@@ -386,6 +420,53 @@ function Table({ track, level, settings }: { track: Track; level: TrackLevel; se
         })}
       </div>
       <div className="rm-controls">
+        <div className="rm-seatpanel">
+          {picked ? (
+            <>
+              <b>{picked.name}</b>
+              {picked.role && <span className="rm-muted"> · {picked.role}</span>}
+              {picked.id !== 'moderator' && (
+                <>
+                  <select value="" onChange={(e) => seat(e.target.value, picked.id)} aria-label={`Swap ${picked.name} for`}>
+                    <option value="">Swap for…</option>
+                    {free.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                        {f.kind === 'agent' ? ' (agent)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="rm-seatacts">
+                    {picked.kind === 'person' && people.some((p) => p.id === picked.id) && (
+                      <button className="rm-btn" onClick={() => seat(`cat-${picked.id}`, picked.id)} title="An agent that speaks from their rules in speculos/people">
+                        Send their cat
+                      </button>
+                    )}
+                    {personOf(picked.id) && (
+                      <button className="rm-btn" onClick={() => seat(personOf(picked.id)!.id, picked.id)}>
+                        Bring {personOf(picked.id)!.name} back
+                      </button>
+                    )}
+                    <button className="rm-btn" onClick={() => act({ do: 'leave', id: picked.id }).then(() => setPick(null), (e) => setError(e.message))}>
+                      Leave the table
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <select value="" onChange={(e) => seat(e.target.value)} aria-label="Seat someone">
+              <option value="">Seat someone…</option>
+              {free.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                  {f.kind === 'agent' ? ' (agent)' : ''}
+                </option>
+              ))}
+            </select>
+          )}
+          {error && <p className="rm-error">{error}</p>}
+        </div>
         <button className={`rm-btn rm-join${mic.current ? ' live' : ''}`} onClick={join} disabled={!settings} title={voice === 'idle' ? 'Listen with this microphone (ElevenLabs Scribe)' : voice}>
           <span className="rm-meter" style={{ transform: `scaleY(${Math.min(1, meter * 8)})` }} />
           {mic.current ? (voice === 'live' ? 'Listening' : voice) : 'Join with the room microphone'}

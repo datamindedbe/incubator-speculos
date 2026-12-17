@@ -128,6 +128,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/features/{number}/specs/{floor}/diff", get(spec_diff))
         .route("/features/{number}/files", get(feature_files))
         .route("/features/{number}/files/{*path}", get(get_feature_file).put(put_feature_file))
+        .route("/people", get(get_people))
         .route("/tracks", get(get_tracks).post(start_track))
         .route("/tracks/{n}", get(get_track).post(track_act))
         .route("/agents/{id}", axum::routing::put(put_agent))
@@ -259,7 +260,9 @@ move main to it and `jj git push`; `speculos ship --main` does that for a build 
 (`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
 sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
 (the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
-code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. The agent proxies at the table are \
+code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. Keep an agenda for the floor with \
+agenda_set: the open questions in order and who answers each; set it when a floor starts and mark items done as \
+they are settled. The agent proxies at the table are \
 real agents: ask them with track_consult (whether they take part, which decisions the stage needs, their view on \
 open decisions); ask the people yourself. Do what the room decides by voice with those tools (\"accept DR-4\" is track_decide, \"make it an ADR\" is track_promote, \"next stage\" is \
 track_advance) and end with the next step track_get recommends: the next decision to make or gate to pass. If nothing was asked of you, answer with \
@@ -1101,6 +1104,11 @@ async fn post_act(State(s): State<Shared>, Json(a): Json<crate::state::Action>) 
         Ok(()) => Json(json!({"ok": true})).into_response(),
         Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
     }
+}
+
+/// The people in `people/`, for seating them or their cat at a table.
+async fn get_people(State(s): State<Shared>) -> Json<Value> {
+    Json(json!(crate::tracks::people(&s.lock().await.file)))
 }
 
 async fn get_tracks(State(s): State<Shared>) -> Json<Value> {

@@ -63,6 +63,12 @@ fn tools() -> Vec<Tool> {
             required: &["track", "gate"],
         },
         Tool {
+            name: "agenda_set",
+            about: "Set the moderator's agenda for the open feature's floor: the open questions in order, each with who answers it; mark settled ones done. People see it in the session.",
+            args: json!({"items": {"type": "array", "items": {"type": "object", "properties": {"item": {"type": "string"}, "who": {"type": "string"}, "done": {"type": "boolean"}}, "required": ["item"]}}, "level": {"type": "string", "enum": ["idea", "domain", "context", "container", "component", "code"], "description": "The floor; the current one when left out."}}),
+            required: &["items"],
+        },
+        Tool {
             name: "track_consult",
             about: "Ask the agent proxies at the table, each its own agent: whether they take part (gate stakeholders), which decisions the stage needs (gate proposals, they propose them), or their view on the open decisions (gate decisions). Their answers arrive in the room.",
             args: json!({"track": track, "gate": {"type": "string", "enum": ["stakeholders", "proposals", "decisions"]}, "level": level}),
@@ -172,6 +178,10 @@ async fn call(http: &reqwest::Client, base: &str, name: &str, args: Value) -> Re
     let track = args.as_object_mut().and_then(|a| a.remove("track")).and_then(|t| t.as_u64());
     let req = match (name, track) {
         ("tracks_list", _) => http.get(format!("{base}/tracks")),
+        ("agenda_set", _) => {
+            args["do"] = json!("agenda");
+            http.post(format!("{base}/act")).json(&args)
+        }
         ("track_get", Some(n)) => http.get(format!("{base}/tracks/{n}")),
         ("track_start", _) => {
             args["do"] = json!("start");

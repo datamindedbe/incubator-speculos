@@ -240,8 +240,9 @@ fn apply(
             format!("{name} joins the table.")
         }
         TrackAction::Leave { id } => {
+            let name = t.participants.iter().find(|p| p.id == id).map_or(id.clone(), |p| p.name.clone());
             t.remove_participant(&id)?;
-            format!("{id} left the table.")
+            format!("{name} left the table.")
         }
         TrackAction::Answer { id, level, stance, why } => {
             let l = at(level);
@@ -454,7 +455,7 @@ fn json_in(text: &str) -> Option<serde_json::Value> {
 ///
 /// Fails when the track does not exist or no agent proxy can be asked at this gate.
 pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind, level: Option<Level>) -> Result<String, String> {
-    let (t, defs, backend) = {
+    let (t, defs, backend, people) = {
         let s = shared.lock().await;
         let t = s
             .tracks
@@ -463,6 +464,7 @@ pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind,
             .cloned()
             .ok_or_else(|| format!("there is no track {number}"))?;
         let defs = crate::agents::load(&crate::agents::dir(&s.file));
+        let people = people_dir(&s.file);
         let backend = |model: Option<String>| match &s.openrouter {
             Some((key, default)) => crate::llm::Backend::OpenRouter {
                 key: key.clone(),
@@ -478,7 +480,7 @@ pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind,
             .iter()
             .map(|p| backend(defs.iter().find(|d| d.id == p.id).and_then(|d| d.model.clone())))
             .collect();
-        (t, defs, backends)
+        (t, defs, backends, people)
     };
     let l = level.unwrap_or(t.stage);
     if gate == GateKind::Spec {
@@ -518,7 +520,16 @@ pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind,
     let user = question(gate, &t, l);
     for (i, p) in proxies {
         let (shared, user, backend) = (shared.clone(), user.clone(), backend[i].clone());
-        let def = defs.iter().find(|d| d.id == p.id);
+        // A person's cat: its own definition or the generic cat, plus the person's rules.
+        let person = p.id.strip_prefix("cat-");
+        let def = defs
+            .iter()
+            .find(|d| d.id == p.id)
+            .or_else(|| person.and_then(|_| defs.iter().find(|d| d.id == "cat")));
+        let rules = person
+            .and_then(|who| std::fs::read_to_string(people.join(format!("{who}.md"))).ok())
+            .map(|r| format!("\n\nThe person you stand in for, and their rules:\n{}", r.trim()))
+            .unwrap_or_default();
         let system = format!(
             "You are {}, an agent standing in for a stakeholder ({}) in a SpeculOS design room. {}\n\n{}\n\nBe brief and concrete.",
             p.name,
@@ -529,7 +540,7 @@ pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind,
             },
             def.map_or("", |d| d.role.as_str()),
             def.map_or("", |d| d.instructions.as_str()),
-        );
+        ) + &rules;
         let (id, name) = (p.id.clone(), p.name.clone());
         tokio::spawn(async move {
             let answer = crate::llm::complete(&backend, &system, &user, 600).await;
@@ -595,4 +606,28 @@ pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind,
     let said = format!("Asking {} {what}.", names.join(", "));
     shared.lock().await.say(&said);
     Ok(said)
+}
+
+/// The people folder next to the agents folder: one file per person, with their rules.
+fn people_dir(model: &std::path::Path) -> std::path::PathBuf {
+    crate::agents::dir(model).with_file_name("people")
+}
+
+/// The people the model knows, from `people/<id>.md`: id, name and role, for seating them.
+pub fn people(model: &std::path::Path) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = std::fs::read_dir(people_dir(model))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().to_string();
+            let id = file.strip_suffix(".md")?.to_string();
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            let front: serde_yaml::Value = serde_yaml::from_str(text.strip_prefix("---\n")?.split_once("\n---")?.0).ok()?;
+            let name = front["name"].as_str().unwrap_or(&id).to_string();
+            Some(json!({"id": id, "name": name, "role": front["role"].as_str().unwrap_or("")}))
+        })
+        .collect();
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    out
 }
