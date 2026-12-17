@@ -532,3 +532,8 @@ button.fw-specrow { width: 100%; }
 .fw-arch .fw-fhead .fw-quietlink { margin: 0; }
 
 .fw-modav { background: linear-gradient(135deg, #334155, #64748b); color: #fff; }
+
+/* The stage diff in the Diff sheet: room for the diagram. */
+.fw-diffsheet { width: min(1200px, 94vw); height: min(820px, 88vh); display: flex; flex-direction: column; }
+.fw-diffbody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.fw-diffbody > .rm-diffsplit { flex: 1; min-height: 420px; }

@@ -120,7 +120,7 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
         </div>
       )}
       {gate && fl && <GateSheet f={f} fl={fl} floors={floors} isRoom={isRoom} onClose={() => setGate(false)} onDiff={() => (setGate(false), setDiff(true))} />}
-      {diff && <DiffSheet f={f} level={level} floors={floors} onClose={() => setDiff(false)} />}
+      {diff && <DiffSheet f={f} level={level} floors={floors} model={live.model} onClose={() => setDiff(false)} />}
     </div>
   );
 }

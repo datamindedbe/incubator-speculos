@@ -114,6 +114,9 @@ pub enum TrackAction {
         unblocks: Option<u32>,
         #[serde(default)]
         level: Option<Level>,
+        /// What it looked like before: a file or a URL, for a before/after diff.
+        #[serde(default)]
+        before: Option<String>,
     },
 }
 
@@ -335,8 +338,12 @@ fn apply(
             source,
             unblocks,
             level,
+            before,
         } => {
             let n = t.add_artifact(&node, at(level), kind, &title, &by, &source, unblocks, &crate::state::today());
+            if let Some(a) = t.artifacts.iter_mut().find(|a| a.number == n) {
+                a.before = before;
+            }
             format!("Artifact {n} on {node}: {title}.")
         }
     })

@@ -226,7 +226,9 @@ pub enum Action {
     Crew {
         #[serde(default)]
         feature: Option<u32>,
-        level: Level,
+        /// The room's floor when left out.
+        #[serde(default)]
+        level: Option<Level>,
         role: String,
         who: String,
     },
@@ -1593,6 +1595,7 @@ impl Session {
                 self.save_spec(&f, &spec);
             }
             Action::Crew { feature, level, role, who } => {
+                let level = level.or(self.level()).ok_or("no floor: say which one")?;
                 let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
                 let mut f = self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?;
                 f.crew.entry(level).or_default().insert(role.clone(), who.trim().to_string());

@@ -121,3 +121,32 @@
 .rm-seatacts { display: flex; flex-wrap: wrap; gap: 4px; }
 .rm-avatar.rm-cat { position: relative; border-radius: 50%; color: inherit; }
 .rm-avatar.rm-cat i { position: absolute; right: -7px; bottom: -6px; font-size: 12px; font-style: normal; line-height: 1; }
+
+/* The Diff tab: green added, red removed, amber changed; quiet otherwise. */
+.rm-pad { padding: 12px 16px; }
+.rm-stage > .rm-diff, .rm-stage > .rm-diffsplit { margin-top: 40px; }
+.rm-diff { overflow: auto; font-size: 13px; }
+.rm-diff h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rm-dl { padding: 2px 6px; border-radius: 4px; margin: 2px 0; }
+.rm-dl.add { color: var(--added-fg); background: color-mix(in srgb, var(--added-fg) 8%, transparent); }
+.rm-dl.del { color: var(--removed-fg, #c0392b); background: color-mix(in srgb, var(--removed-fg, #c0392b) 8%, transparent); }
+.rm-dl.chg { color: var(--changed-fg, #b7791f); background: color-mix(in srgb, var(--changed-fg, #b7791f) 8%, transparent); }
+.rm-dl.miss { color: var(--muted); font-style: italic; }
+.rm-dfield { color: var(--text); font-size: 12px; padding-left: 14px; }
+.rm-dfield del { color: var(--muted); }
+.rm-dfield ins { text-decoration: none; }
+.rm-diffsplit { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; min-height: 0; }
+.rm-diffsplit > .rm-diff:only-child { grid-column: 1 / -1; }
+.rm-diffcanvas { position: relative; min-height: 0; }
+.rm-patch { font: 12px/1.45 ui-monospace, monospace; margin: 4px 0 10px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; }
+.rm-patch > div { padding: 0 10px; white-space: pre; }
+.rm-patch .add { background: color-mix(in srgb, var(--added-fg) 12%, transparent); }
+.rm-patch .del { background: color-mix(in srgb, var(--removed-fg, #c0392b) 12%, transparent); }
+.rm-patch .hunk { color: var(--muted); }
+.rm-diff summary { cursor: pointer; padding: 4px 0; }
+.rm-dcount.add { color: var(--added-fg); }
+.rm-dcount.del { color: var(--removed-fg, #c0392b); }
+.rm-beforeafter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rm-beforeafter figure { margin: 0; }
+.rm-beforeafter img { width: 100%; border-radius: 4px; border: 1px solid var(--line); }
+.rm-beforeafter figcaption { font-size: 11px; color: var(--muted); }

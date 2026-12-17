@@ -31,6 +31,7 @@ pub struct Template {
     pub roles: &'static [Role],
 }
 
+/// The feature's owner: one per feature, named on the first floor.
 const OWNER: Role = Role {
     name: "Owner",
     default: "",
@@ -61,7 +62,6 @@ const TEMPLATES: [Template; 6] = [
         sections: &["Rules", "Terms", "Scenarios", "Open questions"],
         required: &["Rules", "Scenarios"],
         roles: &[
-            OWNER,
             Role {
                 name: "Domain expert",
                 default: "domain-expert",
@@ -75,7 +75,6 @@ const TEMPLATES: [Template; 6] = [
         sections: &["Contexts touched", "Relationships", "Contracts"],
         required: &["Contexts touched"],
         roles: &[
-            OWNER,
             Role {
                 name: "Architect",
                 default: "architect",
@@ -89,7 +88,6 @@ const TEMPLATES: [Template; 6] = [
         sections: &["Containers", "APIs", "Data stores", "Qualities"],
         required: &["Containers"],
         roles: &[
-            OWNER,
             Role {
                 name: "Architect",
                 default: "architect",
@@ -107,7 +105,6 @@ const TEMPLATES: [Template; 6] = [
         sections: &["Responsibilities", "Interfaces", "Tests"],
         required: &["Tests"],
         roles: &[
-            OWNER,
             Role {
                 name: "Specifier",
                 default: "specifier",
@@ -121,7 +118,6 @@ const TEMPLATES: [Template; 6] = [
         sections: &["Tasks", "Changes", "Evidence"],
         required: &["Evidence"],
         roles: &[
-            OWNER,
             Role {
                 name: "Implementer",
                 default: "implementer",
@@ -378,10 +374,10 @@ mod tests {
     }
 
     #[test]
-    fn every_floor_has_a_template_with_an_owner_and_a_facilitator() {
+    fn only_the_first_floor_asks_for_an_owner_and_every_floor_has_a_facilitator() {
         for l in Level::ALL {
             let t = template(l);
-            assert!(t.roles.iter().any(|r| r.name == "Owner"));
+            assert_eq!(t.roles.iter().any(|r| r.name == "Owner"), l == Level::Idea);
             assert!(t.roles.iter().any(|r| r.name == "Facilitator"));
             assert!(t.required.iter().all(|r| t.sections.contains(r)));
         }

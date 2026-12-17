@@ -273,6 +273,9 @@ pub struct Artifact {
     /// The record number it helps decide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unblocks: Option<u32>,
+    /// What it looked like before, for a before/after diff: a file or a URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
     pub date: String,
 }
 
@@ -647,6 +650,7 @@ impl Track {
             by: by.to_string(),
             source: source.to_string(),
             unblocks,
+            before: None,
             date: date.to_string(),
         });
         number

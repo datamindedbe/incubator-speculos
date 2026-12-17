@@ -130,7 +130,7 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "track_artifact",
             about: "Link an artifact (screenshot, video, ERD diff, code diff) to a node of the C4 model.",
-            args: json!({"track": track, "node": s("Element id"), "kind": {"type": "string", "enum": ["screenshot", "video", "erd-diff", "code-diff", "other"]}, "title": s(""), "by": s("Participant id that made it"), "source": s("A file path or URL"), "unblocks": n("The DR number it helps decide"), "level": level}),
+            args: json!({"track": track, "node": s("Element id"), "kind": {"type": "string", "enum": ["screenshot", "video", "erd-diff", "code-diff", "other"]}, "title": s(""), "by": s("Participant id that made it"), "source": s("A file path or URL"), "before": s("What it looked like before, for a before/after diff: a file or URL"), "unblocks": n("The DR number it helps decide"), "level": level}),
             required: &["track", "node", "kind", "title", "by", "source"],
         },
     ]

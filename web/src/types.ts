@@ -612,7 +612,7 @@ export interface TrackParticipant {
 export type RecordStatus = 'proposed' | 'accepted' | 'rejected' | 'delegated';
 export interface StageRecord { number: number; level: TrackLevel; title: string; by: string; status: RecordStatus; adr?: number; body?: string }
 export type ArtifactKind = 'screenshot' | 'video' | 'erd-diff' | 'code-diff' | 'other';
-export interface TrackArtifact { number: number; node: string; level: TrackLevel; kind: ArtifactKind; title: string; by: string; source: string; unblocks?: number; date: string }
+export interface TrackArtifact { number: number; node: string; level: TrackLevel; kind: ArtifactKind; title: string; by: string; source: string; unblocks?: number; before?: string; date: string }
 export interface Track {
   number: number;
   title: string;

@@ -9,6 +9,7 @@ import { makePaint } from '../theme';
 import type { GateKind, Model, Segment, Settings, StageRecord, Track, TrackArtifact, TrackLevel, View } from '../types';
 import { startVoice, type VoiceSession } from '../voice';
 import { seedExample } from './fixture';
+import { ArtifactDiff, StageDiff, trackDiff } from './diff';
 import './room.css';
 
 const paint = makePaint(null, 'plain');
@@ -17,14 +18,17 @@ const GATE_LABEL: Record<GateKind, string> = { stakeholders: 'Stakeholders', pro
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** A room: one stage of one track, on the server's real track data. */
-export function Room({ track: wanted, stage: shown }: { track: number; stage?: TrackLevel }) {
+export function Room({ track: wanted, stage: asked }: { track: number; stage?: TrackLevel | 'intake' }) {
+  // The intake is shown as the first step; its gates are the context stage's.
+  const intake = asked === 'intake';
+  const shown = intake ? 'context' : asked;
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [next, setNext] = useState<Record<number, string>>({});
   const [settings, setSettings] = useState<Settings | null>(null);
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'diagram' | 'transcript'>('diagram');
+  const [tab, setTab] = useState<'diagram' | 'diff' | 'transcript'>('diagram');
 
   useEffect(() => {
     const ws = connect((m) => {
@@ -109,12 +113,17 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
           {track.intake.epic && <span className="rm-key">{track.intake.epic.key}</span>} {track.title}
         </span>
         <ol className="rm-stages">
+          <li>
+            <button className={intake ? 'here' : ''} onClick={() => (location.hash = `/room/${track.number}/intake`)} aria-current={intake ? 'step' : undefined}>
+              Intake
+            </button>
+          </li>
           {LEVELS.map((l) => {
             const s = track.stages.find((x) => x.level === l)!;
             const done = s.gates.every((g) => g.state === 'passed');
             return (
               <li key={l}>
-                <button className={`${l === level ? 'here' : ''}${done ? ' done' : ''}`} onClick={() => go(l)} aria-current={l === level ? 'step' : undefined}>
+                <button className={`${l === level && !intake ? 'here' : ''}${done ? ' done' : ''}`} onClick={() => go(l)} aria-current={l === level && !intake ? 'step' : undefined}>
                   {done ? '✓ ' : ''}
                   {cap(l)}
                   {l === track.stage && l !== level && <span className="rm-agents">room</span>}
@@ -131,11 +140,16 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
           <button role="tab" aria-selected={tab === 'diagram'} onClick={() => setTab('diagram')}>
             Diagram
           </button>
+          <button role="tab" aria-selected={tab === 'diff'} onClick={() => setTab('diff')}>
+            Diff
+          </button>
           <button role="tab" aria-selected={tab === 'transcript'} onClick={() => setTab('transcript')}>
             Transcript
           </button>
         </div>
-        {tab === 'diagram' ? (
+        {intake || tab === 'diff' ? (
+          <StageDiff key={`${track.number}:${intake ? 'intake' : level}`} input={trackDiff(track, intake ? 'intake' : level)} />
+        ) : tab === 'diagram' ? (
           <Diagram key={`${track.number}:${level}`} track={track} level={level} />
         ) : (
           <div className="rm-transcript-tab">
@@ -323,7 +337,7 @@ function Diagram({ track, level }: { track: Track; level: TrackLevel }) {
                 <span className="rm-kind">{a.kind.replace('-', ' ')}</span>
                 <b>{a.title}</b>
               </div>
-              {a.kind === 'screenshot' && /^(https?:|\/|data:)/.test(a.source) ? <img className="rm-shot" src={a.source} alt={a.title} /> : <code className="rm-source">{a.source}</code>}
+              <ArtifactDiff a={a} feature={track.feature} />
               <div className="rm-dr-meta">
                 {a.by} · {a.date}
                 {a.unblocks && ` · for DR-${a.unblocks}`}

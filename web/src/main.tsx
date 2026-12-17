@@ -24,8 +24,8 @@ function Root() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const m = hash.match(/^#\/room(?:\/(\d+))?(?:\/(context|container|component|code))?/);
-  if (m) return <Room track={Number(m[1] ?? 0)} stage={m[2] as TrackLevel | undefined} />;
+  const m = hash.match(/^#\/room(?:\/(\d+))?(?:\/(intake|context|container|component|code))?/);
+  if (m) return <Room track={Number(m[1] ?? 0)} stage={m[2] as TrackLevel | 'intake' | undefined} />;
   return classic ? <App /> : <FlowApp />;
 }
 

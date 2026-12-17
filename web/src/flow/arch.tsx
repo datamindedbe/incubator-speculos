@@ -14,7 +14,7 @@ export const ARCH_FLOORS: Level[] = ['context', 'container', 'component'];
 type Tagged = { id: string; change?: 'added' | 'changed' | 'removed' | null };
 
 /** The view for a feature: its changes tagged per element; the room's view when the server does not know `feature`. */
-async function featureView(key: string, feature?: number): Promise<View> {
+export async function featureView(key: string, feature?: number): Promise<View> {
   const r = await fetch(`/api/view?view=${encodeURIComponent(key)}&lens=all&pending=1${feature ? `&feature=${feature}` : ''}`);
   if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? r.statusText);
   const v = (await r.json()) as View & { nodes: (View['nodes'][number] & Tagged)[]; edges: (View['edges'][number] & Tagged)[] };

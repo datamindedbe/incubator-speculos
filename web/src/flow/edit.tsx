@@ -2,36 +2,35 @@
 // you can edit inline, a decision's detail with Edit, and a small file editor.
 // Endpoints that are not there yet show a calm note instead of failing.
 import { useEffect, useState } from 'react';
-import { api, report, type Diff } from '../api';
-import type { Decision, DecisionEdit, DecisionStatus, Feature, FeatureDiff, FeatureFile, FeatureFileText, Level, SpecDiff } from '../types';
+import { api, report } from '../api';
+import type { Decision, DecisionEdit, DecisionStatus, Feature, FeatureFile, FeatureFileText, Level, Model, SpecDiff } from '../types';
 import { Icon } from './faces';
 import { Md } from './md';
-import { drLabel, FLOOR_NAME, floorInfo, isAdr, myName } from './util';
+import { drLabel, FLOOR_NAME, floorInfo, isAdr, myName, viewForFloor } from './util';
+import { StageDiff, type DiffInput } from '../room/diff';
+import '../room/room.css';
 
 
 // ---------------------------------------------------------------------------
 // Diff
 // ---------------------------------------------------------------------------
 
-export function DiffSheet({ f, level, floors, onClose }: { f: Feature; level: Level; floors: Level[]; onClose: () => void }) {
-  const [tab, setTab] = useState<'spec' | 'arch' | 'code'>('spec');
+export function DiffSheet({ f, level, floors, model, onClose }: { f: Feature; level: Level; floors: Level[]; model: Model | null; onClose: () => void }) {
   const [floor, setFloor] = useState<Level>(level);
+  const [what, setWhat] = useState<'stage' | 'spec'>('stage');
   const [since, setSince] = useState<'gate' | 'commit'>('gate');
-  const [all, setAll] = useState<FeatureDiff | null | undefined>(undefined);
-  useEffect(() => {
-    setAll(undefined);
-    api
-      .featureDiff(f.number, since)
-      .then((j) => setAll(j && Array.isArray(j.spec) ? j : null))
-      .catch(() => setAll(null));
-  }, [f.number, since, f.level]);
-  const count = (a?: number, r?: number) => (a || r ? ` · +${a ?? 0} −${r ?? 0}` : '');
-  const specCount = all?.spec.find((s) => s.floor === floor);
+  const owner = Object.values(f.crew ?? {}).map((c) => c?.Owner).filter((o): o is string => !!o).map((o) => o.replace(/^proxy:(.+)$/, "$1's cat"));
+  const input: DiffInput = {
+    feature: f.number,
+    level: floor,
+    view: viewForFloor(floor, model),
+    intake: { owner: [...new Set(owner)], why: f.why, what: [f.what, f.issue].filter((x): x is string => !!x) },
+  };
   return (
     <div className="fw-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="fw-card fw-sheet fw-wide" role="dialog" aria-label="Diff">
+      <div className="fw-card fw-sheet fw-wide fw-diffsheet" role="dialog" aria-label="Diff">
         <div className="fw-gtop">
-          <h3>What changed</h3>
+          <h3>What changed against main</h3>
           <span className="fw-sp" />
           <button className="fw-iconbtn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
@@ -39,39 +38,33 @@ export function DiffSheet({ f, level, floors, onClose }: { f: Feature; level: Le
         </div>
         <div className="fw-difftabs">
           <div className="fw-seg">
-            <button className={tab === 'spec' ? 'cur' : ''} onClick={() => setTab('spec')}>
-              Spec{count(specCount?.added, specCount?.removed)}
-            </button>
-            <button className={tab === 'arch' ? 'cur' : ''} onClick={() => setTab('arch')}>
-              Architecture{all ? count(all.architecture.added + all.architecture.changed, all.architecture.removed) : ''}
-            </button>
-            <button className={tab === 'code' ? 'cur' : ''} onClick={() => setTab('code')}>
-              Code{all ? count(all.code.added, all.code.removed) : ''}
-            </button>
+            {floors.map((l) => (
+              <button key={l} className={floor === l ? 'cur' : ''} onClick={() => setFloor(l)}>
+                {FLOOR_NAME[l]}
+              </button>
+            ))}
           </div>
-          {tab === 'spec' && (
-            <select className="fw-select fw-narrow" value={floor} onChange={(e) => setFloor(e.target.value as Level)} aria-label="Floor">
-              {floors.map((l) => (
-                <option key={l} value={l}>
-                  {FLOOR_NAME[l]}
-                  {all?.spec.find((s) => s.floor === l)?.on ? ' (here)' : ''}
-                </option>
-              ))}
-            </select>
-          )}
           <span className="fw-sp" />
           <div className="fw-seg">
-            <button className={since === 'gate' ? 'cur' : ''} onClick={() => setSince('gate')}>
-              Since last gate
+            <button className={what === 'stage' ? 'cur' : ''} onClick={() => setWhat('stage')}>
+              {floor === 'idea' ? 'Intake' : floor === 'domain' ? 'Language' : floor === 'code' ? 'Code' : floor === 'component' ? 'Interfaces' : 'Diagram'}
             </button>
-            <button className={since === 'commit' ? 'cur' : ''} onClick={() => setSince('commit')}>
-              Since last commit
+            <button className={what === 'spec' ? 'cur' : ''} onClick={() => setWhat('spec')}>
+              Spec text
             </button>
           </div>
+          {what === 'spec' && (
+            <div className="fw-seg">
+              <button className={since === 'gate' ? 'cur' : ''} onClick={() => setSince('gate')}>
+                Since last gate
+              </button>
+              <button className={since === 'commit' ? 'cur' : ''} onClick={() => setSince('commit')}>
+                Since last commit
+              </button>
+            </div>
+          )}
         </div>
-        {tab === 'spec' && <SpecDiffView f={f} floor={floor} since={since} />}
-        {tab === 'arch' && (all === undefined ? <p className="fw-muted">Loading…</p> : <ArchDiff d={all?.architecture.diff ?? null} />)}
-        {tab === 'code' && (all === undefined ? <p className="fw-muted">Loading…</p> : <CodeDiff d={all?.code ?? null} />)}
+        <div className="fw-diffbody">{what === 'stage' ? <StageDiff key={floor} input={input} /> : <SpecDiffView f={f} floor={floor} since={since} />}</div>
       </div>
     </div>
   );
@@ -129,50 +122,7 @@ function SpecDiffView({ f, floor, since }: { f: Feature; floor: Level; since: 'g
   );
 }
 
-function ArchDiff({ d }: { d: Diff | null }) {
-  if (!d) return <p className="fw-muted">No git history to compare with.</p>;
-  const rows: [string, 'add' | 'del' | 'same', string][] = [];
-  const sec = (label: string, s?: { added: { name: string }[]; removed: { name: string }[]; changed: { name: string }[] }) => {
-    s?.added.forEach((x) => rows.push([label, 'add', x.name]));
-    s?.removed.forEach((x) => rows.push([label, 'del', x.name]));
-    s?.changed.forEach((x) => rows.push([label, 'same', x.name]));
-  };
-  sec('Elements', d.elements);
-  sec('Relationships', d.relationships);
-  sec('Flows', d.flows);
-  sec('Contexts', d.contexts);
-  sec('Terms', d.terms);
-  if (!rows.length) return <p className="fw-muted">The architecture has not changed.</p>;
-  return (
-    <div className="fw-difflines">
-      {rows.map(([label, op, name], i) => (
-        <div key={i}>
-          {(i === 0 || rows[i - 1][0] !== label) && <div className="fw-dsec">{label}</div>}
-          <div className={`fw-dl ${op === 'same' ? 'chg' : op}`}>
-            {op === 'add' ? '+' : op === 'del' ? '−' : '~'} {name}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
-function CodeDiff({ d }: { d: { from?: string; files?: number; diff?: string } | null }) {
-  if (!d?.diff?.trim()) return <p className="fw-muted">No code changes for this feature yet.</p>;
-  return (
-    <div className="fw-difflines fw-code">
-      <p className="fw-muted">
-        {d.files ?? ''} {d.files === 1 ? 'file' : 'files'}
-        {d.from ? ` since ${d.from}` : ''}
-      </p>
-      {d.diff.split('\n').map((l, i) => (
-        <div key={i} className={`fw-dl ${l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : /^(diff |@@)/.test(l) ? 'hdr' : 'same'}`}>
-          {l || ' '}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Spec sections, editable inline
