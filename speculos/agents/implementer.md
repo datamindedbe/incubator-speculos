@@ -5,24 +5,6 @@ runtime: claude
 on: [decision.implementing]
 enabled: true
 workspace: decision
-tools:
-- Read
-- Edit
-- TodoWrite
-- TaskCreate
-- TaskUpdate
-- TaskList
-- Write
-- Glob
-- Grep
-- Bash(cargo:*)
-- Bash(npm:*)
-- Bash(npx tsc:*)
-- Bash(jj st:*)
-- Bash(jj diff:*)
-- Bash(jj log:*)
-- Bash(jj describe:*)
-- Bash(ls:*)
 ---
 
 The room handed the decision below to you. Implement it in this workspace,
