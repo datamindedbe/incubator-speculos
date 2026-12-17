@@ -554,8 +554,6 @@ button.speaker:hover { text-decoration: underline; }
 .diff-legend .sw.removed { background: var(--removed); opacity: 0.7; }
 
 /* sidebar git status, like an editor's file tree */
-.tree-name.git-added { color: var(--added-fg); }
-.tree-name.git-changed { color: var(--changed-fg); }
 .git-mark { margin-left: auto; padding: 0 4px; font-size: 11px; font-weight: 600; }
 .git-mark.git-added { color: var(--added-fg); }
 .git-mark.git-changed { color: var(--changed-fg); }
@@ -673,5 +671,8 @@ button.section-title.fold { border: none; background: none; font-family: inherit
 .open-points li { margin: 2px 0; }
 .open-points .open-elsewhere { color: var(--muted); margin-top: 4px; }
 /* The room's conversation, drawn by CopilotKit. */
-.room-chat { height: 60vh; min-height: 320px; }
+.room-chat { flex: 1 1 auto; min-height: 360px; }
 .room-chat textarea, .room-chat textarea:focus { background: transparent; border: 0; box-shadow: none; padding: 0; }
+/* CopilotKit's chat type is sized for a full page; match the panel. */
+.room-chat p, .room-chat li, .room-chat span, .room-chat div, .room-chat textarea { font-size: var(--text-m); line-height: 1.5; }
+.room-chat code, .room-chat pre, .room-chat pre * { font-size: 12px; }

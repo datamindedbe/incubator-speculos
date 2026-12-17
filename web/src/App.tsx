@@ -15,7 +15,7 @@ import { Elevator } from './elevator';
 import { countDiff, HistoryPanel, NodeDiff } from './history';
 import { Inspector, inGroup, Issues, Outline, Section, VoicePanel, type OutlineGroup } from './panels';
 import { ReadOnlyArea } from './ui';
-import { LEVEL, EXTERNAL, STATUS, SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, makePaint, type ColorBy } from './theme';
+import { EXTERNAL, STATUS, SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, makePaint, type ColorBy } from './theme';
 import type { Decision, Element, Issue, Lens, Model, Segment, Settings, Suggestion, Term, View } from './types';
 
 function viewFromHash(): string {
@@ -329,10 +329,10 @@ export default function App() {
   const views = useMemo(() => (model ? availableViews(model) : []), [model]);
   const dviews = useMemo(() => (model ? domainViews(model) : []), [model]);
   const hasContexts = (model?.contexts ?? []).length > 0;
-  // Colour shows the bounded context; the level when there are none.
-  const effectiveColorBy: ColorBy = hasContexts ? 'context' : 'level';
-  const paint = useMemo(() => makePaint(model, effectiveColorBy), [model, effectiveColorBy]);
   const domainView = viewKey === 'contextmap' || viewKey.startsWith('domain:');
+  // Architecture views stay neutral so colour only marks changes; the domain views colour by context.
+  const effectiveColorBy: ColorBy = domainView && hasContexts ? 'context' : 'plain';
+  const paint = useMemo(() => makePaint(model, effectiveColorBy), [model, effectiveColorBy]);
   const flow = model?.flows.find((f) => f.id === flowId);
   const pendingCount = suggestions.filter((s) => s.status === 'pending').length;
   const warnCount = lint.filter((i) => i.severity !== 'info').length;
@@ -625,13 +625,6 @@ export default function App() {
           </div>
         ) : (
         <div className="legend">
-          {effectiveColorBy === 'level' &&
-            (['person', 'system', 'container', 'component'] as const).map((k) => (
-              <span key={k}>
-                <i style={{ background: LEVEL[k] }} />
-                {k}
-              </span>
-            ))}
           {effectiveColorBy === 'context' &&
             (model?.contexts ?? []).map((c) => (
               <span key={c.id} className="ctx-legend" title={`${c.name}: open its language`} onClick={() => navigate(`domain:${c.id}`)}>
@@ -639,7 +632,7 @@ export default function App() {
                 {c.name}
               </span>
             ))}
-          {(effectiveColorBy === 'level' || effectiveColorBy === 'context') && (
+          {(
             <span>
               <i style={{ background: EXTERNAL }} />
               external

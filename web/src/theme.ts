@@ -5,7 +5,7 @@ import type { Kind, Model, Status, SubdomainType, TermKind } from './types';
 // subdomains, muted for generic ones), and the terms of the ubiquitous
 // language are drawn as EventStorming sticky notes.
 
-export type ColorBy = 'context' | 'level' | 'team' | 'status';
+export type ColorBy = 'plain' | 'context' | 'level' | 'team' | 'status';
 
 export const LEVEL: Record<Kind, string> = {
   person: 'var(--level-person)',
@@ -113,6 +113,8 @@ export function accent(e: Paintable, paint: Paint): string {
   if (e.kind === 'aggregate') return TERM_COLORS.aggregate;
   if (e.kind === 'context') return paint.contexts.get(e.context ?? e.id) ?? NO_CONTEXT;
   const by = paint.by;
+  // One quiet ink for every box, so colour on the canvas only means a change.
+  if (by === 'plain') return e.external ? 'var(--faint)' : 'var(--muted)';
   if (by === 'team') return e.team ? hashColor(e.team) : '#475569';
   if (by === 'status') return e.status && e.status !== 'existing' ? STATUS[e.status] : LEVEL.container;
   if (e.external) return EXTERNAL;

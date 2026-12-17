@@ -35,6 +35,7 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
   );
   const [draft, setDraft] = useState({ title: '', why: '', what: '' });
   const [starting, setStarting] = useState(false);
+  const [brief, setBrief] = useState(false);
   const level = levelOf(viewKey) ?? feature?.level ?? 'context';
   if (!feature || starting) {
     return (
@@ -69,7 +70,7 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
   return (
     <div className="feature-bar">
       <button className="btn small fb-new" title="Start another feature; this one is closed" onClick={() => setStarting(true)}>New feature</button>
-      <div className="fb-title" title={feature.why}>
+      <div className={`fb-title${brief ? ' open' : ''}`} title={brief ? undefined : 'Show the whole why and what'} onClick={() => setBrief(!brief)}>
         <b>Feature {feature.number}: {feature.title}</b>
         <span className="fb-why">Why: {feature.why}</span>
         <span className="fb-why">{feature.what ? `What: ${feature.what}` : 'What: say what it should do, and it appears here.'}</span>
