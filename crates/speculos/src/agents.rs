@@ -50,6 +50,9 @@ pub enum Trigger {
     /// The room handed a level to agents and it is that level's turn.
     #[serde(rename = "level.delegated")]
     LevelDelegated,
+    /// The room arrived at a level of the feature: the bellboy checks it.
+    #[serde(rename = "level.entered")]
+    LevelEntered,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,7 +213,7 @@ const RULES: &str = r#"You take part in a live software design session around a 
 Answer with JSON: {"say": "...", "ops": [...], "decision": {...}}
 - "say": what you would say out loud to the room, in one or two short sentences, in the language people speak. Leave it empty ("") when you have nothing new to add: most of the time you stay silent. Never repeat yourself or others.
 - "ops": model changes you propose, in the operation format below (optional). The room accepts or rejects them. Give new elements an "id" and a "context".
-- Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you.
+- Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you or you are the bellboy.
 Stay at the room's level (see the room state): at the context level systems and people, at the container level containers of the system in view, at the component level components of the container in view. Save details for the level they belong to.
 Do not repeat what the interpreter already proposed (pending suggestions) or what you said before.
 Operations:
@@ -244,7 +247,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                                 .as_ref()
                                 .map_or(def.enabled, |r| r.iter().any(|w| w.eq_ignore_ascii_case(&def.id)))
                     }
-                    (None, Trigger::LevelDelegated) => {
+                    (None, Trigger::LevelDelegated | Trigger::LevelEntered) => {
                         def.enabled && def.on.contains(&event.trigger) && event.level.is_some_and(|l| def.for_level(l))
                     }
                     (None, t) => def.enabled && def.on.contains(&t),
@@ -259,40 +262,66 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                     chosen.push(def);
                 }
             }
-            // A moderator decides which experts the conversation needs, if any.
-            let moderator = defs.iter().find(|d| d.moderates && d.enabled);
-            if let (Some(m), None, Trigger::Conversation) = (moderator, &event.agent, event.trigger) {
-                // Someone named an expert: no need to ask the moderator.
-                let turns: Vec<String> = event.said.iter().map(|x| x.text.to_lowercase()).collect();
-                let named: Vec<Def> = chosen.iter().filter(|d| addressed(&turns, d)).cloned().collect();
-                if !named.is_empty() {
-                    chosen = named;
-                } else if !chosen.is_empty() {
-                    chosen = moderate(&shared, m, &event, chosen, openrouter.clone()).await;
-                }
-            }
-            for def in chosen {
-                let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
-                tokio::spawn(async move {
-                    let id = def.id.clone();
-                    shared
-                        .lock()
-                        .await
-                        .agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
-                    let result = match def.runtime {
-                        Runtime::Llm => run_llm(&shared, &def, &event, openrouter).await,
-                        Runtime::Claude => run_claude(&shared, &def, &event, &repo).await,
-                    };
-                    let mut s = shared.lock().await;
-                    match result {
-                        Ok(note) => s.agent_status(&id, RunStatus::Done, &note),
-                        Err(e) => {
-                            eprintln!("agent {id}: {e:#}");
-                            s.agent_status(&id, RunStatus::Failed, &format!("{e:#}"));
+            // Moderating takes a model call: off the loop, so later events are not held up.
+            let (shared, openrouter, repo) = (shared.clone(), openrouter.clone(), repo.clone());
+            tokio::spawn(async move {
+                // A moderator answers questions itself or hands them to an expert:
+                // one on the level's roster, or another one when the question needs it.
+                let moderator = defs.iter().find(|d| d.moderates && d.enabled);
+                if let (Some(m), None, Trigger::Conversation) = (moderator, &event.agent, event.trigger) {
+                    let mut others = vec![];
+                    for d in defs.iter().filter(|d| {
+                        !d.moderates && d.enabled && d.on.contains(&Trigger::Conversation) && !chosen.iter().any(|c| c.id == d.id)
+                    }) {
+                        if !shared
+                            .lock()
+                            .await
+                            .agent_runs
+                            .get(&d.id)
+                            .is_some_and(|r| r.status == RunStatus::Running)
+                        {
+                            others.push(d.clone());
                         }
                     }
-                });
-            }
+                    // Someone named an expert: no need to ask the moderator.
+                    let turns: Vec<String> = event.said.iter().map(|x| x.text.to_lowercase()).collect();
+                    let named: Vec<Def> = chosen.iter().chain(&others).filter(|d| addressed(&turns, d)).cloned().collect();
+                    chosen = if named.is_empty() {
+                        moderate(&shared, m, &event, chosen, others, openrouter.clone()).await
+                    } else {
+                        named
+                    };
+                }
+                for def in chosen {
+                    let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
+                    tokio::spawn(async move {
+                        let id = def.id.clone();
+                        shared
+                            .lock()
+                            .await
+                            .agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
+                        let result = match def.runtime {
+                            Runtime::Llm => run_llm(&shared, &def, &event, openrouter).await,
+                            Runtime::Claude => run_claude(&shared, &def, &event, &repo).await,
+                        };
+                        let mut s = shared.lock().await;
+                        match result {
+                            Ok(note) => s.agent_status(&id, RunStatus::Done, &note),
+                            Err(e) => {
+                                eprintln!("agent {id}: {e:#}");
+                                s.agent_status(&id, RunStatus::Failed, &format!("{e:#}"));
+                                // Never silence: the room hears that an answer is not coming.
+                                if matches!(
+                                    event.trigger,
+                                    Trigger::Conversation | Trigger::LevelEntered | Trigger::LevelDelegated
+                                ) {
+                                    s.say(&format!("{} could not answer: {e}", def.name));
+                                }
+                            }
+                        }
+                    });
+                }
+            });
         }
     });
 }
@@ -310,26 +339,37 @@ fn addressed(turns: &[String], d: &Def) -> bool {
 
 /// Asks the moderator which of the candidate agents should speak now.
 /// On any failure nobody speaks: silence is the safe default.
-async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>, openrouter: Option<(Arc<str>, String)>) -> Vec<Def> {
+async fn moderate(
+    shared: &Shared,
+    m: &Def,
+    event: &Event,
+    roster: Vec<Def>,
+    others: Vec<Def>,
+    openrouter: Option<(Arc<str>, String)>,
+) -> Vec<Def> {
     let Some((key, default)) = openrouter else { return vec![] };
     let backend = Backend::OpenRouter {
         key,
         model: m.model.clone().unwrap_or(default),
     };
     shared.lock().await.agent_status(&m.id, RunStatus::Running, "choosing who answers");
-    let list: String = candidates.iter().map(|d| format!("- {}: {}. {}\n", d.id, d.name, d.role)).collect();
-    let user = format!("{}\nExperts you can call on:\n{list}", briefing(shared, event, &event.said).await);
+    let list = |ds: &[Def]| -> String { ds.iter().map(|d| format!("- {}: {}. {}\n", d.id, d.name, d.role)).collect() };
+    let user = format!(
+        "{}\nExperts at this level:\n{}\nOther experts you can hand a question to:\n{}",
+        briefing(shared, event, &event.said).await,
+        list(&roster),
+        list(&others)
+    );
     let system = format!(
-        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"why\": \"one sentence\"}} and nothing else. An empty route is the usual answer.",
+        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"say\": \"your answer, when you answer a question yourself\", \"why\": \"one sentence\"}} and nothing else. An empty route and no say is the usual answer.",
         m.instructions
     );
     let answer = match llm::complete(&backend, &system, &user, 1_200).await {
         Ok(a) => a,
         Err(e) => {
-            shared
-                .lock()
-                .await
-                .agent_status(&m.id, RunStatus::Failed, &format!("failed: {e:#}"));
+            let mut s = shared.lock().await;
+            s.agent_status(&m.id, RunStatus::Failed, &format!("failed: {e:#}"));
+            s.say(&format!("The moderator could not answer: {e}"));
             return vec![];
         }
     };
@@ -340,14 +380,23 @@ async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>,
     let v: Value = serde_json::from_str(json).unwrap_or_default();
     let route: Vec<&str> = v["route"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let why = v["why"].as_str().unwrap_or("");
-    let picked: Vec<Def> = candidates.into_iter().filter(|d| route.contains(&d.id.as_str())).collect();
+    let say = v["say"].as_str().unwrap_or("").trim();
+    let picked: Vec<Def> = roster
+        .into_iter()
+        .chain(others)
+        .filter(|d| route.contains(&d.id.as_str()))
+        .collect();
     let names: Vec<&str> = picked.iter().map(|d| d.name.as_str()).collect();
-    let note = if names.is_empty() {
-        format!("nobody: {why}")
-    } else {
+    let mut s = shared.lock().await;
+    let note = if !names.is_empty() {
         format!("{}: {why}", names.join(", "))
+    } else if !say.is_empty() {
+        s.agent_turn(m, say);
+        format!("answered: {why}")
+    } else {
+        format!("nobody: {why}")
     };
-    shared.lock().await.agent_status(&m.id, RunStatus::Done, &note);
+    s.agent_status(&m.id, RunStatus::Done, &note);
     picked
 }
 
@@ -356,7 +405,11 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let s = shared.lock().await;
     let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
     if let Some(l) = event.level {
-        out += &format!("\nThe room delegated the {} level to agents: work it out now.\n", l.name());
+        out += &if event.trigger == Trigger::LevelEntered {
+            format!("\nThe room just arrived at the {} level. Check it now.\n", l.name())
+        } else {
+            format!("\nThe room delegated the {} level to agents: work it out now.\n", l.name())
+        };
         // The levels above in full: a skipped level is written from them, and
         // the code level is implemented from them.
         let f = s.feature().map(|f| f.number);
@@ -457,8 +510,10 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         user += "\nYou were asked directly: answer the question in \"say\", briefly, even if you said something like it before.\n";
     }
     let system = format!("{RULES}{}\n\n{}", def.role, def.instructions);
-    let delegated = event.trigger == Trigger::LevelDelegated;
-    // A delegated level must come back as decisions: one more try when it does not.
+    // A delegated level is worked out; on arrival the bellboy decides only the obvious.
+    let entered = event.trigger == Trigger::LevelEntered;
+    let delegated = event.trigger == Trigger::LevelDelegated || entered;
+    // Decisions must come back as JSON: one more try when they do not.
     let mut tries = if delegated { 2 } else { 1 };
     let v: Value = loop {
         tries -= 1;
@@ -521,6 +576,31 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         if delegated {
             if let Err(e) = s.decide(id, true) {
                 s.agent_log(&def.id, &format!("could not apply: {e}"));
+            }
+        }
+    }
+    // What is still open at this level, and whether the room can move on.
+    if let Some(level) = event.level {
+        let list = |k: &str| -> Vec<String> {
+            v[k].as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| {
+                    x.as_str()
+                        .map(str::to_string)
+                        .or_else(|| x.get("question").or(x.get("why")).and_then(Value::as_str).map(str::to_string))
+                })
+                .filter(|x| !x.trim().is_empty())
+                .collect()
+        };
+        let open = if entered { list("open") } else { vec![] };
+        let review = list("review");
+        s.set_open(level, open.clone());
+        if entered && open.is_empty() && review.is_empty() && s.level() == Some(level) {
+            if level == Level::Code {
+                s.say("The feature is specified down to the code level.");
+            } else if let Err(e) = s.act(crate::state::Action::Down { into: None }) {
+                s.say(&e);
             }
         }
     }

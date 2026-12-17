@@ -340,7 +340,15 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                 }
                 Err(e) => {
                     eprintln!("llm: {e:#}");
-                    shared.lock().await.send(json!({"type": "error", "message": e.to_string()}));
+                    let mut s = shared.lock().await;
+                    s.send(json!({"type": "error", "message": e.to_string()}));
+                    // Said in the room too: a toast alone is easy to miss.
+                    let text = e.to_string();
+                    s.say(&if text.contains("402") {
+                        "OpenRouter has no credits left, so I cannot follow the conversation. Top up the key, then go on.".to_string()
+                    } else {
+                        format!("I could not follow that: {}", text.chars().take(160).collect::<String>())
+                    });
                 }
             }
         }

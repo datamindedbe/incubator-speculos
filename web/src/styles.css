@@ -678,3 +678,7 @@ button.section-title.fold { border: none; background: none; color: inherit; curs
 .decided-item .deleg { margin-left: 6px; }
 .decided .contract { margin: 4px 0 0; padding: 6px 8px; background: var(--panel-2, rgba(0,0,0,0.04)); border-left: 3px solid var(--accent, #543edc); border-radius: 4px; white-space: pre-wrap; font-size: 11px; max-height: 160px; overflow: auto; }
 .decided .no-contract { color: var(--muted); font-style: italic; font-size: 11px; }
+.open-points { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, #f59e0b 14%, transparent); border-left: 3px solid #f59e0b; font-size: 12.5px; }
+.open-points ol { margin: 4px 0 0; padding-left: 20px; }
+.open-points li { margin: 2px 0; }
+.open-points .open-elsewhere { color: var(--muted); margin-top: 4px; }

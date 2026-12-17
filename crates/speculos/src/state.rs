@@ -212,6 +212,10 @@ pub enum Action {
     TakeBack {
         levels: Vec<Level>,
     },
+    /// Go to a level, one floor at a time: the elevator.
+    Level {
+        level: Level,
+    },
     /// The room skips a level (the current one when not given): agents write
     /// its decisions, so the levels below still have what they need.
     Skip {
@@ -626,6 +630,7 @@ impl Session {
                 draft.supersedes.push(r);
             }
             let s = &self.suggestions[idx];
+            let by_people = !s.source.starts_with("agent:");
             let status = if accept { Status::Accepted } else { Status::Rejected };
             let number = self.decisions.iter().map(|d| d.number).max().unwrap_or(0) + 1;
             // The room's level; a replacement made without one takes the replaced decision's.
@@ -661,7 +666,7 @@ impl Session {
             self.broadcast_decisions();
             if accept {
                 self.emit(crate::agents::Trigger::DecisionAccepted, Some(number));
-                self.after_decision(number, &title, level);
+                self.after_decision(number, &title, level, by_people);
             }
         }
         self.broadcast_suggestions();
@@ -754,6 +759,7 @@ impl Session {
             });
         }
         self.save_feature(f);
+        self.bell_run(Level::Context);
         self.session_touch();
         if let Some(mut m) = self.sessions.last().cloned() {
             if !m.features.contains(&number) {
@@ -819,9 +825,15 @@ impl Session {
         if let Some(f) = self.feature().cloned() {
             if f.level != level {
                 let delegated = f.delegated.contains(&level);
+                let open = f.open.get(&level).is_some_and(|o| !o.is_empty());
                 self.save_feature(Feature { level, ..f });
-                if delegated && before != Some(level) {
-                    self.delegate_run(level);
+                if before != Some(level) {
+                    // Work out a delegated level once; otherwise the bellboy checks the floor.
+                    if delegated && !self.level_done(level) {
+                        self.delegate_run(level);
+                    } else if !delegated && (open || !self.level_done(level)) {
+                        self.bell_run(level);
+                    }
                 }
             }
         }
@@ -857,9 +869,23 @@ impl Session {
 
     /// After a decision: hand the next level to agents if it is delegated,
     /// else tell the room where it can go.
-    fn after_decision(&mut self, number: u32, title: &str, level: Option<Level>) {
+    fn after_decision(&mut self, number: u32, title: &str, level: Option<Level>, by_people: bool) {
+        // The room decided an open point: the bellboy checks what is left.
+        let open = self
+            .feature()
+            .is_some_and(|f| level.is_some_and(|l| f.open.get(&l).is_some_and(|o| !o.is_empty())));
+        if by_people && open && level == self.level() {
+            self.say(&format!("Decision {number:04} recorded: {title}."));
+            self.bell_run(level.unwrap_or(Level::Context));
+            return;
+        }
         let next = level.and_then(|l| Level::ALL.into_iter().find(|n| *n > l));
         let delegated = self.feature().is_some_and(|f| next.is_some_and(|n| f.delegated.contains(&n)));
+        // Written by an agent: the bellboy or the Specifier moves the room on, no advice needed.
+        if !by_people && !delegated {
+            self.say(&format!("Decision {number:04} recorded: {title}."));
+            return;
+        }
         match next {
             Some(n) if delegated => {
                 self.say(&format!(
@@ -873,6 +899,39 @@ impl Session {
                 n.name()
             )),
             None => self.say(&format!("Decision {number:04} recorded: {title}.")),
+        }
+    }
+
+    /// Whether the open feature has an accepted decision at a level.
+    pub fn level_done(&self, level: Level) -> bool {
+        let f = self.feature().map(|f| f.number);
+        f.is_some()
+            && self
+                .decisions
+                .iter()
+                .any(|d| d.feature == f && d.level == Some(level) && d.status == Status::Accepted)
+    }
+
+    /// The bellboy checks a floor: what is decided, what is open, what to review.
+    pub fn bell_run(&self, level: Level) {
+        self.start_agents(crate::agents::Event {
+            trigger: crate::agents::Trigger::LevelEntered,
+            decision: None,
+            agent: None,
+            level: Some(level),
+            said: vec![],
+        });
+    }
+
+    /// What still needs the room's decision at a level.
+    pub fn set_open(&mut self, level: Level, open: Vec<String>) {
+        if let Some(mut f) = self.feature().cloned() {
+            if open.is_empty() {
+                f.open.remove(&level);
+            } else {
+                f.open.insert(level, open);
+            }
+            self.save_feature(f);
         }
     }
 
@@ -938,6 +997,15 @@ impl Session {
                 }
             }
             Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::Level { level } => {
+                for _ in 0..4 {
+                    match self.level().unwrap_or(Level::Context) {
+                        l if l < level => self.go_down(None)?,
+                        l if l > level => self.go_up()?,
+                        _ => break,
+                    }
+                }
+            }
             Action::Skip { level } => {
                 let l = level.or(self.level()).ok_or("no level open")?;
                 if l == Level::Code {
@@ -966,20 +1034,9 @@ impl Session {
     fn go_down(&mut self, into: Option<&str>) -> Result<(), String> {
         use speculos_core::model::Kind;
         let level = self.level().unwrap_or(Level::Context);
-        // A level is decided, or skipped, before the room leaves it: the code
-        // level is implemented from the decisions above it.
-        if let Some(f) = self.feature() {
-            let decided = self
-                .decisions
-                .iter()
-                .any(|d| d.feature == Some(f.number) && d.level == Some(level) && d.status == Status::Accepted);
-            if !decided && !f.delegated.contains(&level) {
-                return Err(format!(
-                    "Nothing is decided at the {0} level yet. Decide here first, or say \"skip the {0} level\" and the Specifier writes its decisions.",
-                    level.name()
-                ));
-            }
-        }
+        // Leaving a level with nothing decided: the Specifier writes it from the
+        // levels above, in the background, so the code level has a full chain.
+        let unfinished = self.feature().is_some_and(|f| !f.delegated.contains(&level)) && !self.level_done(level);
         let (kind, prefix) = match level {
             Level::Context => (Kind::System, "containers"),
             Level::Container => (Kind::Container, "components"),
@@ -1020,7 +1077,22 @@ impl Session {
         let target = into
             .and_then(up_to)
             .or_else(|| candidates.iter().find(|c| has_parts(c)).or(candidates.first()).cloned());
-        let target = target.ok_or_else(|| format!("no {} to open yet: decide on one first", kind.as_str()))?;
+        // Nothing decided points anywhere: the one of that kind with parts, then any.
+        let own = |id: &&speculos_core::model::Element| id.kind == kind && !id.external;
+        let target = target
+            .or_else(|| {
+                self.model
+                    .elements
+                    .iter()
+                    .filter(own)
+                    .find(|e| has_parts(&e.id))
+                    .map(|e| e.id.clone())
+            })
+            .or_else(|| self.model.elements.iter().find(own).map(|e| e.id.clone()));
+        let target = target.ok_or_else(|| format!("there is no {} to open in the model", kind.as_str()))?;
+        if unfinished {
+            self.delegate_run(level);
+        }
         let name = self.model.element(&target).map(|e| e.name.clone()).unwrap_or_default();
         let next = Level::ALL.into_iter().find(|n| *n > level).unwrap_or(Level::Code);
         self.say(&format!("Down to the {} level of {name}.", next.name()));
@@ -1200,6 +1272,14 @@ impl Session {
             .collect();
         if !ds.is_empty() {
             out += &format!("Decisions so far:\n{}\n", ds.join("\n"));
+        }
+        let open: Vec<String> = f
+            .open
+            .iter()
+            .flat_map(|(l, os)| os.iter().map(move |o| format!("- [{} level] {o}", l.name())))
+            .collect();
+        if !open.is_empty() {
+            out += &format!("Still to decide (the bellboy's list):\n{}\n", open.join("\n"));
         }
         if let Some(r) = self.reviewing {
             out += &format!("The room is reviewing decision {r:04}: a new decision on it supersedes it.\n");
@@ -1444,7 +1524,7 @@ mod tests {
     }
 
     #[test]
-    fn a_level_is_decided_or_skipped_before_going_down() {
+    fn going_down_does_not_wait_for_a_decision() {
         let (_d, mut s) = session();
         s.act(Action::Feature {
             title: "Digest".into(),
@@ -1452,8 +1532,9 @@ mod tests {
             what: None,
         })
         .unwrap();
+        // Going down never waits for a decision; this empty model just has nowhere to go.
         let err = s.act(Action::Down { into: None }).unwrap_err();
-        assert!(err.contains("skip the context level"), "{err}");
+        assert!(err.contains("no system to open"), "{err}");
         s.act(Action::Skip { level: None }).unwrap();
         assert!(s.feature().unwrap().delegated.contains(&Level::Context));
         assert!(s.act(Action::Skip { level: Some(Level::Code) }).is_err());

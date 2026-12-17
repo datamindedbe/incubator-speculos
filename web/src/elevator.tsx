@@ -1,3 +1,4 @@
+import { api } from './api';
 import type { Diff } from './api';
 import type { Kind, Model } from './types';
 import './elevator.css';
@@ -19,6 +20,8 @@ const BADGE_KINDS: Partial<Record<Floor, Kind[]>> = {
 };
 
 /** The C4 floor of a view key, or null for views that are not C4 levels. */
+const LEVEL_OF: Record<Floor, string> = { landscape: 'context', context: 'context', containers: 'container', components: 'component', code: 'code' };
+
 export function floorOf(viewKey: string): Floor | null {
   const f = viewKey.split(':')[0];
   return FLOORS.some((x) => x.key === f) ? (f as Floor) : null;
@@ -106,10 +109,10 @@ export function Elevator({ viewKey, selected, model, diff, onNavigate }: {
           <button
             key={key}
             className={`floor${on ? ' on' : ''}`}
-            disabled={!on && !t.view}
             aria-current={on ? 'location' : undefined}
-            title={on ? `You are here: ${label}` : (t.why ?? `Go to ${label}`)}
-            onClick={() => !on && t.view && onNavigate(t.view)}
+            title={on ? `You are here: ${label}` : `Go to ${label}`}
+            // Nothing selected: the room goes there, into what the feature is about.
+            onClick={() => !on && (t.view ? onNavigate(t.view) : api.act({ do: 'level', level: LEVEL_OF[key] }).catch(() => undefined))}
           >
             <i className="car" />
             <span className="label">{label}</span>

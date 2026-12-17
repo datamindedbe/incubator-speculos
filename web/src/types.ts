@@ -245,6 +245,7 @@ export interface Feature {
   delegated: Level[];
   why: string;
   what?: string;
+  open?: Partial<Record<Level, string[]>>;
 }
 
 /** One meeting: who took part, which features it worked on. */

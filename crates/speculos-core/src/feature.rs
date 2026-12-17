@@ -35,6 +35,9 @@ pub struct Feature {
     /// Levels the humans handed to agents.
     #[serde(default)]
     pub delegated: Vec<Level>,
+    /// What still needs the room's decision at each level, as the bellboy found it.
+    #[serde(default)]
+    pub open: BTreeMap<Level, Vec<String>>,
     /// Why the feature is wanted: the problem and who has it.
     pub why: String,
     /// What the feature does, as people described it.
@@ -56,6 +59,8 @@ struct Front {
     participants: BTreeMap<Level, Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     delegated: Vec<Level>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    open: BTreeMap<Level, Vec<String>>,
 }
 
 const WHY: &str = "## Why\n";
@@ -73,6 +78,7 @@ impl Feature {
             level: Level::Context,
             participants: BTreeMap::new(),
             delegated: vec![],
+            open: BTreeMap::new(),
             why: why.trim().to_string(),
             what: String::new(),
             body: String::new(),
@@ -87,6 +93,7 @@ impl Feature {
             level: self.level,
             participants: self.participants.clone(),
             delegated: self.delegated.clone(),
+            open: self.open.clone(),
         };
         let yaml = serde_yaml::to_string(&front).unwrap_or_default();
         let what = if self.what.is_empty() {
@@ -145,6 +152,7 @@ impl Feature {
             level: front.level,
             participants: front.participants,
             delegated: front.delegated,
+            open: front.open,
             why: why.to_string(),
             what: what.to_string(),
             body: rest.to_string(),
@@ -173,6 +181,7 @@ mod tests {
         f.started = Some("2026-12-17 14:05".into());
         f.participants.insert(Level::Container, vec!["Jan".into(), "security".into()]);
         f.delegated = vec![Level::Code];
+        f.open.insert(Level::Component, vec!["Queue or direct call?".into()]);
         f.what = "Posts the title and a link of each accepted decision to the team channel.".into();
         f.body = "## Notes\n\nSlack first.\n".into();
         assert_eq!(f.file, "0001-decision-notifications.md");

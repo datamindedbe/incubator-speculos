@@ -205,7 +205,9 @@ async fn openrouter(key: &str, model_name: &str, system: &str, user: &str, max_t
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).build()?;
+    // A short answer that takes long has gone wrong: give up soon, say so.
+    let wait = if max_tokens <= 2_000 { 30 } else { 300 };
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(wait)).build()?;
     let resp = client
         .post(OPENROUTER)
         .bearer_auth(key)

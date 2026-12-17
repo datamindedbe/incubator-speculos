@@ -74,6 +74,7 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
         <span className="fb-why">Why: {feature.why}</span>
         <span className="fb-why">{feature.what ? `What: ${feature.what}` : 'What: say what it should do, and it appears here.'}</span>
       </div>
+      <OpenPoints feature={feature} level={feature.level} />
       <div className="fb-steps">
       <button className="btn small" onClick={() => act({ do: 'up' })} disabled={level === 'context'} title="One level up (say “go up”)">↑</button>
       <ol className="fb-levels" aria-label="C4 levels">
@@ -126,6 +127,32 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
       {meeting}
       {reviewing && <span className="fb-review">Reviewing {String(reviewing).padStart(4, '0')}</span>}
       {thinking && <span className="thinking">thinking…</span>}
+    </div>
+  );
+}
+
+/** What the bellboy found still needs the people, at this level first. */
+function OpenPoints({ feature, level }: { feature: Feature; level: Level }) {
+  const here = feature.open?.[level] ?? [];
+  const elsewhere = LEVELS.filter((l) => l !== level && (feature.open?.[l]?.length ?? 0) > 0);
+  if (here.length === 0 && elsewhere.length === 0) return null;
+  return (
+    <div className="open-points" aria-live="polite">
+      {here.length > 0 && (
+        <>
+          <b>Needs your decision at the {level} level</b>
+          <ol>
+            {here.map((q) => (
+              <li key={q}>{q}</li>
+            ))}
+          </ol>
+        </>
+      )}
+      {elsewhere.map((l) => (
+        <div key={l} className="open-elsewhere">
+          Still open at the {l} level: {feature.open?.[l]?.length}
+        </div>
+      ))}
     </div>
   );
 }
