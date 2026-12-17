@@ -133,7 +133,7 @@ pub async fn interpret(
         user += &format!("Earlier conversation (context only):\n{}\n", lines(earlier));
     }
     user += &format!("New conversation:\n{}", lines(new));
-    let content = complete(backend, SYSTEM, &user).await?;
+    let content = complete(backend, SYSTEM, &user, 12_000).await?;
     if std::env::var_os("SPECULOS_LLM_LOG").is_some() {
         eprintln!(
             "llm <<< {}\nllm >>> {content}",
@@ -189,18 +189,19 @@ fn decisions(content: &str, pending: &[(u64, Vec<String>)]) -> Vec<(u64, bool)> 
 /// # Errors
 ///
 /// Fails when the backend cannot be reached or does not answer with a message.
-pub async fn complete(backend: &Backend, system: &str, user: &str) -> Result<String> {
+/// One answer of at most `max_tokens`: a cap keeps a runaway answer from taking minutes.
+pub async fn complete(backend: &Backend, system: &str, user: &str, max_tokens: u32) -> Result<String> {
     match backend {
         Backend::Ollama { url, model } => ollama(url, model, system, user).await,
-        Backend::OpenRouter { key, model } => openrouter(key, model, system, user).await,
+        Backend::OpenRouter { key, model } => openrouter(key, model, system, user, max_tokens).await,
     }
 }
 
-async fn openrouter(key: &str, model_name: &str, system: &str, user: &str) -> Result<String> {
+async fn openrouter(key: &str, model_name: &str, system: &str, user: &str, max_tokens: u32) -> Result<String> {
     let body = json!({
         "model": model_name,
         "temperature": 0,
-        "max_tokens": 32000,
+        "max_tokens": max_tokens,
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });

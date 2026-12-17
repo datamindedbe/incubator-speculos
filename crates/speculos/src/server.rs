@@ -290,6 +290,15 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     s.room(),
                 )
             };
+            // The experts hear it at the same time as the interpreter: waiting for
+            // its answer cost seconds per turn.
+            shared.lock().await.start_agents(crate::agents::Event {
+                trigger: crate::agents::Trigger::Conversation,
+                decision: None,
+                agent: None,
+                level: None,
+                said: batch.clone(),
+            });
             // Earlier turns of this session only.
             let from = shared.lock().await.conversation_start();
             context.retain(|x| x.at >= from);
@@ -328,14 +337,6 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                             let _ = s.decide(id, true);
                         }
                     }
-                    // The agents in the room hear it after the interpreter, so they see its proposals.
-                    s.start_agents(crate::agents::Event {
-                        trigger: crate::agents::Trigger::Conversation,
-                        decision: None,
-                        agent: None,
-                        level: None,
-                        said: batch.clone(),
-                    });
                 }
                 Err(e) => {
                     eprintln!("llm: {e:#}");

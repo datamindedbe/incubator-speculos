@@ -262,7 +262,12 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
             // A moderator decides which experts the conversation needs, if any.
             let moderator = defs.iter().find(|d| d.moderates && d.enabled);
             if let (Some(m), None, Trigger::Conversation) = (moderator, &event.agent, event.trigger) {
-                if !chosen.is_empty() {
+                // Someone named an expert: no need to ask the moderator.
+                let turns: Vec<String> = event.said.iter().map(|x| x.text.to_lowercase()).collect();
+                let named: Vec<Def> = chosen.iter().filter(|d| addressed(&turns, d)).cloned().collect();
+                if !named.is_empty() {
+                    chosen = named;
+                } else if !chosen.is_empty() {
                     chosen = moderate(&shared, m, &event, chosen, openrouter.clone()).await;
                 }
             }
@@ -292,6 +297,17 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
     });
 }
 
+/// Whether the room spoke to this agent: its full name anywhere, or the
+/// first word of its name opening a turn ("Security, is ...").
+fn addressed(turns: &[String], d: &Def) -> bool {
+    let name = d.name.to_lowercase();
+    let first = name.split_whitespace().next().unwrap_or("");
+    turns.iter().any(|t| {
+        let t = t.trim_start_matches(|c: char| !c.is_alphanumeric());
+        t.contains(&name) || (first.len() > 3 && t.starts_with(first))
+    })
+}
+
 /// Asks the moderator which of the candidate agents should speak now.
 /// On any failure nobody speaks: silence is the safe default.
 async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>, openrouter: Option<(Arc<str>, String)>) -> Vec<Def> {
@@ -304,10 +320,10 @@ async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>,
     let list: String = candidates.iter().map(|d| format!("- {}: {}. {}\n", d.id, d.name, d.role)).collect();
     let user = format!("{}\nExperts you can call on:\n{list}", briefing(shared, event, &event.said).await);
     let system = format!(
-        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"why\": \"one short reason\"}}. An empty route is the usual answer.",
+        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"why\": \"one sentence\"}} and nothing else. An empty route is the usual answer.",
         m.instructions
     );
-    let answer = match llm::complete(&backend, &system, &user).await {
+    let answer = match llm::complete(&backend, &system, &user, 1_200).await {
         Ok(a) => a,
         Err(e) => {
             shared
@@ -407,7 +423,8 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
 /// One answer from the model as JSON. Plain prose counts as what the agent
 /// says, except when decisions are due or it is tool-call markup.
 async fn answer(backend: &Backend, system: &str, user: &str, decisions_due: bool) -> Result<Value> {
-    let raw = llm::complete(backend, system, user).await?;
+    // A turn in the conversation is a few sentences; a delegated level is many specs.
+    let raw = llm::complete(backend, system, user, if decisions_due { 32_000 } else { 2_000 }).await?;
     // Models sometimes wrap the JSON in prose or a code fence.
     let content = match (raw.find('{'), raw.rfind('}')) {
         (Some(a), Some(b)) if a < b => &raw[a..=b],
@@ -434,7 +451,11 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         model: def.model.clone().unwrap_or(default),
     };
     let new = &event.said;
-    let user = briefing(shared, event, new).await;
+    let mut user = briefing(shared, event, new).await;
+    let turns: Vec<String> = new.iter().map(|x| x.text.to_lowercase()).collect();
+    if addressed(&turns, def) {
+        user += "\nYou were asked directly: answer the question in \"say\", briefly, even if you said something like it before.\n";
+    }
     let system = format!("{RULES}{}\n\n{}", def.role, def.instructions);
     let delegated = event.trigger == Trigger::LevelDelegated;
     // A delegated level must come back as decisions: one more try when it does not.
@@ -648,6 +669,15 @@ pub fn listing(folder: &Path, runs: &std::collections::HashMap<String, Run>) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_expert_is_addressed_by_name() {
+        let d = super::parse("security", "---\nname: Security reviewer\nrole: r\nruntime: llm\n---\n").unwrap();
+        let t = |s: &str| vec![s.to_lowercase()];
+        assert!(super::addressed(&t("Security, mag dat?"), &d));
+        assert!(super::addressed(&t("Wat vindt de security reviewer?"), &d));
+        assert!(!super::addressed(&t("De security van de webhook is goed."), &d));
+    }
+
     use super::*;
 
     #[test]
