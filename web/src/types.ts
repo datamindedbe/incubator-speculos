@@ -233,8 +233,20 @@ export interface Decision {
   body: string;
 }
 
-export type Level = 'context' | 'container' | 'component' | 'code';
-export const LEVELS: Level[] = ['context', 'container', 'component', 'code'];
+export type Level = 'idea' | 'domain' | 'context' | 'container' | 'component' | 'code';
+export const LEVELS: Level[] = ['idea', 'domain', 'context', 'container', 'component', 'code'];
+
+/** One floor of a feature: its spec, who fills its roles, and its gate. */
+export interface FloorInfo {
+  level: Level;
+  /** The name of the spec this floor hands down. */
+  spec: string;
+  sections: [string, string[]][];
+  roles: string[];
+  /** Role to a person's name, `proxy:Name`, or an agent id. */
+  crew: Record<string, string>;
+  gate: { what: string; ok: boolean }[];
+}
 
 /** A feature request the room specs out, top down; in speculos/features/. */
 export interface Feature {
@@ -248,6 +260,11 @@ export interface Feature {
   why: string;
   what?: string;
   open?: Partial<Record<Level, string[]>>;
+  issue?: string;
+  branch?: string;
+  pr?: string;
+  crew?: Partial<Record<Level, Record<string, string>>>;
+  floors?: FloorInfo[];
 }
 
 /** One meeting: who took part, which features it worked on. */

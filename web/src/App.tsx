@@ -12,6 +12,7 @@ import { LanguagePanel } from './language';
 import { ChatPanel } from './chat';
 import { Search } from './search';
 import { Elevator } from './elevator';
+import { Building, FloorPanel, IdeaBoard, RideOverlay, RoomBar, RoomTable, levelOfView } from './floors';
 import { countDiff, HistoryPanel, NodeDiff } from './history';
 import { Inspector, inGroup, Issues, Outline, Section, VoicePanel, type OutlineGroup } from './panels';
 import { ReadOnlyArea } from './ui';
@@ -42,7 +43,9 @@ function availableViews(model: Model): { view: string; title: string; depth: num
   return out;
 }
 
-type Tab = 'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat';
+type Tab = 'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat' | 'floor';
+/** Views that are not diagrams: the server has nothing to lay out for them. */
+const PAGES = ['building', 'idea'];
 
 /** The moderator's reason when it just decided nobody answers. */
 let lastModeration = 0;
@@ -113,6 +116,18 @@ export default function App() {
   const [unanswered, setUnanswered] = useState<string | null>(null);
   const unansweredTimer = useRef(0);
   const [reviewing, setReviewing] = useState<number | null>(null);
+  // The feature the room works on, the floor it is on, and how it works there.
+  const current = [...features].reverse().find((f) => f.status === 'open') ?? null;
+  const roomLevel = levelOfView(viewKey);
+  const [mode, setMode] = useState<'explore' | 'converge'>('explore');
+  const [ride, setRide] = useState<{ to: import('./types').Level; title: string } | null>(null);
+  const lastLevel = useRef(roomLevel);
+  useEffect(() => {
+    // Riding to another floor closes the doors for a moment.
+    if (roomLevel && lastLevel.current && roomLevel !== lastLevel.current && current) setRide({ to: roomLevel, title: current.title });
+    if (roomLevel) lastLevel.current = roomLevel;
+    if (roomLevel) setMode('explore');
+  }, [roomLevel]); // eslint-disable-line react-hooks/exhaustive-deps
   // The code level shows its component selected.
   useEffect(() => {
     if (viewKey.startsWith('code:')) setSelected(viewKey.slice(5));
@@ -155,7 +170,7 @@ export default function App() {
       switch (m.type) {
         case 'hello':
           // Follow the room first; only then report what this screen shows.
-          if (m.sharedView) navigate(m.sharedView);
+          if (m.sharedView && viewFromHash() !== 'building') navigate(m.sharedView);
           setSynced(true);
           setFile(m.file);
           setModel(m.state.model);
@@ -258,7 +273,7 @@ export default function App() {
   }, [rev, flash]);
 
   useEffect(() => {
-    if (synced && connected) hub.current?.send({ type: 'view', view: viewKey });
+    if (synced && connected && viewKey !== 'building') hub.current?.send({ type: 'view', view: viewKey });
   }, [viewKey, connected, synced]);
 
   // The diagram always shows what changed: in a commit, or since the last
@@ -269,6 +284,12 @@ export default function App() {
   // Compute and lay out the view whenever the model, view or lens changes.
   useEffect(() => {
     if (!model) return;
+    if (PAGES.includes(viewKey)) {
+      setView(null);
+      setLayout(null);
+      setViewError(null);
+      return;
+    }
     let cancelled = false;
     api
       .view(viewKey, lens, flowId || undefined, group ? 'context' : undefined, rev ?? undefined, diffBase)
@@ -467,6 +488,10 @@ export default function App() {
 
       <aside className="left">
         <div className="views overview">
+          <a className={`view-link${viewKey === 'building' ? ' active' : ''}`} onClick={() => navigate('building')}>
+            <Icon name="system" size={13} color="var(--c-7c8aa5)" />
+            Building
+          </a>
           <a className={`view-link${viewKey === 'landscape' ? ' active' : ''}`} onClick={() => navigate('landscape')}>
             <Icon name="system" size={13} color="var(--c-7c8aa5)" />
             System landscape
@@ -535,9 +560,30 @@ export default function App() {
           <Sequence steps={view.flow} nodes={view.nodes} model={model} paint={paint} step={flowStep} selected={selected} onStep={setFlowStep} onSelect={setSelected} />
         )}
         <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={viewKey} paint={paint} selected={selected} flow={view?.flow} flowStep={flowStep} diff={view?.diff} onSelect={setSelected} onZoom={navigate} focus={focus} />
-        <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />
+        {!(current && roomLevel) && <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />}
+        {viewKey === 'idea' && <IdeaBoard feature={current} />}
+        {current && roomLevel && viewKey !== 'building' && (
+          <>
+            <RoomBar feature={current} level={roomLevel} mode={mode} onMode={setMode} onBuilding={() => navigate('building')} />
+            <RoomTable feature={current} level={roomLevel} agents={agents} transcript={transcript} />
+          </>
+        )}
+        {viewKey === 'building' && (
+          <Building
+            features={features}
+            agents={agents}
+            decisions={decisions}
+            current={current?.number ?? null}
+            onEnter={(f) => {
+              setRide({ to: f.level, title: f.title });
+              api.act({ do: 'switch', feature: f.number }).catch(report);
+              setTab('floor');
+            }}
+          />
+        )}
+        {ride && <RideOverlay to={ride.to} title={ride.title} onDone={() => setRide(null)} />}
         {viewKey.startsWith('code:') && <CodeSpecs component={viewKey.slice(5)} decisions={decisions} model={model} />}
-        {view && (
+        {view && !(current && roomLevel) && (
           <div className="view-title">
             <h1>{view.title}</h1>
             <p>{view.subtitle}{lens !== 'all' ? ` · ${lens === 'current' ? 'as-is' : 'to-be'}` : ''}</p>
@@ -703,6 +749,7 @@ export default function App() {
           <Tabs.Trigger value="inspect">Inspect</Tabs.Trigger>
           <Tabs.Trigger value="language">Language</Tabs.Trigger>
           <span className="tabs-gap" />
+          <Tabs.Trigger value="floor" title="The floor's spec, gate and crew">Floor</Tabs.Trigger>
           <Tabs.Trigger value="decisions">Decisions</Tabs.Trigger>
           <Tabs.Trigger value="voice" title="The feature, the conversation and its suggestions">
             Session
@@ -751,6 +798,9 @@ export default function App() {
             reviewing={reviewing}
             session={sessions.filter((x) => !x.ended).at(-1) ?? null}
           />} /></Tabs.Content>
+          <Tabs.Content value="floor">
+            <FloorPanel feature={current} level={roomLevel ?? current?.level ?? null} agents={agents} />
+          </Tabs.Content>
           <Tabs.Content value="decisions">
             <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />
           </Tabs.Content>

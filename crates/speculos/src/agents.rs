@@ -256,6 +256,7 @@ const RULES: &str = r#"You take part in a live software design session around a 
 Answer with JSON: {"say": "...", "ops": [...], "decision": {...}}
 - "say": what you would say out loud to the room, in one or two short sentences, in the language people speak. Leave it empty ("") when you have nothing new to add: most of the time you stay silent. Never repeat yourself or others.
 - "ops": model changes you propose, in the operation format below (optional). The room accepts or rejects them. Give new elements an "id" and a "context".
+- "spec": items for the spec of the floor the room is on (optional): [{"section": "Rules", "item": "An owner gets at most one reminder a week"}]. Use the floor's section names. Add only what the room agreed on or what is plainly missing; people can remove items.
 - Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you or you are the bellboy.
 Stay at the room's level (see the room state): at the context level systems and people, at the container level containers of the system in view, at the component level components of the container in view. Save details for the level they belong to.
 Do not repeat what the interpreter already proposed (pending suggestions) or what you said before.
@@ -672,6 +673,13 @@ async fn moderate(
 async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let s = shared.lock().await;
     let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
+    // The feature's specs, floor by floor, down to where the room is.
+    if let (Some(f), Some(here)) = (s.feature().cloned(), s.level()) {
+        out += &format!("\nThe feature rides down six floors (idea, domain, context, container, component, code); the room is on the {} floor. Its specs so far:\n", here.name());
+        for l in Level::ALL.into_iter().filter(|l| *l <= here) {
+            out += &format!("\n{}", s.spec_of(&f, l).render(&f.title));
+        }
+    }
     if let Some(l) = event.level {
         out += &if event.trigger == Trigger::LevelEntered {
             format!("\nThe room just arrived at the {} level. Check it now.\n", l.name())
@@ -849,6 +857,13 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         d.contract = unescape(&d.contract);
     }
     let mut s = shared.lock().await;
+    for item in v["spec"].as_array().into_iter().flatten() {
+        let (Some(section), Some(text)) = (item["section"].as_str(), item["item"].as_str()) else { continue };
+        let add = crate::state::Action::Spec { level: None, section: section.into(), add: Some(text.into()), remove: None };
+        if let Err(e) = s.act(add) {
+            s.agent_log(&def.id, &format!("could not add to the spec: {e}"));
+        }
+    }
     let mut ops = llm::validate(&s.preview(), &content);
     let turn = (!say.is_empty()).then(|| s.agent_turn(def, &say));
     if !delegated {
