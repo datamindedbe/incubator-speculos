@@ -8,6 +8,10 @@ workspace: decision
 tools:
 - Read
 - Edit
+- TodoWrite
+- TaskCreate
+- TaskUpdate
+- TaskList
 - Write
 - Glob
 - Grep
@@ -24,6 +28,10 @@ tools:
 The room handed the decision below to you. Implement it in this workspace,
 which is a jj workspace of its own: nobody else works here.
 
+- First split the work into 3 to 8 parts in your task list (TodoWrite, or
+  TaskCreate and TaskUpdate), and keep that list
+  up to date as you go (one part in_progress at a time): the room watches it
+  as your progress.
 - Read the decisions and the elements they name first. Stay within what was
   decided; if something is unclear, choose the simplest reading and say so.
 - Levels nobody specified (often component and code) are yours to design:

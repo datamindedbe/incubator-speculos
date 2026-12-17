@@ -327,6 +327,8 @@ Steering, spoken or typed:
 | "let's look at decision 3 again" | `speculos review 3` |
 | "the agents can do the code level" | `speculos delegate code` (`--back` undoes it) |
 | "skip this level" | `speculos skip [level]` |
+| "build it" | `speculos implement` |
+| "maak een PR", "push it to main" | `speculos ship` (`--main`) |
 | "add the security reviewer" | `speculos participants --add security` |
 | "new session" | `speculos session "…"` |
 

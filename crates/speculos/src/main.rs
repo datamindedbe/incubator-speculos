@@ -401,6 +401,11 @@ enum Cmd {
     },
     /// Build the open feature from its accepted decisions: the Implementer designs missing levels
     Implement,
+    /// Push the built feature as a pull request, or straight to main with --main
+    Ship {
+        #[arg(long)]
+        main: bool,
+    },
     /// Skip a level (the current one when not given): the Specifier writes its decisions
     Skip {
         /// context, container or component
@@ -979,6 +984,7 @@ async fn run() -> Result<()> {
         Cmd::Review { decision } => act(&ctx, json!({"do": "review", "decision": decision})).await?,
         Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
         Cmd::Implement => act(&ctx, json!({"do": "implement"})).await?,
+        Cmd::Ship { main } => act(&ctx, json!({"do": "ship", "to": if main { "main" } else { "pr" }})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Participants { level, add, remove } => {
             act(&ctx, json!({"do": "participants", "level": level, "add": add, "remove": remove})).await?

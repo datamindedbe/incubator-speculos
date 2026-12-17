@@ -50,6 +50,9 @@ pub enum Trigger {
     /// The room handed a level to agents and it is that level's turn.
     #[serde(rename = "level.delegated")]
     LevelDelegated,
+    /// People asked to push the built feature: `agent` carries "main" or "pr".
+    #[serde(rename = "ship")]
+    Ship,
     /// The room arrived at a level of the feature: the bellboy checks it.
     #[serde(rename = "level.entered")]
     LevelEntered,
@@ -134,6 +137,43 @@ pub struct Run {
     /// Recent lines of what it did.
     pub log: Vec<String>,
     pub at: u64,
+    /// The parts of a long job, from the agent's own task list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// How far a long job is: parts done, the part in hand, and a guess at the time left.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Progress {
+    pub parts: Vec<String>,
+    pub done: usize,
+    pub current: Option<String>,
+    pub started: u64,
+    /// Milliseconds left, from the average time of the parts done so far.
+    pub left_ms: Option<u64>,
+}
+
+impl Progress {
+    /// From a TodoWrite call: [{content, status, activeForm}].
+    fn from_todos(todos: &Value, started: u64, now: u64) -> Option<Progress> {
+        let todos = todos.as_array().filter(|t| !t.is_empty())?;
+        let parts: Vec<String> = todos.iter().filter_map(|t| t["content"].as_str().map(str::to_string)).collect();
+        let done = todos.iter().filter(|t| t["status"] == "completed").count();
+        let current = todos
+            .iter()
+            .find(|t| t["status"] == "in_progress")
+            .and_then(|t| t["activeForm"].as_str().or(t["content"].as_str()))
+            .map(str::to_string);
+        // ponytail: linear guess from the parts done so far; parts differ in size.
+        let left_ms = (done > 0).then(|| now.saturating_sub(started) / done as u64 * (parts.len() - done) as u64);
+        Some(Progress {
+            parts,
+            done,
+            current,
+            started,
+            left_ms,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -229,6 +269,11 @@ Your role:
 pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter: Option<(Arc<str>, String)>, repo: PathBuf) {
     tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
+            // Pushing is done by fixed commands, never by a model.
+            if event.trigger == Trigger::Ship {
+                ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default());
+                continue;
+            }
             let folder = dir(&shared.lock().await.file);
             // Who is in the room at this level, when there is a feature.
             let roster: Option<Vec<String>> = {
@@ -309,6 +354,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                             Ok(note) => {
                                 if event.trigger == Trigger::DecisionImplementing {
                                     s.say(&format!("{}: {note}", def.name));
+                                    s.implemented();
                                 }
                                 s.agent_status(&id, RunStatus::Done, &note)
                             }
@@ -329,6 +375,94 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
             });
         }
     });
+}
+
+/// Pushes the feature's built change: onto main, or as a pull request.
+fn ship(shared: Shared, repo: PathBuf, to: String) {
+    tokio::spawn(async move {
+        let (f, title, why) = {
+            let mut s = shared.lock().await;
+            match s.feature() {
+                Some(f) => (f.number, f.title.clone(), f.why.clone()),
+                None => {
+                    s.say("No feature to push.");
+                    return;
+                }
+            }
+        };
+        let dir = agents_dir(&repo).join(format!("f{f:04}"));
+        let dry = std::env::var_os("SPECULOS_SHIP_DRY_RUN").is_some();
+        let result = tokio::task::spawn_blocking(move || ship_now(&dir, &to, f, &title, &why, dry)).await;
+        let text = match result {
+            Ok(Ok(t)) => t,
+            Ok(Err(e)) => format!("Could not push: {e}"),
+            Err(e) => format!("Could not push: {e}"),
+        };
+        shared.lock().await.say(&text);
+    });
+}
+
+fn ship_now(dir: &Path, to: &str, f: u32, title: &str, why: &str, dry: bool) -> Result<String> {
+    if !dir.exists() {
+        return Err(anyhow!("feature {f:04} is not built yet: say \"build it\" first"));
+    }
+    let run = |args: &[&str]| -> Result<String> {
+        let out = std::process::Command::new(args[0])
+            .args(&args[1..])
+            .current_dir(dir)
+            .output()
+            .with_context(|| format!("cannot run {}", args[0]))?;
+        if !out.status.success() {
+            return Err(anyhow!(
+                "{}: {}",
+                args[..3.min(args.len())].join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    // The change is the workspace's working copy, or its parent when that is empty.
+    let rev = if run(&["jj", "log", "--no-graph", "-r", "@", "-T", "empty"])? == "true" {
+        "@-"
+    } else {
+        "@"
+    };
+    let summary = run(&["jj", "log", "--no-graph", "-r", rev, "-T", "description"])?;
+    if summary.trim().is_empty() {
+        return Err(anyhow!("the change has no description yet; is the Implementer done?"));
+    }
+    run(&["jj", "git", "fetch"])?;
+    run(&["jj", "rebase", "-b", rev, "-d", "main@origin"])?;
+    if run(&["jj", "log", "--no-graph", "-r", rev, "-T", "conflict"])? == "true" {
+        return Err(anyhow!("the change conflicts with main; it needs a look before it can go"));
+    }
+    let head = summary.lines().next().unwrap_or(title).to_string();
+    // A dry run stops here: the repository is shared, so bookmarks stay put.
+    if dry {
+        return Ok(format!(
+            "Dry run: \"{head}\" is rebased on main with no conflicts and would go {}.",
+            if to == "main" { "to main" } else { "out as a pull request" }
+        ));
+    }
+    match to {
+        "main" => {
+            run(&["jj", "bookmark", "set", "main", "-r", rev])?;
+            run(&["jj", "git", "push", "-b", "main"])?;
+            Ok(format!("Pushed to main: {head}."))
+        }
+        _ => {
+            let branch = format!("speculos/feature-{f:04}-{}", speculos_core::model::slugify(title));
+            run(&["jj", "bookmark", "set", &branch, "-r", rev])?;
+            run(&["jj", "git", "push", "--allow-new", "-b", &branch])?;
+            let body = format!(
+                "Feature {f:04}: {title}\n\nWhy: {why}\n\n{summary}\n\nBuilt by the SpeculOS Implementer from the feature's decisions."
+            );
+            let url = run(&[
+                "gh", "pr", "create", "--head", &branch, "--base", "main", "--title", &head, "--body", &body,
+            ])?;
+            Ok(format!("Pull request opened: {url}"))
+        }
+    }
 }
 
 /// Whether the room spoke to this agent: its full name anywhere, or the
@@ -391,6 +525,11 @@ async fn moderate(
         .into_iter()
         .flatten()
         .filter_map(|a| serde_json::from_value(a.clone()).ok())
+        // Pushing and other outward steps are for people to ask for, not the moderator.
+        .filter(|a| {
+            use crate::state::Action::*;
+            matches!(a, Down { .. } | Up | Check {} | Implement {})
+        })
         .collect();
     let picked: Vec<Def> = roster
         .into_iter()
@@ -499,7 +638,11 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
             })
             .map(Level::name)
             .collect();
-        out += &format!("\nBuild the feature from these decisions, in this run:\n{specs}");
+        out += &if specs.is_empty() {
+            "\nBuild the feature in this run. Nothing is decided yet: work from its why and what.\n".to_string()
+        } else {
+            format!("\nBuild the feature from these decisions, in this run:\n{specs}")
+        };
         if !missing.is_empty() {
             out += &format!(
                 "\nNobody specified the {} level: design it yourself, in line with the decisions above, and say what you chose in the change description.\n",
@@ -690,17 +833,18 @@ fn repo_files(model: &Path) -> String {
 
 /// A jj workspace of its own for a decision, created on first use.
 fn decision_workspace(repo: &Path, number: u32) -> Result<PathBuf> {
-    let name = repo.file_name().map_or("repo".into(), |n| n.to_string_lossy().to_string());
-    let path = repo.with_file_name(format!("{name}-agents")).join(format!("d{number:04}"));
+    agent_workspace(repo, &format!("d{number:04}"))
+}
+
+/// A jj workspace of the agents beside the repository, created on first use.
+/// Adding one snapshots the repository's working copy, which keeps its files;
+/// a stale working copy is reported, never updated, since that can drop files.
+pub fn agent_workspace(repo: &Path, name: &str) -> Result<PathBuf> {
+    let path = agents_dir(repo).join(name);
     if !path.exists() {
         std::fs::create_dir_all(path.parent().unwrap())?;
-        // Other workspaces moved on meanwhile: catch up first, or jj refuses.
-        let _ = std::process::Command::new("jj")
-            .args(["workspace", "update-stale"])
-            .current_dir(repo)
-            .output();
         let out = std::process::Command::new("jj")
-            .args(["workspace", "add", "--name", &format!("d{number:04}")])
+            .args(["workspace", "add", "--name", name])
             .arg(&path)
             .current_dir(repo)
             .output()
@@ -712,8 +856,23 @@ fn decision_workspace(repo: &Path, number: u32) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn agents_dir(repo: &Path) -> PathBuf {
+    let name = repo.file_name().map_or("repo".into(), |n| n.to_string_lossy().to_string());
+    repo.with_file_name(format!("{name}-agents"))
+}
+
 async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> Result<String> {
     let cwd = match (def.workspace, event.decision) {
+        // Building a feature: one workspace per feature.
+        (Workspace::Decision, _) if event.trigger == Trigger::DecisionImplementing => {
+            let f = shared
+                .lock()
+                .await
+                .feature()
+                .map(|f| f.number)
+                .ok_or_else(|| anyhow!("no open feature"))?;
+            agent_workspace(repo, &format!("f{f:04}"))?
+        }
         (Workspace::Decision, Some(n)) => decision_workspace(repo, n)?,
         (Workspace::Decision, None) => return Err(anyhow!("{} works per decision; run it on one", def.name)),
         (Workspace::Repo, _) => repo.to_path_buf(),
@@ -741,6 +900,7 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
     let mut child = cmd.spawn().context("cannot start claude (Claude Code)")?;
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut result: Option<(String, bool)> = None;
+    let mut tasks: Vec<Value> = vec![];
     while let Some(line) = lines.next_line().await? {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         match v["type"].as_str() {
@@ -748,6 +908,38 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
                 for c in v["message"]["content"].as_array().into_iter().flatten() {
                     let note = match c["type"].as_str() {
                         Some("text") => c["text"].as_str().map(|t| t.trim().to_string()),
+                        // Its task list, kept with TodoWrite or with TaskCreate and TaskUpdate.
+                        Some("tool_use") if matches!(c["name"].as_str(), Some("TodoWrite" | "TaskCreate" | "TaskUpdate")) => {
+                            let input = &c["input"];
+                            match c["name"].as_str() {
+                                Some("TodoWrite") => tasks = input["todos"].as_array().cloned().unwrap_or_default(),
+                                Some("TaskCreate") => tasks.push(json!({
+                                    "content": input["subject"].as_str().or(input["description"].as_str()).unwrap_or("part"),
+                                    "activeForm": input["activeForm"],
+                                    "status": "pending",
+                                })),
+                                _ => {
+                                    let i = input["taskId"]
+                                        .as_str()
+                                        .and_then(|n| n.parse::<usize>().ok())
+                                        .or(input["taskId"].as_u64().map(|n| n as usize));
+                                    if let Some(t) = i.and_then(|i| tasks.get_mut(i.saturating_sub(1))) {
+                                        if let Some(st) = input["status"].as_str() {
+                                            t["status"] = json!(st);
+                                        }
+                                    }
+                                }
+                            }
+                            let mut s = shared.lock().await;
+                            let now = crate::state::now_ms();
+                            let started = s.agent_runs.get(&def.id).map_or(now, |r| r.at);
+                            let p = Progress::from_todos(&Value::Array(tasks.clone()), started, now);
+                            let line = p.as_ref().map(|p| format!("{}/{} parts done", p.done, p.parts.len()));
+                            if let Some(r) = s.agent_runs.get_mut(&def.id) {
+                                r.progress = p;
+                            }
+                            line
+                        }
                         Some("tool_use") => Some(format!("{} {}", c["name"].as_str().unwrap_or("tool"), brief_input(&c["input"]))),
                         _ => None,
                     };
@@ -808,6 +1000,18 @@ pub fn listing(folder: &Path, runs: &std::collections::HashMap<String, Run>) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn progress_follows_the_task_list() {
+        let todos = serde_json::json!([
+            {"content": "Theme colours", "status": "completed", "activeForm": "Adding theme colours"},
+            {"content": "Canvas", "status": "in_progress", "activeForm": "Colouring the canvas"},
+            {"content": "Tests", "status": "pending", "activeForm": "Running tests"}
+        ]);
+        let p = super::Progress::from_todos(&todos, 0, 60_000).unwrap();
+        assert_eq!((p.done, p.parts.len(), p.left_ms), (1, 3, Some(120_000)));
+        assert_eq!(p.current.as_deref(), Some("Colouring the canvas"));
+    }
+
     #[test]
     fn an_expert_is_addressed_by_name() {
         let d = super::parse("security", "---\nname: Security reviewer\nrole: r\nruntime: llm\n---\n").unwrap();

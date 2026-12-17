@@ -260,7 +260,12 @@ export interface Session {
 
 export interface AgentInfo {
   agent: { id: string; name: string; role: string; runtime: 'llm' | 'claude'; on: string[]; enabled: boolean; levels?: Level[] };
-  run: { status: 'idle' | 'running' | 'done' | 'failed'; log: string[]; at: number };
+  run: {
+    status: 'idle' | 'running' | 'done' | 'failed';
+    log: string[];
+    at: number;
+    progress?: { parts: string[]; done: number; current?: string; started: number; left_ms?: number };
+  };
 }
 
 export interface Settings {

@@ -216,6 +216,11 @@ pub enum Action {
     Implement {},
     /// Have the bellboy check the level the room is at.
     Check {},
+    /// Push the built feature: "main", or "pr" for a pull request. Only when people ask.
+    Ship {
+        #[serde(default)]
+        to: String,
+    },
     /// Go to a level, one floor at a time: the elevator.
     Level {
         level: Level,
@@ -376,6 +381,8 @@ pub struct Session {
     /// True while the LLM interpreter is reading the conversation.
     pub interpreting: bool,
     /// What each agent is doing, by agent id.
+    /// When the Implementer was last asked to build, to ignore a second ask.
+    pub implement_asked: u64,
     pub agent_runs: HashMap<String, crate::agents::Run>,
     /// Triggers for the agent layer, once it runs.
     pub agent_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::agents::Event>>,
@@ -429,6 +436,7 @@ impl Session {
             reviewing: None,
             interpreting: false,
             agent_runs: HashMap::new(),
+            implement_asked: 0,
             agent_tx: None,
             next_id,
             tx,
@@ -699,6 +707,15 @@ impl Session {
     /// The Implementer builds the feature from its accepted decisions, in one
     /// run, in a workspace of its own. Levels nobody specified it designs itself.
     pub fn implement_feature(&mut self) {
+        // Asked twice (by the interpreter and the moderator), or already at work.
+        let busy = self
+            .agent_runs
+            .get("implementer")
+            .is_some_and(|r| r.status == crate::agents::RunStatus::Running);
+        if busy || now_ms().saturating_sub(self.implement_asked) < 30_000 {
+            return;
+        }
+        self.implement_asked = now_ms();
         let f = self.feature().map(|f| f.number);
         let specs: Vec<u32> = self
             .decisions
@@ -706,7 +723,6 @@ impl Session {
             .filter(|d| f.is_some() && d.feature == f && d.status == Status::Accepted)
             .map(|d| d.number)
             .collect();
-        let Some(first) = specs.first().copied() else { return };
         for n in &specs {
             if let Some(d) = self.decisions.iter_mut().find(|d| d.number == *n) {
                 d.status = Status::Implementing;
@@ -716,11 +732,35 @@ impl Session {
         }
         self.broadcast_decisions();
         let names: Vec<String> = specs.iter().map(|n| format!("{n:04}")).collect();
-        self.say(&format!(
-            "The Implementer starts building from decisions {} in a workspace of its own; it does not push.",
-            names.join(", ")
-        ));
-        self.emit(crate::agents::Trigger::DecisionImplementing, Some(first));
+        self.say(&if names.is_empty() {
+            "The Implementer starts building from the feature's why and what, in a workspace of its own.".to_string()
+        } else {
+            format!(
+                "The Implementer starts building from decisions {} in a workspace of its own.",
+                names.join(", ")
+            )
+        });
+        self.emit(crate::agents::Trigger::DecisionImplementing, None);
+    }
+
+    /// The Implementer is done: its decisions are implemented.
+    pub fn implemented(&mut self) {
+        let f = self.feature().map(|f| f.number);
+        let mut changed = false;
+        for d in self
+            .decisions
+            .iter_mut()
+            .filter(|d| f.is_some() && d.feature == f && d.status == Status::Implementing)
+        {
+            d.status = Status::Implemented;
+            changed = true;
+        }
+        if changed {
+            for d in self.decisions.iter().filter(|d| d.feature == f && d.status == Status::Implemented) {
+                self.write_decision(d);
+            }
+            self.broadcast_decisions();
+        }
     }
 
     /// The feature the room is working on: the newest open one.
@@ -1028,6 +1068,21 @@ impl Session {
                 }
             }
             Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::Ship { to } => {
+                let to = if to == "main" { "main" } else { "pr" };
+                self.say(&if to == "main" {
+                    "Pushing the feature to main.".to_string()
+                } else {
+                    "Opening a pull request for the feature.".to_string()
+                });
+                self.start_agents(crate::agents::Event {
+                    trigger: crate::agents::Trigger::Ship,
+                    decision: None,
+                    agent: Some(to.to_string()),
+                    level: None,
+                    said: vec![],
+                });
+            }
             Action::Check {} => self.bell_run(self.level().unwrap_or(Level::Context)),
             Action::Implement {} => {
                 if self.feature().is_none() {
@@ -1380,6 +1435,9 @@ impl Session {
 
     pub fn agent_status(&mut self, id: &str, status: crate::agents::RunStatus, note: &str) {
         let run = self.agent_runs.entry(id.to_string()).or_default();
+        if status == crate::agents::RunStatus::Running {
+            run.progress = None;
+        }
         run.status = status;
         run.at = now_ms();
         self.agent_log(id, note);

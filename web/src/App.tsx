@@ -734,7 +734,13 @@ export default function App() {
                   : []),
                 ...agents
                   .filter((a) => a.run.status === 'running')
-                  .map((a) => (a.agent.id === 'moderator' ? 'Moderator is choosing who answers…' : `${a.agent.name} is answering…`)),
+                  .map((a) => {
+                    if (a.agent.id === 'moderator') return 'Moderator is choosing who answers…';
+                    const p = a.run.progress;
+                    if (!p) return `${a.agent.name} is ${a.agent.on.includes('conversation') ? 'answering' : 'working'}…`;
+                    const left = p.left_ms == null ? '' : ` · about ${Math.max(1, Math.round(p.left_ms / 60000))} min left`;
+                    return `${a.agent.name}: ${p.done} of ${p.parts.length} parts done${p.current ? ` · ${p.current}` : ''}${left}`;
+                  }),
               ]}
               header={<FeatureBar
             feature={[...features].reverse().find((f) => f.status === 'open') ?? null}

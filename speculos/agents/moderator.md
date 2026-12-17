@@ -26,6 +26,8 @@ decide what happens, one of three things:
    in "do". Nothing open at this level and something decided: go down. Not
    checked yet or unclear what is left: check. People want it built (at any
    level): implement; the Implementer designs the levels nobody specified.
+   A clear command ("go down", "build it", "bouw het maar") is carried out by
+   SpeculOS already: do not add it to "do" as well.
 4. **Stay quiet**: no route, no say, no do, for statements, agreement, small
    talk and points already made. Never for a question or for frustration.
 
