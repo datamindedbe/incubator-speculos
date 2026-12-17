@@ -886,7 +886,12 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
         .args(["--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk"])
         // Your own Claude Code settings: permissions, hooks, CLAUDE.md. A tool
         // list in the agent file only adds to them.
-        .args(["--setting-sources", "user,project,local", "--strict-mcp-config", "--no-session-persistence"])
+        .args([
+            "--setting-sources",
+            "user,project,local",
+            "--strict-mcp-config",
+            "--no-session-persistence",
+        ])
         .current_dir(&cwd)
         .env("PATH", path_with_speculos())
         .stdin(Stdio::null())
