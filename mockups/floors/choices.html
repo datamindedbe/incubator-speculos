@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS floors · pick a direction</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffcc; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee;
+  --accent:#5b5bf6; --glow:#8b7bff55;
+  --f-idea:#f59e0b; --f-domain:#ec4899; --f-context:#8b5cf6; --f-container:#3b82f6; --f-component:#06b6d4; --f-code:#10b981;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14;
+  color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23cc; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:14px 28px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:-.01em}
+header .sub{color:var(--mute);font-size:13px}
+header .sp{flex:1}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:7px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:1180px;margin:0 auto;padding:28px 28px 120px}
+.intro{color:var(--mute);max-width:760px;margin:0 0 28px}
+section.q{margin:0 0 44px}
+.q h2{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+.q h2 .n{color:var(--accent);margin-right:8px}
+.q p.why{margin:0 0 14px;color:var(--mute);max-width:780px}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.opt{position:relative;text-align:left;border:1.5px solid var(--line);background:var(--solid);border-radius:16px;padding:0;overflow:hidden;box-shadow:var(--shadow);color:inherit;transition:border-color .15s, transform .15s}
+.opt:hover{transform:translateY(-2px)}
+.opt[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 4px var(--glow),var(--shadow)}
+.opt[aria-pressed=true]::after{content:"✓ chosen";position:absolute;top:10px;right:10px;background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px}
+.opt .pic{height:210px;position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 60%,transparent),var(--bg));border-bottom:1px solid var(--line);overflow:hidden}
+.opt .txt{padding:12px 14px 14px}
+.opt .txt b{display:block;font-size:14.5px}
+.opt .txt span{color:var(--mute);font-size:13px}
+.note{margin-top:10px;width:100%;border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px}
+.open{background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.open label{display:block;font-weight:600;margin:14px 0 6px}
+.open label:first-child{margin-top:0}
+.open small{color:var(--mute);font-weight:400}
+.open textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+footer.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:12px;align-items:center;padding:12px 28px;background:var(--panel);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+footer .count{color:var(--mute);font-size:13px}
+
+/* ---------- shared mini pieces ---------- */
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid),0 2px 6px #0002;flex:none}
+.av.s{width:22px;height:22px;font-size:9px}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.ag{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:14px;color:#fff;background:linear-gradient(135deg,#6d5efc,#9f7aea);box-shadow:0 0 0 2px var(--solid),0 0 14px 2px var(--glow);flex:none}
+.ag.s{width:22px;height:22px;font-size:10px;border-radius:7px}
+.ag.fac{background:linear-gradient(135deg,#334155,#64748b)}
+.speak{animation:pulse 1.6s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 2px var(--solid),0 0 0 2px #22c55e88}100%{box-shadow:0 0 0 2px var(--solid),0 0 0 12px #22c55e00}}
+.float{animation:float 5s ease-in-out infinite}
+.float.d1{animation-delay:-1.2s}.float.d2{animation-delay:-2.5s}.float.d3{animation-delay:-3.7s}
+@keyframes float{50%{transform:translateY(-6px)}}
+.bub{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:12px;padding:5px 9px;font-size:11px;box-shadow:var(--shadow);white-space:nowrap}
+.tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg);border:1px solid var(--line);color:var(--mute)}
+.board{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.box{position:absolute;border-radius:7px;border:1.5px solid var(--f-container);background:color-mix(in srgb,var(--f-container) 10%,var(--solid));font-size:9.5px;display:grid;place-items:center;font-weight:600}
+.sticky{position:absolute;width:58px;height:44px;padding:4px;font-size:9px;line-height:1.2;border-radius:4px;box-shadow:0 2px 5px #0002;color:#1b1f2a}
+.y{background:#fde68a}.p{background:#fbcfe8}.g{background:#bbf7d0}.b{background:#bfdbfe}
+@media (prefers-reduced-motion:reduce){.float,.speak{animation:none}}
+@media (max-width:900px){.opts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>SpeculOS · floors</h1><span class="sub">Pick a direction for each question</span>
+  <span class="sp"></span>
+  <button class="btn" id="theme">◐ Theme</button>
+</header>
+<main>
+<p class="intro">Each question has three options, drawn small. Pick one (or none), add a note if you want something in between, and answer the open questions at the bottom. <b>Copy my choices</b> gives you a text you can paste back to Claude.</p>
+
+<!-- 1 building -->
+<section class="q" data-q="Building">
+<h2><span class="n">1</span>What does the building look like?</h2>
+<p class="why">The overview of every feature, and where you go back to refine one.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Tower">
+    <div class="pic">
+      <div id="tower" style="position:absolute;inset:14px 18px"></div>
+    </div>
+    <div class="txt"><b>A · Tower</b><span>Floors are rows, every feature is a shaft. The car sits on the floor it is at, with the people inside.</span></div>
+  </button>
+  <button class="opt" data-v="B · Stacked floors">
+    <div class="pic" id="stack"></div>
+    <div class="txt"><b>B · Stacked floors</b><span>Floors as tilted glass plates. Features are pins on their floor; drag one up to refine it.</span></div>
+  </button>
+  <button class="opt" data-v="C · Lift panels">
+    <div class="pic" id="panels"></div>
+    <div class="txt"><b>C · Lift panels</b><span>A compact card per feature with lift buttons for the floors. Lit = done, blinking = here now.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 2 room layout -->
+<section class="q" data-q="Room layout">
+<h2><span class="n">2</span>How does the room look when you are on a floor?</h2>
+<p class="why">People and agents float in the room; the board is the diagram or spec of that floor.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Stage">
+    <div class="pic">
+      <div class="board" style="left:60px;right:60px;top:26px;bottom:40px">
+        <div class="box" style="left:20px;top:22px;width:60px;height:30px">Hub web</div>
+        <div class="box" style="left:100px;top:22px;width:60px;height:30px">Hub API</div>
+        <div class="box" style="left:60px;top:80px;width:60px;height:30px;border-style:dashed">Notifier</div>
+      </div>
+      <div class="av c1 float speak" style="position:absolute;left:16px;top:40px">JD</div>
+      <div class="av c2 float d1" style="position:absolute;left:22px;top:110px">JV</div>
+      <div class="ag float d2" style="position:absolute;right:16px;top:44px">✦</div>
+      <div class="ag fac float d3" style="position:absolute;right:20px;top:112px">◎</div>
+      <div class="bub" style="left:52px;top:14px">Owners get a ping after 14 days?</div>
+      <div class="av c3 float d1" style="position:absolute;left:46%;bottom:8px">PV</div>
+    </div>
+    <div class="txt"><b>A · Stage</b><span>The board in the middle, everyone floating around its edges. Speech bubbles near the speaker.</span></div>
+  </button>
+  <button class="opt" data-v="B · Round table">
+    <div class="pic">
+      <div class="board" style="left:40px;right:40px;top:12px;height:96px">
+        <div class="box" style="left:24px;top:30px;width:60px;height:30px">Hub web</div>
+        <div class="box" style="left:110px;top:30px;width:60px;height:30px">Hub API</div>
+      </div>
+      <div style="position:absolute;left:50%;bottom:-70px;width:250px;height:130px;transform:translateX(-50%);border-radius:50%;background:color-mix(in srgb,var(--accent) 10%,var(--solid));border:1px solid var(--line)"></div>
+      <div class="av c1 speak" style="position:absolute;left:34px;bottom:26px">JD</div>
+      <div class="av c2" style="position:absolute;left:90px;bottom:48px">JV</div>
+      <div class="ag" style="position:absolute;left:50%;margin-left:-15px;bottom:54px">✦</div>
+      <div class="av c3" style="position:absolute;right:90px;bottom:48px">PV</div>
+      <div class="ag fac" style="position:absolute;right:34px;bottom:26px">◎</div>
+    </div>
+    <div class="txt"><b>B · Round table</b><span>The board on the wall, everyone seated around a table. Feels like a meeting room.</span></div>
+  </button>
+  <button class="opt" data-v="C · Dock">
+    <div class="pic">
+      <div class="board" style="left:12px;right:12px;top:12px;bottom:12px">
+        <div class="box" style="left:24px;top:24px;width:70px;height:34px">Hub web</div>
+        <div class="box" style="left:120px;top:24px;width:70px;height:34px">Hub API</div>
+        <div class="box" style="left:70px;top:90px;width:70px;height:34px;border-style:dashed">Notifier</div>
+      </div>
+      <div style="position:absolute;right:20px;bottom:20px;display:flex;gap:6px;padding:6px 8px;border-radius:99px;background:var(--panel);backdrop-filter:blur(8px);border:1px solid var(--line);box-shadow:var(--shadow)">
+        <div class="av s c1 speak">JD</div><div class="av s c2">JV</div><div class="av s c3">PV</div>
+        <span style="width:1px;background:var(--line)"></span>
+        <div class="ag s">✦</div><div class="ag s fac">◎</div>
+      </div>
+    </div>
+    <div class="txt"><b>C · Dock</b><span>The board takes the full screen; everyone sits in a floating dock, like a video call.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 3 agents -->
+<section class="q" data-q="Agent look">
+<h2><span class="n">3</span>How do you see that an agent is there?</h2>
+<p class="why">Every floor has an expert agent and the facilitator. Some people send their proxy.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Glowing tile">
+    <div class="pic" style="display:flex;align-items:center;justify-content:center;gap:22px">
+      <div style="text-align:center"><div class="av c1" style="width:44px;height:44px;margin:auto">JD</div><div class="tag" style="margin-top:6px">Jonny</div></div>
+      <div style="text-align:center"><div class="ag float" style="width:44px;height:44px;margin:auto;font-size:20px">✦</div><div class="tag" style="margin-top:6px">Expert · Domain</div></div>
+      <div style="text-align:center"><div class="ag fac" style="width:44px;height:44px;margin:auto;font-size:20px">◎</div><div class="tag" style="margin-top:6px">Facilitator</div></div>
+    </div>
+    <div class="txt"><b>A · Glowing tile</b><span>People are round, agents are rounded squares with a glow and a role badge.</span></div>
+  </button>
+  <button class="opt" data-v="B · Orbit ring">
+    <div class="pic" style="display:flex;align-items:center;justify-content:center;gap:26px">
+      <div style="text-align:center"><div class="av c1" style="width:44px;height:44px;margin:auto">JD</div><div class="tag" style="margin-top:6px">Jonny</div></div>
+      <div style="text-align:center;position:relative"><div class="av c4" style="width:44px;height:44px;margin:auto;outline:2px dashed var(--accent);outline-offset:4px">DE</div><div class="tag" style="margin-top:10px">Domain expert</div></div>
+      <div style="text-align:center"><div class="av" style="width:44px;height:44px;margin:auto;background:#64748b;outline:2px dashed #94a3b8;outline-offset:4px">FA</div><div class="tag" style="margin-top:10px">Facilitator</div></div>
+    </div>
+    <div class="txt"><b>B · Orbit ring</b><span>Same round shape for all, agents get a dashed orbit. Calmer, less "robot".</span></div>
+  </button>
+  <button class="opt" data-v="C · Proxy satellite">
+    <div class="pic" style="display:flex;align-items:center;justify-content:center;gap:30px">
+      <div style="text-align:center;position:relative"><div class="av c2" style="width:44px;height:44px;margin:auto;opacity:.45;filter:grayscale(.6)">JV</div><div class="ag s" style="position:absolute;right:-8px;bottom:18px">✦</div><div class="tag" style="margin-top:6px">Jan · proxy in</div></div>
+      <div style="text-align:center;position:relative"><div class="av c1" style="width:44px;height:44px;margin:auto">JD</div><div class="tag" style="margin-top:6px">Jonny · here</div></div>
+      <div style="text-align:center"><div class="ag" style="width:44px;height:44px;margin:auto;font-size:20px">✦</div><div class="tag" style="margin-top:6px">Expert</div></div>
+    </div>
+    <div class="txt"><b>C · Proxy satellite</b><span>A proxy hangs on its faded human, so you always see whose rules it follows.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 4 explore converge -->
+<section class="q" data-q="Explore / converge">
+<h2><span class="n">4</span>How do you switch between exploring and converging?</h2>
+<p class="why">In every room you can brainstorm or decide.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Mode switch">
+    <div class="pic">
+      <div style="position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;border:1px solid var(--line);border-radius:99px;background:var(--solid);padding:3px;font-size:11px;font-weight:600">
+        <span style="padding:3px 12px;border-radius:99px;background:#f59e0b;color:#fff">Explore</span><span style="padding:3px 12px;color:var(--mute)">Converge</span>
+      </div>
+      <div class="sticky y float" style="left:30px;top:60px">Ping after 14 days</div>
+      <div class="sticky p float d1" style="left:104px;top:86px">Slack or mail?</div>
+      <div class="sticky g float d2" style="left:180px;top:56px">Weekly digest</div>
+      <div class="sticky b float d3" style="left:250px;top:96px">Owner can snooze</div>
+    </div>
+    <div class="txt"><b>A · Mode switch</b><span>One switch. Explore makes the room warm with floating notes; Converge turns cool and lists decisions.</span></div>
+  </button>
+  <button class="opt" data-v="B · Two halves">
+    <div class="pic">
+      <div style="position:absolute;inset:12px 50% 12px 12px;border-radius:10px;background:color-mix(in srgb,#f59e0b 10%,var(--solid));border:1px solid var(--line)"><div style="font-size:10px;font-weight:700;padding:6px 8px;color:#b45309">EXPLORE</div></div>
+      <div style="position:absolute;inset:12px 12px 12px 52%;border-radius:10px;background:color-mix(in srgb,#3b82f6 10%,var(--solid));border:1px solid var(--line)"><div style="font-size:10px;font-weight:700;padding:6px 8px;color:#1d4ed8">DECIDED</div>
+        <div style="margin:0 8px;font-size:10px;background:var(--solid);border:1px solid var(--line);border-radius:6px;padding:4px 6px">✓ Ping by Slack after 14 days</div></div>
+      <div class="sticky y" style="left:24px;top:46px">Weekly digest</div>
+      <div class="sticky p" style="left:86px;top:96px">Owner can snooze</div>
+      <div style="position:absolute;left:46%;top:96px;font-size:18px;color:var(--accent)">→</div>
+    </div>
+    <div class="txt"><b>B · Two halves</b><span>Ideas on the left, decisions on the right. Drag an idea across to decide it.</span></div>
+  </button>
+  <button class="opt" data-v="C · Timeboxed phases">
+    <div class="pic">
+      <div style="position:absolute;left:18px;right:18px;top:30px;display:flex;gap:4px;font-size:10px;font-weight:600">
+        <div style="flex:3;padding:6px;border-radius:8px;background:#fde68a;color:#78350f">Explore · 10 min</div>
+        <div style="flex:2;padding:6px;border-radius:8px;background:#e9d5ff;color:#581c87">Cluster · 5</div>
+        <div style="flex:2;padding:6px;border-radius:8px;background:#bfdbfe;color:#1e3a8a">Converge · 10</div>
+      </div>
+      <div style="position:absolute;left:18px;right:18px;top:64px;height:4px;border-radius:4px;background:var(--line)"><div style="width:38%;height:100%;border-radius:4px;background:var(--accent)"></div></div>
+      <div class="ag fac" style="position:absolute;left:36%;top:82px">◎</div>
+      <div class="bub" style="left:40%;top:86px">3 min left to explore</div>
+    </div>
+    <div class="txt"><b>C · Timeboxed phases</b><span>The facilitator runs a timeline: explore, cluster, converge. Less freedom, more rhythm.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 5 facilitator -->
+<section class="q" data-q="Facilitator">
+<h2><span class="n">5</span>How loud is the facilitator?</h2>
+<p class="why">It steps in when the talk drifts to another floor, a decision has no reason, someone stays silent, or time is up.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Nudge card">
+    <div class="pic">
+      <div style="position:absolute;left:24px;right:24px;top:46px;display:flex;gap:10px;align-items:flex-start;background:var(--solid);border:1px solid var(--line);border-left:4px solid #64748b;border-radius:12px;padding:10px;box-shadow:var(--shadow);font-size:12px">
+        <div class="ag fac s">◎</div>
+        <div>That sounds like a container question. Park it for the next floor?<div style="margin-top:6px;display:flex;gap:6px"><span class="tag" style="background:var(--accent);color:#fff;border-color:var(--accent)">Park it</span><span class="tag">Keep going</span></div></div>
+      </div>
+    </div>
+    <div class="txt"><b>A · Nudge card</b><span>A quiet card slides in with one suggestion and two buttons. No voice.</span></div>
+  </button>
+  <button class="opt" data-v="B · Speaks up">
+    <div class="pic">
+      <div class="ag fac speak float" style="position:absolute;left:40px;top:70px;width:40px;height:40px;font-size:18px">◎</div>
+      <div class="bub" style="left:90px;top:60px;white-space:normal;width:190px">"Pieter, we haven't heard you on this. Does the rule hold for freelancers?"</div>
+      <div style="position:absolute;left:90px;top:122px;font-size:11px;color:var(--mute)">🔊 says it out loud in voice</div>
+    </div>
+    <div class="txt"><b>B · Speaks up</b><span>It talks like a person in the voice call, with a bubble for those reading.</span></div>
+  </button>
+  <button class="opt" data-v="C · On call">
+    <div class="pic">
+      <div class="ag fac" style="position:absolute;right:26px;top:26px;opacity:.6">◎</div>
+      <div style="position:absolute;right:20px;top:62px;font-size:10px" class="tag">2 remarks waiting</div>
+      <div class="board" style="left:20px;top:26px;width:170px;height:120px;padding:10px;font-size:11px;color:var(--mute)">The room runs freely. Ask the facilitator when you want it: "summarise", "are we done?"</div>
+    </div>
+    <div class="txt"><b>C · On call</b><span>It collects remarks quietly and only speaks when you ask or the floor is about to close.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 6 spec handoff -->
+<section class="q" data-q="Spec handoff">
+<h2><span class="n">6</span>What does leaving a floor look like?</h2>
+<p class="why">Every floor hands a spec to the next one.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Filling template">
+    <div class="pic" style="padding:14px">
+      <div class="board" style="position:relative;padding:10px 12px;font-size:11px;line-height:1.6">
+        <b style="font-size:12px">Domain spec · Ping owners</b><br>
+        <span style="color:#10b981">●</span> Rules <span class="tag">2</span><br>
+        <span style="color:#10b981">●</span> New terms <span class="tag">Stale asset</span><br>
+        <span style="color:#f59e0b">◐</span> Scenarios <span class="tag">1 of 3</span><br>
+        <span style="color:var(--mute)">○</span> Open questions
+      </div>
+    </div>
+    <div class="txt"><b>A · Filling template</b><span>The spec's fixed headings fill up live as decisions are taken.</span></div>
+  </button>
+  <button class="opt" data-v="B · Exit gate">
+    <div class="pic">
+      <div style="position:absolute;left:50%;top:22px;transform:translateX(-50%);width:200px;font-size:11.5px;line-height:1.9">
+        ☑ Every rule has a reason<br>☑ Terms in the glossary<br>☐ Scenario for the unhappy path<br>
+        <div style="margin-top:8px;text-align:center;padding:6px;border-radius:10px;background:var(--line);color:var(--mute);font-weight:600">↓ Ride down to Context</div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Exit gate</b><span>A short checklist. The doors only open downwards when it's green.</span></div>
+  </button>
+  <button class="opt" data-v="C · Diff review">
+    <div class="pic" style="padding:14px">
+      <div class="board" style="position:relative;padding:8px 10px;font:11px/1.6 ui-monospace,monospace">
+        <div style="color:#16a34a">+ Rule: ping after 14 days</div>
+        <div style="color:#16a34a">+ Term: Stale asset</div>
+        <div style="color:#dc2626">- Rule: owner is the author</div>
+        <div style="color:var(--mute)">  Scenario: owner on leave</div>
+      </div>
+      <div style="text-align:center;margin-top:8px;font-size:11px;color:var(--mute)">Everyone in the room approves</div>
+    </div>
+    <div class="txt"><b>C · Diff review</b><span>Leaving shows what this floor changed, like a pull request, and the room signs it off.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 7 data platform -->
+<section class="q" data-q="Data platform map">
+<h2><span class="n">7</span>Data platform variant: how does the capability map show up?</h2>
+<p class="why">On the Capabilities floor the map is the diagram. Example product: <i>weekly sales forecast per store</i> (made-up retail example).</p>
+<div class="opts">
+  <button class="opt" data-v="A · Highlight what it touches">
+    <div class="pic" id="mapA"></div>
+    <div class="txt"><b>A · Highlight</b><span>The boxes this data product touches light up; the rest fade.</span></div>
+  </button>
+  <button class="opt" data-v="B · Maturity heat map">
+    <div class="pic" id="mapB"></div>
+    <div class="txt"><b>B · Maturity</b><span>Every box shows have / partial / missing for the platform. Gaps jump out.</span></div>
+  </button>
+  <button class="opt" data-v="C · Path through the map">
+    <div class="pic" id="mapC"></div>
+    <div class="txt"><b>C · Path</b><span>The product's flow drawn as a line: ingest → process → observe → release → report.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- open questions -->
+<section class="q">
+<h2><span class="n">8</span>Open questions</h2>
+<div class="open" id="open">
+  <label>Are these the floors? <small>Software: Idea · Domain · Context · Container · Component · Code. Data: Use case · Data product · Capabilities · Components · Core/Code</small></label>
+  <textarea data-q="Floors"></textarea>
+  <label>Who decides on a floor? <small>Everyone in the room, one owner per floor, or the feature owner?</small></label>
+  <textarea data-q="Who decides"></textarea>
+  <label>When you ride back up to refine, what happens to the floors below? <small>Mark them "recheck", reopen them, or leave them alone?</small></label>
+  <textarea data-q="Ride back up"></textarea>
+  <label>What is an application version? <small>A git tag, a release, or every merged feature?</small></label>
+  <textarea data-q="Version"></textarea>
+  <label>Where do meeting logs live? <small>Next to the feature in the repo, or somewhere else (Notion, Fireflies…)?</small></label>
+  <textarea data-q="Meeting logs"></textarea>
+  <label>Can a person be fully replaced by their proxy on a floor, or must one human always be in the room?</label>
+  <textarea data-q="Proxies"></textarea>
+  <label>Data platform example: generic retail, or a real client case? <small>A real one makes the pitch stronger but needs their OK.</small></label>
+  <textarea data-q="Data example"></textarea>
+</div>
+</section>
+</main>
+
+<footer class="bar">
+  <span class="count" id="count">0 of 7 picked</span>
+  <span style="flex:1"></span>
+  <button class="btn" id="reset">Reset</button>
+  <button class="btn primary" id="copy">Copy my choices</button>
+</footer>
+
+<script>
+// ---------- theme ----------
+const root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
+
+// ---------- mini building A: tower ----------
+const floors=[['Idea','--f-idea'],['Domain','--f-domain'],['Context','--f-context'],['Container','--f-container'],['Component','--f-component'],['Code','--f-code']];
+(function(){
+  const el=document.getElementById('tower');
+  const cars=[[3,'c1'],[1,'c2'],[0,'c3'],[4,'c4']];
+  let h='';
+  floors.forEach(([n,c],i)=>{
+    const top=i*16.6;
+    h+=`<div style="position:absolute;left:0;top:${top}%;height:15%;width:52px;font-size:9px;font-weight:600;display:flex;align-items:center;gap:4px"><span style="width:6px;height:6px;border-radius:2px;background:var(${c})"></span>${n}</div>`;
+    h+=`<div style="position:absolute;left:58px;right:0;top:${top+15.6}%;height:1px;background:var(--line)"></div>`;
+  });
+  cars.forEach(([f,c],j)=>{
+    const left=`calc(58px + ${j*25}% - ${j*14}px)`;
+    h+=`<div style="position:absolute;left:${left};width:calc(25% - 18px);top:0;bottom:0;border-radius:6px;background:color-mix(in srgb,var(--line) 45%,transparent)"></div>`;
+    h+=`<div style="position:absolute;left:${left};width:calc(25% - 18px);top:${f*16.6+1}%;height:14%;border-radius:6px;background:var(--solid);border:1.5px solid var(${floors[f][1]});box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;gap:2px"><div class="av s ${c}" style="width:14px;height:14px;font-size:0;box-shadow:none"></div><div class="ag s" style="width:14px;height:14px;font-size:0;box-shadow:none;border-radius:4px"></div></div>`;
+  });
+  el.innerHTML=h;
+})();
+
+// ---------- mini building B: stacked plates ----------
+(function(){
+  const el=document.getElementById('stack');
+  let h='';
+  floors.forEach(([n,c],i)=>{
+    const y=18+i*28;
+    h+=`<div style="position:absolute;left:50%;top:${y}px;width:190px;height:52px;margin-left:-95px;transform:perspective(500px) rotateX(58deg);border-radius:10px;background:color-mix(in srgb,var(${c}) 16%,var(--solid));border:1px solid color-mix(in srgb,var(${c}) 50%,var(--line));box-shadow:0 6px 12px #0001"></div>`;
+    h+=`<div style="position:absolute;left:14px;top:${y+16}px;font-size:9px;font-weight:600;color:var(--mute)">${n}</div>`;
+  });
+  [[0,'c3',40],[1,'c2',-20],[3,'c1',10],[4,'c4',-40]].forEach(([f,c,dx],k)=>{
+    h+=`<div class="av s ${c} float d${k}" style="position:absolute;left:calc(50% + ${dx}px);top:${18+f*28+8}px">${'JPTA'[k]}</div>`;
+  });
+  el.innerHTML=h;
+})();
+
+// ---------- mini building C: lift panels ----------
+(function(){
+  const el=document.getElementById('panels');
+  const feats=[['#81 Ping owners',3,'c1'],['#106 Filter search',4,'c2'],['#58 Innovation days',0,'c3']];
+  let h='<div style="position:absolute;inset:14px;display:flex;flex-direction:column;gap:8px">';
+  feats.forEach(([t,f,c])=>{
+    h+=`<div style="display:flex;align-items:center;gap:8px;background:var(--solid);border:1px solid var(--line);border-radius:10px;padding:7px 9px;box-shadow:var(--shadow)"><div class="av s ${c}"></div><div style="flex:1;font-size:11px;font-weight:600">${t}</div><div style="display:flex;gap:3px">`;
+    floors.forEach(([n,col],i)=>{
+      const st=i<f?`background:var(${col});border-color:var(${col})`:i===f?`border-color:var(${col});box-shadow:0 0 0 3px color-mix(in srgb,var(${col}) 30%,transparent)`:'';
+      h+=`<span title="${n}" style="width:15px;height:15px;border-radius:50%;border:1.5px solid var(--line);font-size:7px;display:grid;place-items:center;${st}">${n[0]}</span>`;
+    });
+    h+='</div></div>';
+  });
+  el.innerHTML=h+'</div>';
+})();
+
+// ---------- capability map minis ----------
+const cap={
+  'Consume':['Access','Analyse','Discover','Predict','Report'],
+  'AI':['Connect','Evaluate','Deploy','Guard','Monitor'],
+  'Get data in':['Ingest','Store','Stream'],
+  'Transform':['Experiment','Orchestrate','Process','Train'],
+  'Trust':['Document','Govern','Observe'],
+  'Ship':['Archive','Promote','Release','Share','Update'],
+  'Core':['Compute','Identity','Networking','Security','Storage']
+};
+const touches=new Set(['Ingest','Store','Orchestrate','Process','Train','Document','Observe','Release','Predict','Report']);
+const maturity={Ingest:2,Store:2,Stream:0,Experiment:1,Orchestrate:2,Process:2,Train:1,Document:1,Govern:0,Observe:1,Archive:0,Promote:2,Release:2,Share:1,Update:1,Access:2,Analyse:2,Discover:1,Predict:0,Report:2,Connect:0,Evaluate:0,Deploy:1,Guard:0,Monitor:0,Compute:2,Identity:2,Networking:2,Security:1,Storage:2};
+const path=['Ingest','Store','Process','Train','Observe','Release','Predict','Report'];
+function drawMap(id,mode){
+  const el=document.getElementById(id);
+  const W=el.clientWidth||340;
+  // layout: row1 Consume | AI, row2 four build columns, row3 core
+  const pos={};let h='';
+  const cell=(name,x,y,w,hh)=>{
+    pos[name]=[x+w/2,y+hh/2];
+    let bg='var(--solid)',bd='var(--line)',op=1,col='var(--ink)';
+    if(mode==='A'){ if(touches.has(name)){bg='color-mix(in srgb,var(--accent) 18%,var(--solid))';bd='var(--accent)'} else op=.35 }
+    if(mode==='B'){ const m=maturity[name]; bg=['#fecaca','#fde68a','#bbf7d0'][m]; bd='transparent'; col='#1b1f2a' }
+    if(mode==='C'){ if(path.includes(name)){bd='var(--accent)'} else op=.5 }
+    h+=`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${hh}px;border-radius:4px;border:1px solid ${bd};background:${bg};opacity:${op};font-size:7.5px;color:${col};display:grid;place-items:center;overflow:hidden">${name}</div>`;
+  };
+  const pad=8, gw=W-pad*2;
+  // row 1
+  const half=(gw-6)/2, w5=(half-8)/5;
+  cap.Consume.forEach((n,i)=>cell(n,pad+2+i*(w5+2),12,w5,22));
+  cap.AI.forEach((n,i)=>cell(n,pad+half+6+2+i*(w5+2),12,w5,22));
+  h+=`<div style="position:absolute;left:${pad}px;top:2px;font-size:7px;font-weight:700;color:var(--mute)">CONSUME</div><div style="position:absolute;left:${pad+half+6}px;top:2px;font-size:7px;font-weight:700;color:var(--mute)">AI &amp; AGENTS</div>`;
+  // row 2
+  const cols=['Get data in','Transform','Trust','Ship'], cw=(gw-9)/4;
+  cols.forEach((c,ci)=>{
+    const x=pad+ci*(cw+3);
+    h+=`<div style="position:absolute;left:${x}px;top:42px;font-size:7px;font-weight:700;color:var(--mute)">${c.toUpperCase()}</div>`;
+    const items=cap[c], ih=(110-(items.length-1)*2)/items.length;
+    items.forEach((n,i)=>cell(n,x,52+i*(ih+2),cw,ih));
+  });
+  // row 3
+  const w5c=(gw-8)/5;
+  cap.Core.forEach((n,i)=>cell(n,pad+i*(w5c+2),172,w5c,26));
+  if(mode==='C'){
+    const pts=path.map(n=>pos[n].join(',')).join(' ');
+    h+=`<svg style="position:absolute;inset:0;pointer-events:none" width="100%" height="100%"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>${path.map(n=>`<circle cx="${pos[n][0]}" cy="${pos[n][1]}" r="3" fill="var(--accent)"/>`).join('')}</svg>`;
+  }
+  if(mode==='B') h+=`<div style="position:absolute;right:8px;top:42px;font-size:7px;display:flex;gap:4px"><span style="background:#bbf7d0;padding:0 3px;border-radius:3px;color:#1b1f2a">have</span><span style="background:#fde68a;padding:0 3px;border-radius:3px;color:#1b1f2a">partial</span><span style="background:#fecaca;padding:0 3px;border-radius:3px;color:#1b1f2a">missing</span></div>`;
+  el.innerHTML=h;
+}
+const redraw=()=>{drawMap('mapA','A');drawMap('mapB','B');drawMap('mapC','C')};
+redraw(); addEventListener('resize',redraw);
+
+// ---------- choosing ----------
+const KEY='floors-choices';
+const saved=JSON.parse(store.get(KEY)||'{}');
+const qs=[...document.querySelectorAll('section.q[data-q]')];
+function count(){document.getElementById('count').textContent=`${qs.filter(s=>s.querySelector('[aria-pressed=true]')).length} of ${qs.length} picked`}
+function save(){
+  const o={};
+  qs.forEach(s=>{const p=s.querySelector('[aria-pressed=true]');o[s.dataset.q]={pick:p?p.dataset.v:'',note:s.querySelector('.note').value}});
+  document.querySelectorAll('#open textarea').forEach(t=>o[t.dataset.q]={answer:t.value});
+  store.set(KEY,JSON.stringify(o));count();
+}
+qs.forEach(s=>{
+  const opts=[...s.querySelectorAll('.opt')];
+  opts.forEach(b=>{
+    b.setAttribute('aria-pressed',saved[s.dataset.q]?.pick===b.dataset.v?'true':'false');
+    b.onclick=()=>{const on=b.getAttribute('aria-pressed')==='true';opts.forEach(o=>o.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed',on?'false':'true');save()};
+  });
+  const n=s.querySelector('.note');n.value=saved[s.dataset.q]?.note||'';n.oninput=save;
+});
+document.querySelectorAll('#open textarea').forEach(t=>{t.value=saved[t.dataset.q]?.answer||'';t.oninput=save});
+count();
+
+document.getElementById('reset').onclick=()=>{store.set(KEY,'{}');location.reload()};
+document.getElementById('copy').onclick=async()=>{
+  save();const o=JSON.parse(store.get(KEY));
+  const lines=Object.entries(o).map(([k,v])=>v.answer!==undefined?(v.answer?`- ${k}: ${v.answer}`:''):`- ${k}: ${v.pick||'(no pick)'}${v.note?` — ${v.note}`:''}`).filter(Boolean);
+  const txt='My choices for the floors mockup:\n'+lines.join('\n');
+  try{await navigator.clipboard.writeText(txt);document.getElementById('copy').textContent='Copied ✓'}
+  catch{prompt('Copy this:',txt)}
+  setTimeout(()=>document.getElementById('copy').textContent='Copy my choices',1800);
+};
+</script>
+</body>
+</html>
