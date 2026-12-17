@@ -90,13 +90,21 @@ async fn openrouter(key: &str, model_name: &str, user: &str) -> Result<String> {
     let status = resp.status();
     let resp: serde_json::Value = resp.json().await?;
     if !status.is_success() {
-        return Err(anyhow!("OpenRouter {status}: {}", resp["error"]["message"].as_str().unwrap_or("no details")));
+        return Err(anyhow!(
+            "OpenRouter {status}: {}",
+            resp["error"]["message"].as_str().unwrap_or("no details")
+        ));
     }
     let content = resp["choices"][0]["message"]["content"]
         .as_str()
         .ok_or_else(|| anyhow!("unexpected OpenRouter response"))?;
     // Some models wrap JSON in a code fence despite response_format.
-    Ok(content.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").to_string())
+    Ok(content
+        .trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .to_string())
 }
 
 async fn ollama(url: &str, model_name: &str, user: &str) -> Result<String> {

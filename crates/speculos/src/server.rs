@@ -117,7 +117,10 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .with_state(shared.clone());
     let api = match opts.elevenlabs_key {
         Some(key) => {
-            let relay = scribe::Relay { shared: shared.clone(), key: key.into() };
+            let relay = scribe::Relay {
+                shared: shared.clone(),
+                key: key.into(),
+            };
             eprintln!("voice: transcribing with ElevenLabs Scribe at /api/voice/listen");
             api.merge(Router::new().route("/voice/listen", get(scribe::listen)).with_state(relay))
         }
@@ -239,8 +242,14 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     continue;
                 }
                 let backend = match &openrouter {
-                    Some((key, model)) => llm::Backend::OpenRouter { key: key.clone(), model: model.clone() },
-                    None => llm::Backend::Ollama { url: s.settings.ollama_url.clone(), model: s.settings.ollama_model.clone() },
+                    Some((key, model)) => llm::Backend::OpenRouter {
+                        key: key.clone(),
+                        model: model.clone(),
+                    },
+                    None => llm::Backend::Ollama {
+                        url: s.settings.ollama_url.clone(),
+                        model: s.settings.ollama_model.clone(),
+                    },
                 };
                 (std::mem::take(&mut s.llm_pending), s.model.clone(), backend)
             };

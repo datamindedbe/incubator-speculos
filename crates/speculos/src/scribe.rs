@@ -71,7 +71,11 @@ pub async fn listen(State(relay): State<Relay>, Query(join): Query<Join>, upgrad
 
 async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<()> {
     let room = join.mode == "room";
-    let source = if join.source.is_empty() { join.name.clone() } else { join.source.clone() };
+    let source = if join.source.is_empty() {
+        join.name.clone()
+    } else {
+        join.source.clone()
+    };
     let terms: Vec<String> = relay.shared.lock().await.model.elements.iter().map(|e| e.name.clone()).collect();
     let (mut to_browser, mut from_browser) = browser.split();
 
@@ -91,8 +95,19 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
 
     let shared = relay.shared.clone();
     let source_rx = source.clone();
-    let speaker = (!room).then(|| if join.name.is_empty() { "Guest".to_string() } else { join.name.clone() });
-    let mut turns = Turns { source: source.clone(), speaker, names: HashMap::new(), merged: HashMap::new() };
+    let speaker = (!room).then(|| {
+        if join.name.is_empty() {
+            "Guest".to_string()
+        } else {
+            join.name.clone()
+        }
+    });
+    let mut turns = Turns {
+        source: source.clone(),
+        speaker,
+        names: HashMap::new(),
+        merged: HashMap::new(),
+    };
     let results = tokio::spawn(async move {
         while let Some(Ok(msg)) = down.next().await {
             let ScribeMsg::Text(text) = msg else { continue };
@@ -155,8 +170,11 @@ async fn connect(
         }
     }
     let mut req = url.as_str().into_client_request()?;
-    req.headers_mut().insert("xi-api-key", key.parse().context("API key is not a valid header")?);
-    let (ws, _) = tokio_tungstenite::connect_async(req).await.context("cannot connect to ElevenLabs Scribe")?;
+    req.headers_mut()
+        .insert("xi-api-key", key.parse().context("API key is not a valid header")?);
+    let (ws, _) = tokio_tungstenite::connect_async(req)
+        .await
+        .context("cannot connect to ElevenLabs Scribe")?;
     Ok(ws)
 }
 
@@ -271,7 +289,15 @@ impl Turns {
     }
 
     fn segment(&self, speaker: String, text: String, start: Option<f64>, end: Option<f64>) -> Segment {
-        Segment { id: 0, source: self.source.clone(), speaker, text, start, end, at: 0 }
+        Segment {
+            id: 0,
+            source: self.source.clone(),
+            speaker,
+            text,
+            start,
+            end,
+            at: 0,
+        }
     }
 }
 
@@ -280,7 +306,12 @@ mod tests {
     use super::*;
 
     fn room() -> Turns {
-        Turns { source: "room".into(), speaker: None, names: HashMap::new(), merged: HashMap::new() }
+        Turns {
+            source: "room".into(),
+            speaker: None,
+            names: HashMap::new(),
+            merged: HashMap::new(),
+        }
     }
 
     #[test]
@@ -288,15 +319,23 @@ mod tests {
         let mut t = room();
         t.handle(&json!({"message_type": "speaker_names", "speaker_names": {"speaker_0": "Alice"}}));
         t.handle(&json!({"message_type": "speakers_merged", "from_speaker_id": "speaker_2", "to_speaker_id": "speaker_1"}));
-        let segs = t.handle(&json!({"message_type": "diarized_transcript", "segment_index": 0, "text": "", "words": [
-            {"text": "Hi.", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"},
-            {"text": " ", "type": "spacing", "speaker_id": null},
-            {"text": "Hello", "type": "word", "start": 0.6, "end": 0.9, "speaker_id": "speaker_2"},
-            {"text": " ", "type": "spacing"},
-            {"text": "there.", "type": "word", "start": 0.9, "end": 1.2, "speaker_id": "speaker_1"},
-        ]}));
+        let segs = t.handle(
+            &json!({"message_type": "diarized_transcript", "segment_index": 0, "text": "", "words": [
+                {"text": "Hi.", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"},
+                {"text": " ", "type": "spacing", "speaker_id": null},
+                {"text": "Hello", "type": "word", "start": 0.6, "end": 0.9, "speaker_id": "speaker_2"},
+                {"text": " ", "type": "spacing"},
+                {"text": "there.", "type": "word", "start": 0.9, "end": 1.2, "speaker_id": "speaker_1"},
+            ]}),
+        );
         let got: Vec<_> = segs.iter().map(|s| (s.speaker.as_str(), s.text.as_str(), s.start, s.end)).collect();
-        assert_eq!(got, vec![("Alice", "Hi.", Some(0.1), Some(0.4)), ("Speaker 2", "Hello there.", Some(0.6), Some(1.2))]);
+        assert_eq!(
+            got,
+            vec![
+                ("Alice", "Hi.", Some(0.1), Some(0.4)),
+                ("Speaker 2", "Hello there.", Some(0.6), Some(1.2))
+            ]
+        );
     }
 
     #[test]
