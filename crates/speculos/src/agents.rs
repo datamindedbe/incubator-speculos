@@ -520,6 +520,23 @@ fn ship_now(dir: &Path, to: &str, f: u32, title: &str, why: &str, dry: bool) -> 
         return Err(anyhow!("the change has no description yet; is the Implementer done?"));
     }
     run(&["jj", "git", "fetch"])?;
+    // Already on main: pushing it would move main back and drop newer work.
+    if !run(&[
+        "jj",
+        "log",
+        "--no-graph",
+        "-r",
+        &format!("{rev} & ::main@origin"),
+        "-T",
+        "commit_id",
+    ])?
+    .is_empty()
+    {
+        return Ok(format!(
+            "\"{}\" is already on main: nothing new to push.",
+            summary.lines().next().unwrap_or(title)
+        ));
+    }
     run(&["jj", "rebase", "-b", rev, "-d", "main@origin"])?;
     if run(&["jj", "log", "--no-graph", "-r", rev, "-T", "conflict"])? == "true" {
         return Err(anyhow!("the change conflicts with main; it needs a look before it can go"));
@@ -534,6 +551,20 @@ fn ship_now(dir: &Path, to: &str, f: u32, title: &str, why: &str, dry: bool) -> 
     }
     match to {
         "main" => {
+            // Main only moves forward.
+            if run(&[
+                "jj",
+                "log",
+                "--no-graph",
+                "-r",
+                &format!("main@origin & ::{rev}"),
+                "-T",
+                "commit_id",
+            ])?
+            .is_empty()
+            {
+                return Err(anyhow!("the change does not build on main; it needs a look"));
+            }
             run(&["jj", "bookmark", "set", "main", "-r", rev])?;
             run(&["jj", "git", "push", "-b", "main"])?;
             Ok(format!("Pushed to main: {head}."))
