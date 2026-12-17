@@ -569,6 +569,42 @@ fn ops(v: Vec<Op>) -> Option<Command> {
     Some(Command::Ops { ops: v })
 }
 
+/// A spoken answer to pending suggestions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Decision {
+    pub accept: bool,
+    /// Every pending suggestion, not just the latest.
+    pub all: bool,
+}
+
+/// Recognizes "accept that", "yes, approve them all", "reject it" and the like.
+pub fn decision(utterance: &str) -> Option<Decision> {
+    let mut words = tokenize(utterance);
+    for w in WAKE {
+        if at(&words, 0, w) {
+            words.drain(..plen(w));
+            break;
+        }
+    }
+    let words = strip_lead(&words);
+    let words = match words.first().map(String::as_str) {
+        Some("yes" | "yeah" | "no" | "nope") => strip_lead(&words[1..]),
+        _ => words,
+    };
+    let (verb, rest) = words.split_first()?;
+    let accept = match verb.as_str() {
+        "accept" | "approve" | "approved" | "apply" => true,
+        "reject" | "decline" | "discard" | "rejected" => false,
+        _ => return None,
+    };
+    let all = match rest.iter().map(String::as_str).collect::<Vec<_>>().join(" ").as_str() {
+        "" | "that" | "it" | "this" | "the suggestion" | "suggestion" | "the change" | "that change" | "that one" | "the last one" => false,
+        "all" | "them all" | "all of them" | "everything" | "all suggestions" | "all the suggestions" | "them" | "those" => true,
+        _ => return None,
+    };
+    Some(Decision { accept, all })
+}
+
 fn undo(w: &[String]) -> Option<Command> {
     let s = w.join(" ");
     matches!(
@@ -2198,6 +2234,17 @@ mod tests {
         assert_eq!(one("go back"), Command::Navigate { view: "..".into() });
         assert_eq!(one("show the landscape"), Command::Navigate { view: "landscape".into() });
         assert_eq!(one("undo that"), Command::Undo);
+    }
+
+    #[test]
+    fn spoken_decisions_on_suggestions() {
+        let d = |accept, all| Some(Decision { accept, all });
+        assert_eq!(decision("Yes, accept that."), d(true, false));
+        assert_eq!(decision("OK, approve them all"), d(true, true));
+        assert_eq!(decision("No, reject it."), d(false, false));
+        assert_eq!(decision("Speculos, reject everything"), d(false, true));
+        assert_eq!(decision("We should accept the payment from the bank"), None);
+        assert_eq!(decision("The checkout service talks to payments"), None);
     }
 
     #[test]

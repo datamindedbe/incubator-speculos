@@ -107,6 +107,7 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
         speaker,
         names: HashMap::new(),
         merged: HashMap::new(),
+        renames: vec![],
     };
     let results = tokio::spawn(async move {
         while let Some(Ok(msg)) = down.next().await {
@@ -122,8 +123,13 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
                 let _ = to_browser.send(BrowserMsg::Text(out.into())).await;
                 continue;
             }
-            for seg in turns.handle(&msg) {
-                shared.lock().await.add_segment(seg);
+            let segments = turns.handle(&msg);
+            let mut s = shared.lock().await;
+            for (from, to) in turns.renames.drain(..) {
+                s.rename_speaker(&source_rx, &from, &to);
+            }
+            for seg in segments {
+                s.add_segment(seg);
             }
         }
         // Scribe is gone: end the browser's session too, so the tab doesn't stay "live".
@@ -197,6 +203,8 @@ struct Turns {
     names: HashMap<String, String>,
     /// Speaker ids Scribe merged into another one.
     merged: HashMap<String, String>,
+    /// Labels that changed when Scribe learned a name: (old, new).
+    renames: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -224,7 +232,13 @@ impl Turns {
                 self.diarized(words)
             }
             ("speaker_names", _) => {
-                if let Ok(names) = serde_json::from_value(msg["speaker_names"].clone()) {
+                if let Ok(names) = serde_json::from_value::<HashMap<String, String>>(msg["speaker_names"].clone()) {
+                    for (id, name) in &names {
+                        let old = self.label(Some(id));
+                        if old != *name {
+                            self.renames.push((old, name.clone()));
+                        }
+                    }
                     self.names = names;
                 }
                 vec![]
@@ -311,7 +325,16 @@ mod tests {
             speaker: None,
             names: HashMap::new(),
             merged: HashMap::new(),
+            renames: vec![],
         }
+    }
+
+    #[test]
+    fn a_learned_name_renames_the_earlier_label() {
+        let mut t = room();
+        t.handle(&json!({"message_type": "diarized_transcript", "words": [{"text": "Hi, I'm Alice.", "speaker_id": "speaker_0"}]}));
+        t.handle(&json!({"message_type": "speaker_names", "speaker_names": {"speaker_0": "Alice"}}));
+        assert_eq!(t.renames, vec![("Speaker 1".to_string(), "Alice".to_string())]);
     }
 
     #[test]

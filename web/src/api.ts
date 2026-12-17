@@ -9,7 +9,7 @@ async function json<T>(r: Response): Promise<T> {
 export const api = {
   view: (view: string, lens: Lens, flow?: string, group?: string, rev?: string, base?: string) =>
     fetch(
-      `/api/view?view=${encodeURIComponent(view)}&lens=${lens}${flow ? `&flow=${encodeURIComponent(flow)}` : ''}${group ? `&group=${group}` : ''}${rev ? `&rev=${rev}` : ''}${base ? `&base=${encodeURIComponent(base)}` : ''}`,
+      `/api/view?view=${encodeURIComponent(view)}&lens=${lens}${flow ? `&flow=${encodeURIComponent(flow)}` : ''}${group ? `&group=${group}` : ''}${rev ? `&rev=${rev}` : '&pending=1'}${base ? `&base=${encodeURIComponent(base)}` : ''}`,
     ).then(json<View>),
   info: () => fetch('/api/info').then(json<{ file: string; remote?: string | null; agent?: string | null }>),
   gitLog: () => fetch('/api/git/log').then(json<Commit[]>),
@@ -68,6 +68,7 @@ export type ServerMessage =
   | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string }
   | ModelMessage
   | { type: 'segment'; segment: import('./types').Segment }
+  | { type: 'speaker'; source: string; from: string; to: string }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }
   | { type: 'navigate'; view: string; speaker?: string }
   | { type: 'settings'; settings: Settings }

@@ -13,7 +13,9 @@ use serde_json::json;
 use speculos_core::{export, ops, Model, Op};
 
 const SYSTEM: &str = r#"You maintain a C4 software architecture model and its domain model (DDD) while people talk about it.
-Read the latest conversation and propose operations that capture architecture facts that were stated or agreed.
+Read the new conversation and propose operations that capture architecture facts that were stated or agreed in it.
+The earlier conversation is context only: it was handled before, and its results are already in the model. Do not propose them again.
+Never propose a change listed as rejected.
 Only propose changes clearly supported by what was said; ignore chatter, questions and speculation that was rejected.
 Do not repeat what the model already contains. Prefer few, precise operations. Reference elements by their #id.
 
@@ -62,9 +64,19 @@ pub enum Backend {
 ///
 /// Fails when the backend cannot be reached or answers with something other
 /// than a chat response. Operations that do not apply are dropped, not errors.
-pub async fn interpret(backend: &Backend, model: &Model, segments: &[Segment]) -> Result<Vec<Op>> {
-    let conversation: String = segments.iter().map(|s| format!("{}: {}\n", s.speaker, s.text)).collect();
-    let user = format!("Current model:\n{}\nConversation:\n{}", export::outline(model), conversation);
+pub async fn interpret(backend: &Backend, model: &Model, earlier: &[Segment], new: &[Segment], rejected: &[String]) -> Result<Vec<Op>> {
+    let lines = |segs: &[Segment]| segs.iter().map(|s| format!("{}: {}\n", s.speaker, s.text)).collect::<String>();
+    let mut user = format!("Current model:\n{}\n", export::outline(model));
+    if !rejected.is_empty() {
+        user += &format!(
+            "Rejected changes:\n{}\n",
+            rejected.iter().map(|r| format!("- {r}\n")).collect::<String>()
+        );
+    }
+    if !earlier.is_empty() {
+        user += &format!("Earlier conversation (context only):\n{}\n", lines(earlier));
+    }
+    user += &format!("New conversation:\n{}", lines(new));
     let content = match backend {
         Backend::Ollama { url, model } => ollama(url, model, &user).await?,
         Backend::OpenRouter { key, model } => openrouter(key, model, &user).await?,

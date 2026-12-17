@@ -58,7 +58,6 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   // Diff against the last commit; `pending` is how much differs (null: no git).
-  const [showChanges, setShowChanges] = useState(false);
   const [pendingDiff, setPendingDiff] = useState<Diff | null>(null);
   const pending = pendingDiff ? countDiff(pendingDiff) : null;
   // Selections open the inspector, except from the chat: it stays in view.
@@ -139,6 +138,9 @@ export default function App() {
         case 'segment':
           setTranscript((t) => [...t.slice(-299), m.segment]);
           break;
+        case 'speaker':
+          setTranscript((t) => t.map((s) => (s.source === m.source && s.speaker === m.from ? { ...s, speaker: m.to } : s)));
+          break;
         case 'suggestions':
           setSuggestions(m.suggestions);
           break;
@@ -189,7 +191,11 @@ export default function App() {
     hub.current?.send({ type: 'view', view: viewKey });
   }, [viewKey, connected]);
 
-  const diffBase = rev ? `${rev}^` : showChanges ? 'HEAD' : undefined;
+  // The diagram always shows what changed: in a commit, or since the last
+  // commit including pending suggestions.
+  // Without git there is no commit to compare with.
+  const diffBase = rev ? `${rev}^` : pending !== null ? 'HEAD' : undefined;
+  const pendingOps = suggestions.filter((s) => s.status === 'pending').map((s) => s.id).join(',');
   // Compute and lay out the view whenever the model, view or lens changes.
   useEffect(() => {
     if (!model) return;
@@ -209,7 +215,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [model, version, viewKey, lens, flowId, group, rev, diffBase]);
+  }, [model, version, viewKey, lens, flowId, group, rev, diffBase, pendingOps]);
 
   useEffect(() => {
     api
@@ -391,11 +397,6 @@ export default function App() {
         <button className="search-btn" title="Search (⌘K)" aria-label="Search (⌘K)" onClick={() => setSearching(true)}>
           Search<kbd>⌘K</kbd>
         </button>
-        {pending !== null && !rev && (
-          <button aria-pressed={showChanges} className={`toggle${showChanges ? ' on' : ''}`} title="Show uncommitted changes on the diagram" aria-label="Show uncommitted changes on the diagram" onClick={() => setShowChanges((s) => !s)}>
-            changes{pending > 0 && <span className="badge">{pending}</span>}
-          </button>
-        )}
         <button className="icon-btn" disabled={!undoable.undo || !!rev} title="Undo (⌘Z)" aria-label="Undo (⌘Z)" onClick={() => api.undo()}>↶</button>
         <button className="icon-btn" disabled={!undoable.redo || !!rev} title="Redo (⇧⌘Z)" aria-label="Redo (⇧⌘Z)" onClick={() => api.redo()}>↷</button>
         <button className="icon-btn" title="Download SVG" aria-label="Download SVG" onClick={downloadSvg}>⤓</button>
@@ -615,7 +616,7 @@ export default function App() {
         )}
         {view?.diff && (
           <div className="diff-legend">
-            <span className="muted">{rev ? 'Changes in this commit' : 'Uncommitted changes'}</span>
+            <span className="muted">{rev ? 'Changes in this commit' : 'Uncommitted changes and suggestions'}</span>
             <span><i className="sw added" />added</span>
             <span><i className="sw changed" />changed</span>
             <span><i className="sw removed" />removed</span>

@@ -228,7 +228,7 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
         let mut context: Vec<Segment> = vec![];
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let (batch, model, backend) = {
+            let (batch, model, backend, rejected) = {
                 let mut s = shared.lock().await;
                 let quiet = s
                     .llm_pending
@@ -251,12 +251,23 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                         model: s.settings.ollama_model.clone(),
                     },
                 };
-                (std::mem::take(&mut s.llm_pending), s.model.clone(), backend)
+                // What the room already rejected, so it is not proposed again.
+                let rejected: Vec<String> = s
+                    .suggestions
+                    .iter()
+                    .rev()
+                    .filter(|x| x.status == crate::state::SuggestionStatus::Rejected)
+                    .take(10)
+                    .flat_map(|x| x.summary.clone())
+                    .collect();
+                // The model as it will be once pending suggestions are accepted.
+                (std::mem::take(&mut s.llm_pending), s.preview(), backend, rejected)
             };
-            context.extend(batch.iter().cloned());
             let keep = context.len().saturating_sub(30);
             context.drain(..keep);
-            match llm::interpret(&backend, &model, &context).await {
+            let result = llm::interpret(&backend, &model, &context, &batch, &rejected).await;
+            context.extend(batch.iter().cloned());
+            match result {
                 Ok(ops) if !ops.is_empty() => {
                     let last = batch.last().cloned().unwrap();
                     let joined = Segment {
@@ -409,6 +420,10 @@ struct ViewQuery {
     /// view merges both sides and carries a `diff` of what changed.
     #[serde(default)]
     base: Option<String>,
+    /// `1`: the live model with pending suggestions applied, so a diff
+    /// shows what accepting them would change.
+    #[serde(default)]
+    pending: Option<String>,
 }
 
 /// The live model, or the model file at a git revision.
@@ -425,7 +440,9 @@ async fn model_at(s: &Shared, rev: Option<&str>) -> Result<Model, Response> {
 }
 
 async fn get_view(State(s): State<Shared>, Query(q): Query<ViewQuery>) -> Response {
+    let live = q.rev.as_deref().is_none_or(str::is_empty);
     let model = match model_at(&s, q.rev.as_deref()).await {
+        Ok(_) if live && q.pending.as_deref() == Some("1") => s.lock().await.preview(),
         Ok(m) => m,
         Err(r) => return r,
     };

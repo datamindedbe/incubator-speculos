@@ -376,6 +376,21 @@ impl Session {
         m
     }
 
+    /// Relabels one speaker's earlier turns, once their name is known.
+    // ponytail: memory only; the transcript file keeps the old label until a rewrite is worth it.
+    pub fn rename_speaker(&mut self, source: &str, from: &str, to: &str) {
+        for seg in self.transcript.iter_mut().chain(self.llm_pending.iter_mut()) {
+            if seg.source == source && seg.speaker == from {
+                seg.speaker = to.to_string();
+            }
+        }
+        for s in self.suggestions.iter_mut().filter(|s| s.speaker == from) {
+            s.speaker = to.to_string();
+        }
+        self.send(json!({"type": "speaker", "source": source, "from": from, "to": to}));
+        self.broadcast_suggestions();
+    }
+
     /// A new transcript segment arrived. Returns true when the LLM
     /// interpreter should look at the conversation.
     pub fn add_segment(&mut self, mut seg: Segment) -> bool {
@@ -395,6 +410,25 @@ impl Session {
         self.send(json!({"type": "segment", "segment": seg}));
 
         let mode = self.settings.interpreter;
+        if mode != InterpreterMode::Off {
+            if let Some(d) = interpret::decision(&seg.text) {
+                let mut pending: Vec<u64> = self
+                    .suggestions
+                    .iter()
+                    .filter(|s| s.status == SuggestionStatus::Pending)
+                    .map(|s| s.id)
+                    .collect();
+                if !d.all {
+                    pending = pending.into_iter().last().into_iter().collect();
+                }
+                if !pending.is_empty() {
+                    for id in pending {
+                        let _ = self.decide(id, d.accept);
+                    }
+                    return false;
+                }
+            }
+        }
         let mut understood = false;
         if matches!(mode, InterpreterMode::Rules | InterpreterMode::Hybrid) {
             let ctx = Context {
