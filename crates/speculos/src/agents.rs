@@ -53,6 +53,9 @@ pub enum Trigger {
     /// People asked to push the built feature: `agent` carries "main" or "pr".
     #[serde(rename = "ship")]
     Ship,
+    /// People asked to restart the server on the latest main.
+    #[serde(rename = "restart")]
+    Restart,
     /// The room arrived at a level of the feature: the bellboy checks it.
     #[serde(rename = "level.entered")]
     LevelEntered,
@@ -270,6 +273,10 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
     tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
             // Pushing is done by fixed commands, never by a model.
+            if event.trigger == Trigger::Restart {
+                restart(shared.clone(), repo.clone());
+                continue;
+            }
             if event.trigger == Trigger::Ship {
                 ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default());
                 continue;
@@ -374,6 +381,72 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 }
             });
         }
+    });
+}
+
+/// Rebuilds the server on the latest main and replaces this process with it.
+/// Any failing step is said in the room, and the running server stays.
+fn restart(shared: Shared, repo: PathBuf) {
+    tokio::spawn(async move {
+        let steps: [(&str, &[&str], &str); 5] = [
+            ("Moving the working copy onto main", &["jj", "rebase", "-s", "@", "-d", "main"], "."),
+            ("Installing web packages", &["npm", "install", "--no-audit", "--no-fund"], "web"),
+            ("Building the web app", &["npm", "run", "build"], "web"),
+            ("Building the server", &["cargo", "build", "--release", "-p", "speculos"], "."),
+            ("", &[], ""),
+        ];
+        for (what, args, dir) in steps.iter().filter(|s| !s.1.is_empty()) {
+            shared.lock().await.say(&format!("Restart: {what}…"));
+            let (args, cwd) = (args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), repo.join(dir));
+            let out =
+                tokio::task::spawn_blocking(move || std::process::Command::new(&args[0]).args(&args[1..]).current_dir(cwd).output()).await;
+            let failed = match out {
+                Ok(Ok(o)) if o.status.success() => None,
+                Ok(Ok(o)) => Some(
+                    String::from_utf8_lossy(&o.stderr)
+                        .lines()
+                        .rev()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join(" / "),
+                ),
+                Ok(Err(e)) => Some(e.to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(e) = failed {
+                shared
+                    .lock()
+                    .await
+                    .say(&format!("Restart stopped at \"{what}\": {e}. The server keeps running as it was."));
+                return;
+            }
+            if *what == "Moving the working copy onto main" {
+                let conflict = std::process::Command::new("jj")
+                    .args(["log", "--no-graph", "-r", "@", "-T", "conflict"])
+                    .current_dir(&repo)
+                    .output();
+                if conflict.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true") {
+                    shared
+                        .lock()
+                        .await
+                        .say("Restart stopped: the working copy conflicts with main and needs a look. The server keeps running.");
+                    return;
+                }
+            }
+        }
+        shared
+            .lock()
+            .await
+            .say("Restarting now. Reload the page in a few seconds and join again.");
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        // Same binary path, same arguments, same environment (the keys included).
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("speculos"));
+        let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec();
+        shared
+            .lock()
+            .await
+            .say(&format!("Restart failed: {err}. The server keeps running."));
     });
 }
 

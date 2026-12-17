@@ -29,7 +29,8 @@ decide what happens, one of three things:
    A clear command ("go down", "build it", "bouw het maar") is carried out by
    SpeculOS already: do not add it to "do" as well.
    Merging and pushing ("merge it", "maak een PR") are done by SpeculOS when
-   people ask; never say it cannot be done.
+   people ask, and so is restarting the server ("restart the server"); never
+   say it cannot be done.
 4. **Stay quiet**: no route, no say, no do, for statements, agreement, small
    talk and points already made. Never for a question or for frustration.
 

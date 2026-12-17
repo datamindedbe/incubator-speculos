@@ -401,6 +401,8 @@ enum Cmd {
     },
     /// Build the open feature from its accepted decisions: the Implementer designs missing levels
     Implement,
+    /// Rebuild the running server on the latest main and restart it
+    Restart,
     /// Push the built feature as a pull request, or straight to main with --main
     Ship {
         #[arg(long)]
@@ -984,6 +986,7 @@ async fn run() -> Result<()> {
         Cmd::Review { decision } => act(&ctx, json!({"do": "review", "decision": decision})).await?,
         Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
         Cmd::Implement => act(&ctx, json!({"do": "implement"})).await?,
+        Cmd::Restart => act(&ctx, json!({"do": "restart"})).await?,
         Cmd::Ship { main } => act(&ctx, json!({"do": "ship", "to": if main { "main" } else { "pr" }})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Participants { level, add, remove } => {
