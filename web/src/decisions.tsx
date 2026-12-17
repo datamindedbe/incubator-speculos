@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Accordion } from 'radix-ui';
 import { api, report } from './api';
 import type { Decision, DecisionStatus, Model } from './types';
+import { Caret, Field, Select } from './ui';
 
 const NEXT: DecisionStatus[] = ['accepted', 'implementing', 'implemented', 'superseded', 'rejected'];
 
@@ -42,7 +43,6 @@ export function Body({ text }: { text: string }) {
  * work out the decided elements, or hands the lower levels to agents.
  */
 export function DecisionsPanel({ decisions, model, onOpen, onSelect }: { decisions: Decision[]; model: Model | null; onOpen: (id: string) => void; onSelect: (id: string) => void }) {
-  const [open, setOpen] = useState<number | null>(null);
   const setStatus = (d: Decision, status: DecisionStatus) => api.setDecisionStatus(d.number, status).catch(report);
   // The highest decided element that has a level below it.
   const lower = (d: Decision) =>
@@ -51,18 +51,22 @@ export function DecisionsPanel({ decisions, model, onOpen, onSelect }: { decisio
   if (decisions.length === 0)
     return <div className="empty-hint">No decisions yet. When the room decides something, the interpreter drafts a decision; accepting it records it here as an ADR in speculos/decisions/.</div>;
   return (
-    <div className="decisions">
+    <Accordion.Root type="single" collapsible className="decisions">
       {[...decisions].reverse().map((d) => {
         const down = lower(d);
         return (
-          <div key={d.number} className={`adr ${d.status}`}>
-            <button className="adr-head" aria-expanded={open === d.number} onClick={() => setOpen(open === d.number ? null : d.number)}>
-              <span className="adr-num">{String(d.number).padStart(4, '0')}</span>
-              <span className="adr-title">{d.title}</span>
-              <span className={`adr-status ${d.status}`}>{d.status}</span>
-            </button>
-            {open === d.number && (
-              <>
+          <Accordion.Item key={d.number} value={String(d.number)} className={`adr ${d.status}`}>
+            <Accordion.Header asChild>
+              <div>
+                <Accordion.Trigger className="adr-head">
+                  <Caret />
+                  <span className="adr-num">{String(d.number).padStart(4, '0')}</span>
+                  <span className="adr-title">{d.title}</span>
+                  <span className={`adr-status ${d.status}`}>{d.status}</span>
+                </Accordion.Trigger>
+              </div>
+            </Accordion.Header>
+            <Accordion.Content className="adr-detail">
                 <div className="muted small">
                   {d.date}
                   {d.deciders.length > 0 && ` · ${d.deciders.join(', ')}`}
@@ -90,19 +94,13 @@ export function DecisionsPanel({ decisions, model, onOpen, onSelect }: { decisio
                     </button>
                   </div>
                 )}
-                <label className="small muted">
-                  Status{' '}
-                  <select value={d.status} onChange={(e) => setStatus(d, e.target.value as DecisionStatus)}>
-                    {NEXT.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
+                <Field label="Status">
+                  <Select value={d.status} options={NEXT} placeholder={d.status} onChange={(s) => setStatus(d, s)} />
+                </Field>
+            </Accordion.Content>
+          </Accordion.Item>
         );
       })}
-    </div>
+    </Accordion.Root>
   );
 }

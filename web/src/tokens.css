@@ -1,0 +1,30 @@
+/* Design tokens shared by the panels and the Radix widgets (ui.tsx). They name
+   what a colour or size is for; the palette and its light theme are in
+   styles.css. Use these in panel styles, not raw colours. */
+:root {
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 10px;
+
+  --text-xs: 10.5px;
+  --text-s: 12px;
+  --text-m: 13px;
+
+  --surface-control: var(--c-0a1122);
+  --surface-raised: var(--panel);
+  --surface-hover: var(--c-141d35);
+  --surface-selected: var(--c-1a2442);
+  --border-control: var(--line-2);
+  --border-hover: var(--c-3a4a6d);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+  /* Tones: what a status or a mark says. */
+  --tone-neutral: var(--muted);
+  --tone-accent: var(--accent);
+  --tone-busy: var(--changed-fg);
+  --tone-done: var(--added-fg);
+  --tone-danger: var(--removed-fg);
+
+  --z-menu: 60;
+  --z-dialog: 70;
+}

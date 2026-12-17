@@ -19,8 +19,10 @@ interface Props {
 }
 
 export function ChatPanel({ url, onError, ...rest }: Props) {
+  // The inspector loads from CopilotKit's servers in development; we use no
+  // hosted service (decision 0006).
   return (
-    <CopilotKitProvider runtimeUrl={url} onError={({ error }) => onError(`Chat agent: ${error.message}`)}>
+    <CopilotKitProvider runtimeUrl={url} enableInspector={false} onError={({ error }) => onError(`Chat agent: ${error.message}`)}>
       <Chat {...rest} />
     </CopilotKitProvider>
   );
@@ -44,32 +46,9 @@ function Chat({ view, viewTitle, selected, lens, rev, onShow }: Omit<Props, 'url
     [onShow],
   );
 
-  useDefaultRenderTool({ render: (props) => <ToolCall {...props} /> });
+  // CopilotKit's own rows: calls in a row fold into one line that opens to each
+  // call's arguments and result.
+  useDefaultRenderTool();
 
   return <CopilotChat className="chat" labels={{ chatInputPlaceholder: 'Ask about the architecture, or ask for a change…' }} />;
-}
-
-const MAX_OUTPUT = 6000;
-
-/** One line per tool call; open it for the full input and output. */
-function ToolCall({ name, parameters, status, result }: { name: string; parameters: unknown; status: string; result?: string }) {
-  const p = (parameters ?? {}) as Record<string, unknown>;
-  const s = (k: string) => (typeof p[k] === 'string' ? (p[k] as string) : undefined);
-  const tool = name.replace(/^mcp__ag_ui__/, '');
-  // The line says what the call does; Bash calls carry their own description.
-  const summary =
-    tool === 'Bash' ? (s('description') ?? s('command')) :
-    tool === 'Skill' ? [s('skill'), s('args')].filter(Boolean).join(' ') :
-    (s('file_path') ?? s('pattern') ?? [s('view'), s('select')].filter(Boolean).join(' · '));
-  const input = tool === 'Bash' ? s('command') : JSON.stringify(p, null, 2);
-  const output = result && result.length > MAX_OUTPUT ? `${result.slice(0, MAX_OUTPUT)}\n… (${result.length - MAX_OUTPUT} more characters)` : result;
-  return (
-    <details className={`tool-call${status === 'complete' ? '' : ' running'}`}>
-      <summary>
-        <span className="tool-name">{tool}</span> <span className="tool-summary">{summary}</span>
-      </summary>
-      {input && <pre className="tool-io">{input}</pre>}
-      {output && <pre className="tool-io tool-out">{output}</pre>}
-    </details>
-  );
 }

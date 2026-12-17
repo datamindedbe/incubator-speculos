@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Accordion } from 'radix-ui';
 import { api, type Commit, type Diff, type DiffSection } from './api';
 import type { Change, NodeChange } from './types';
 
@@ -101,24 +102,35 @@ export function HistoryPanel({ refresh, rev, diff, remote, onPick, onSelect }: {
   if (!log.length) return <p className="empty-hint">The model file has no git history yet. Commit it to see its history here.</p>;
 
   return (
-    <div className="history">
+    // One entry is always open: the one the diagram shows.
+    <Accordion.Root type="single" className="history" value={rev ?? LIVE} onValueChange={(v) => onPick(v === LIVE ? null : v)}>
       {remote && <p className="muted small">Edits are committed and pushed to {remote}.</p>}
-      <a className={`commit${rev === null ? ' on' : ''}`} onClick={() => onPick(null)}>
-        <div className="subject">Live model</div>
-        <div className="meta">{pending && !isEmptyDiff(pending) ? 'uncommitted changes' : 'same as the last commit'}</div>
-      </a>
-      {rev === null && pending && !isEmptyDiff(pending) && <DiffSummary diff={pending} onSelect={onSelect} />}
+      <Entry value={LIVE} subject="Live model" meta={pending && !isEmptyDiff(pending) ? 'uncommitted changes' : 'same as the last commit'}>
+        {pending && !isEmptyDiff(pending) && <DiffSummary diff={pending} onSelect={onSelect} />}
+      </Entry>
       {log.map((c) => (
-        <div key={c.rev}>
-          <a className={`commit${rev === c.rev ? ' on' : ''}`} onClick={() => onPick(c.rev)}>
-            <div className="subject">{c.subject}</div>
-            <div className="meta">
-              <code>{c.short}</code> {c.author} · {new Date(c.date).toLocaleString()}
-            </div>
-          </a>
-          {rev === c.rev && diff && <DiffSummary diff={diff} onSelect={onSelect} />}
-        </div>
+        <Entry key={c.rev} value={c.rev} subject={c.subject} meta={<><code>{c.short}</code> {c.author} · {new Date(c.date).toLocaleString()}</>}>
+          {diff && <DiffSummary diff={diff} onSelect={onSelect} />}
+        </Entry>
       ))}
-    </div>
+    </Accordion.Root>
+  );
+}
+
+const LIVE = 'live';
+
+function Entry({ value, subject, meta, children }: { value: string; subject: string; meta: ReactNode; children: ReactNode }) {
+  return (
+    <Accordion.Item value={value}>
+      <Accordion.Header asChild>
+        <div>
+          <Accordion.Trigger className="commit">
+            <span className="subject">{subject}</span>
+            <span className="meta">{meta}</span>
+          </Accordion.Trigger>
+        </div>
+      </Accordion.Header>
+      <Accordion.Content>{children}</Accordion.Content>
+    </Accordion.Item>
   );
 }

@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { Accordion, Toggle } from 'radix-ui';
 import { api } from './api';
 import { Body } from './decisions';
 import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Session } from './types';
+import { Caret, Select } from './ui';
 import './feature.css';
 
 /** The C4 level a view key shows. */
@@ -33,7 +35,6 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
     </span>
   );
   const [draft, setDraft] = useState({ title: '', why: '', what: '' });
-  const [adding, setAdding] = useState('');
   const [starting, setStarting] = useState(false);
   const level = levelOf(viewKey) ?? feature?.level ?? 'context';
   if (!feature || starting) {
@@ -86,13 +87,14 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
                 {l}
                 {at(l) > 0 && <span className="n" title={`${at(l)} accepted decision(s)`}>{at(l)}</span>}
               </span>
-              <button
+              <Toggle.Root
                 className="deleg"
                 title={delegated ? 'Agents work this level out. Click to take it back.' : 'Hand this level to agents'}
-                onClick={() => act({ do: delegated ? 'takeback' : 'delegate', levels: [l] })}
+                pressed={delegated}
+                onPressedChange={(on) => act({ do: on ? 'delegate' : 'takeback', levels: [l] })}
               >
                 {delegated ? 'agents' : 'people'}
-              </button>
+              </Toggle.Root>
             </li>
           );
         })}
@@ -109,19 +111,13 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
             </span>
           );
         })}
-        <select
-          value={adding}
-          aria-label="Add a participant at this level"
-          onChange={(e) => {
-            if (e.target.value) act({ do: 'participants', level, add: [e.target.value] });
-            setAdding('');
-          }}
-        >
-          <option value="">+ agent</option>
-          {candidates.map((a) => (
-            <option key={a.agent.id} value={a.agent.id}>{a.agent.name}</option>
-          ))}
-        </select>
+        <Select
+          label="Add a participant at this level"
+          value=""
+          placeholder="+ agent"
+          options={candidates.map((a) => ({ value: a.agent.id, label: a.agent.name }))}
+          onChange={(id: string) => act({ do: 'participants', level, add: [id] })}
+        />
       </div>
       <Decided decisions={mine.filter((d) => d.status === "accepted")} level={feature.level} />
       {meeting}
@@ -166,14 +162,20 @@ export function contractOf(body: string): string {
 function Decided({ decisions, level }: { decisions: Decision[]; level: Level }) {
   if (decisions.length === 0) return <p className="decided-none">Nothing decided yet for this feature.</p>;
   return (
-    <div className="decided" aria-label="Decided so far">
+    // Keyed by level: arriving at a level opens what was decided there.
+    <Accordion.Root key={level} type="multiple" defaultValue={[level]} className="decided" aria-label="Decided so far">
       {LEVELS.filter((l) => decisions.some((d) => d.level === l)).map((l) => {
         const ds = decisions.filter((d) => d.level === l);
         return (
-          <details key={`${l}-${l === level}`} open={l === level}>
-            <summary>
-              Decided at the {l} level <span className="n">{ds.length}</span>
-            </summary>
+          <Accordion.Item key={l} value={l} className="decided-level">
+            <Accordion.Header asChild>
+              <div>
+                <Accordion.Trigger className="decided-head">
+                  <Caret /> Decided at the {l} level <span className="n">{ds.length}</span>
+                </Accordion.Trigger>
+              </div>
+            </Accordion.Header>
+            <Accordion.Content>
             {ds.map((d) => {
               const contract = contractOf(d.body);
               return (
@@ -188,10 +190,11 @@ function Decided({ decisions, level }: { decisions: Decision[]; level: Level }) 
                 </div>
               );
             })}
-          </details>
+            </Accordion.Content>
+          </Accordion.Item>
         );
       })}
-    </div>
+    </Accordion.Root>
   );
 }
 

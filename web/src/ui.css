@@ -1,0 +1,29 @@
+/* Looks of the Radix widgets in ui.tsx. Colours and sizes come from tokens.css. */
+
+.caret { display: inline-flex; flex: none; width: 10px; color: var(--faint); transition: transform 120ms ease-out; }
+[data-state='open'] > .caret { transform: rotate(90deg); }
+
+.select { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--border-control); border-radius: var(--radius-m); background: var(--surface-control); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.select:hover:not(:disabled) { border-color: var(--border-hover); }
+.select:disabled { opacity: 0.55; cursor: default; }
+.select[data-placeholder] { color: var(--muted); }
+.select > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select .caret { transform: rotate(90deg); }
+
+.select-menu { z-index: var(--z-menu); min-width: var(--radix-select-trigger-width); max-width: min(420px, 90vw); max-height: min(360px, var(--radix-select-content-available-height)); overflow: hidden; padding: 4px; border: 1px solid var(--border-control); border-radius: var(--radius-l); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-m); animation: pop 120ms ease-out; }
+.select-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: var(--radius-s); cursor: pointer; outline: none; user-select: none; }
+.select-item[data-highlighted] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.select-item[data-state='checked'] { font-weight: 600; }
+
+.checkbox { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--border-hover); border-radius: 4px; background: var(--surface-control); color: #fff; cursor: pointer; }
+.checkbox[data-state='checked'] { background: #6d5bd0; border-color: #7f6ee0; }
+.checkbox:disabled { opacity: 0.55; cursor: default; }
+
+.dialog-overlay { position: fixed; inset: 0; z-index: var(--z-dialog); background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.dialog { position: fixed; top: 30vh; left: 50%; transform: translateX(-50%); z-index: var(--z-dialog); width: min(400px, 92vw); padding: 18px; border: 1px solid var(--border-control); border-radius: var(--radius-l); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-pop); }
+.dialog h2 { margin: 0 0 6px; font-size: 15px; }
+.dialog p { margin: 0 0 16px; color: var(--muted); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-actions .btn.danger { margin-top: 0; }
+
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }

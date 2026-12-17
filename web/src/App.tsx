@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Tabs } from 'radix-ui';
 import { DecisionsPanel } from './decisions';
 import { CodeSpecs, FeatureBar } from './feature';
 import type { AgentInfo, Feature, Session } from './types';
@@ -13,6 +14,7 @@ import { Search } from './search';
 import { Elevator } from './elevator';
 import { countDiff, HistoryPanel, NodeDiff } from './history';
 import { Inspector, inGroup, Issues, Outline, Section, VoicePanel, type OutlineGroup } from './panels';
+import { ReadOnlyArea } from './ui';
 import { LEVEL, EXTERNAL, STATUS, SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, makePaint, type ColorBy } from './theme';
 import type { Decision, Element, Issue, Lens, Model, Segment, Settings, Suggestion, Term, View } from './types';
 
@@ -39,6 +41,8 @@ function availableViews(model: Model): { view: string; title: string; depth: num
   }
   return out;
 }
+
+type Tab = 'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat';
 
 /** The moderator's reason when it just decided nobody answers. */
 let lastModeration = 0;
@@ -97,7 +101,7 @@ export default function App() {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat'>('voice');
+  const [tab, setTab] = useState<Tab>('voice');
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -299,8 +303,10 @@ export default function App() {
         e.preventDefault();
         return setSearching((s) => !s);
       }
-      const typing = (e.target as HTMLElement).closest('input, textarea, select');
-      if (typing) return;
+      // Radix drop-downs and dialogs use letters and Escape themselves, tabs the arrows.
+      const at = e.target as HTMLElement;
+      if (at.closest('input, textarea, select, [role=combobox], [role=listbox], [role=alertdialog]')) return;
+      if (e.key.startsWith('Arrow') && at.closest('[role=tablist]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         if (rev) return;
         e.preventDefault();
@@ -689,43 +695,37 @@ export default function App() {
         />
       </main>
 
+      {/* Manual: arrow keys only move focus, because leaving the Session tab ends the microphone stream. */}
+      <Tabs.Root asChild value={tab} onValueChange={(t) => setTab(t as Tab)} activationMode="manual">
       <aside className="right">
-        <div className="tabs" role="tablist" aria-label="Panels">
-          {agentUrl && (
-            <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
-              Chat
-            </button>
-          )}
-          <button role="tab" aria-selected={tab === 'inspect'} className={tab === 'inspect' ? 'on' : ''} onClick={() => setTab('inspect')}>
-            Inspect
-          </button>
-          <button role="tab" aria-selected={tab === 'language'} className={tab === 'language' ? 'on' : ''} onClick={() => setTab('language')}>
-            Language
-          </button>
+        <Tabs.List className="tabs" aria-label="Panels">
+          {agentUrl && <Tabs.Trigger value="chat">Chat</Tabs.Trigger>}
+          <Tabs.Trigger value="inspect">Inspect</Tabs.Trigger>
+          <Tabs.Trigger value="language">Language</Tabs.Trigger>
           <span className="tabs-gap" />
-          <button role="tab" aria-selected={tab === 'decisions'} className={tab === 'decisions' ? 'on' : ''} onClick={() => setTab('decisions')}>
-            Decisions
-          </button>
-          <button role="tab" aria-selected={tab === 'voice'} className={tab === 'voice' ? 'on' : ''} title="The feature, the conversation and its suggestions" onClick={() => setTab('voice')}>
+          <Tabs.Trigger value="decisions">Decisions</Tabs.Trigger>
+          <Tabs.Trigger value="voice" title="The feature, the conversation and its suggestions">
             Session
             {pendingCount > 0 && <span className="badge">{pendingCount}</span>}
-          </button>
-          <button role="tab" aria-selected={tab === 'issues'} className={`icon-tab${tab === 'issues' ? ' on' : ''}`} title="Issues" aria-label="Issues" onClick={() => setTab('issues')}>
+          </Tabs.Trigger>
+          <Tabs.Trigger value="issues" className="icon-tab" title="Issues" aria-label="Issues">
             <Icon name="alert" size={15} />
             {warnCount > 0 && <span className="badge warn">{warnCount}</span>}
-          </button>
-          <button role="tab" aria-selected={tab === 'history'} className={`icon-tab${tab === 'history' ? ' on' : ''}`} title="History" aria-label="History" onClick={() => setTab('history')}>
+          </Tabs.Trigger>
+          <Tabs.Trigger value="history" className="icon-tab" title="History" aria-label="History">
             <Icon name="history" size={15} />
-          </button>
-        </div>
+          </Tabs.Trigger>
+        </Tabs.List>
         <div className="tab-body">
-          <fieldset className="plain" disabled={!!rev}>
-          {tab === 'inspect' && selectedDiff && <NodeDiff name={view?.nodes.find((n) => n.id === selected)?.name ?? selected ?? ''} c={selectedDiff} />}
-          {tab === 'inspect' && model && selectedDiff?.change !== 'removed' && <Inspector model={model} id={selected} view={viewKey} paint={paint} onSelect={setSelected} onOpen={openElement} onNavigate={navigate} />}
-          {tab === 'language' && model && (
-            <LanguagePanel model={model} paint={paint} view={viewKey} selected={selected} onSelect={(id) => (setSelected(id), toInspect())} onNavigate={navigate} />
-          )}
-          {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions}
+          <ReadOnlyArea on={!!rev}>
+          <Tabs.Content value="inspect">
+            {selectedDiff && <NodeDiff name={view?.nodes.find((n) => n.id === selected)?.name ?? selected ?? ''} c={selectedDiff} />}
+            {model && selectedDiff?.change !== 'removed' && <Inspector model={model} id={selected} view={viewKey} paint={paint} onSelect={setSelected} onOpen={openElement} onNavigate={navigate} />}
+          </Tabs.Content>
+          <Tabs.Content value="language">
+            {model && <LanguagePanel model={model} paint={paint} view={viewKey} selected={selected} onSelect={(id) => (setSelected(id), toInspect())} onNavigate={navigate} />}
+          </Tabs.Content>
+          <Tabs.Content value="voice"><VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions}
               busy={[
                 ...(thinking ? ['SpeculOS is thinking…'] : []),
                 // Only after a question: ordinary pauses need no explanation.
@@ -750,21 +750,26 @@ export default function App() {
             thinking={thinking}
             reviewing={reviewing}
             session={sessions.filter((x) => !x.ended).at(-1) ?? null}
-          />} />}
-          {tab === 'decisions' && <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />}
-          {tab === 'issues' && <Issues issues={lint} onSelect={(id) => (setSelected(id), toInspect())} />}
-          </fieldset>
-          {tab === 'history' && (
+          />} /></Tabs.Content>
+          <Tabs.Content value="decisions">
+            <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />
+          </Tabs.Content>
+          <Tabs.Content value="issues">
+            <Issues issues={lint} onSelect={(id) => (setSelected(id), toInspect())} />
+          </Tabs.Content>
+          </ReadOnlyArea>
+          <Tabs.Content value="history">
             <HistoryPanel refresh={`${version}:${gitTick}`} rev={rev} diff={revState?.diff ?? null} remote={remote} onPick={(r) => (setRev(r), setSelected(null))} onSelect={revealHere} />
-          )}
+          </Tabs.Content>
           {/* Kept mounted so the conversation survives switching tabs. */}
           {agentUrl && (
-            <div className="chat-wrap" hidden={tab !== 'chat'}>
+            <Tabs.Content value="chat" forceMount className="chat-wrap" hidden={tab !== 'chat'}>
               <ChatPanel url={agentUrl} view={viewKey} viewTitle={view?.title} selected={selectedInfo} lens={lens} rev={rev} onShow={show} onError={flash} />
-            </div>
+            </Tabs.Content>
           )}
         </div>
       </aside>
+      </Tabs.Root>
     </div>
   );
 }

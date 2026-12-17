@@ -5,7 +5,8 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, report } from './api';
 import { Icon } from './icons';
 import { SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, type Paint } from './theme';
-import { CONTEXT_PATTERNS, TERM_KINDS, type BoundedContext, type Model, type SubdomainType, type Term, type TermKind } from './types';
+import { CONTEXT_PATTERNS, TERM_KINDS, type BoundedContext, type ContextPattern, type Model, type SubdomainType, type Term, type TermKind } from './types';
+import { ConfirmButton, Field, Select, TextField } from './ui';
 
 const list = (s: string) =>
   s
@@ -13,21 +14,9 @@ const list = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-function TextField({ label, value, onCommit, multiline, placeholder }: { label: string; value?: string; onCommit: (v: string) => void; multiline?: boolean; placeholder?: string }) {
-  const [v, setV] = useState(value ?? '');
-  useEffect(() => setV(value ?? ''), [value]);
-  const commit = () => v !== (value ?? '') && onCommit(v);
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {multiline ? (
-        <textarea value={v} placeholder={placeholder} rows={3} onChange={(e) => setV(e.target.value)} onBlur={commit} />
-      ) : (
-        <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-      )}
-    </label>
-  );
-}
+const SUBDOMAINS: SubdomainType[] = ['core', 'supporting', 'generic'];
+const KIND_OPTIONS = TERM_KINDS.map((k) => ({ value: k, label: TERM_LABEL[k] }));
+const contextOptions = (model: Model, none: string) => [{ value: '', label: none }, ...(model.contexts ?? []).map((c) => ({ value: c.id, label: c.name }))];
 
 /* --------------------------------------------------------------- glossary */
 
@@ -74,14 +63,7 @@ export function LanguagePanel({
   return (
     <div className="language">
       <div className="lang-tools">
-        <select value={ctx} onChange={(e) => setCtx(e.target.value)}>
-          <option value="">All bounded contexts</option>
-          {contexts.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <Select label="Bounded context" value={ctx} options={contextOptions(model, 'All bounded contexts')} onChange={setCtx} />
         <input placeholder="Search terms, synonyms, avoided words…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="lang-actions">
@@ -174,21 +156,8 @@ function DefineTerm({ model, context, onDefined }: { model: Model; context: stri
       <div className="section-title">Define a term</div>
       <input placeholder="Term, e.g. Invoice" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
       <div className="row2">
-        <select value={ctx} onChange={(e) => setCtx(e.target.value)}>
-          <option value="">No context</option>
-          {(model.contexts ?? []).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select value={kind} onChange={(e) => setKind(e.target.value as TermKind)}>
-          {TERM_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {TERM_LABEL[k]}
-            </option>
-          ))}
-        </select>
+        <Select label="Bounded context of the term" value={ctx} options={contextOptions(model, 'No context')} onChange={setCtx} />
+        <Select label="Kind of term" value={kind} options={KIND_OPTIONS} onChange={setKind} />
       </div>
       <textarea rows={2} placeholder="What it means, in the words of the domain experts" value={definition} onChange={(e) => setDefinition(e.target.value)} />
       <button className="btn" onClick={submit}>
@@ -212,11 +181,7 @@ function AddContext() {
       <div className="section-title">New bounded context</div>
       <div className="row2">
         <input placeholder="e.g. Billing" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-        <select value={type} onChange={(e) => setType(e.target.value as SubdomainType)}>
-          <option value="core">core</option>
-          <option value="supporting">supporting</option>
-          <option value="generic">generic</option>
-        </select>
+        <Select label="Subdomain" value={type} options={SUBDOMAINS} onChange={setType} />
       </div>
       <button className="btn" onClick={submit}>
         Add context
@@ -235,6 +200,8 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
     const o = terms.find((x) => x.id === id);
     return o ? (o.context !== t.context ? `${o.name} (${model.contexts?.find((c) => c.id === o.context)?.name ?? o.context})` : o.name) : id;
   };
+  /** The other terms, to choose from. */
+  const options = (keep: (o: Term) => boolean = () => true) => terms.filter((o) => o.id !== t.id && keep(o)).map((o) => ({ value: o.id, label: name(o.id) }));
   const incoming = terms.flatMap((o) => (o.relations ?? []).filter((r) => r.to === t.id).map((r) => ({ from: o, r })));
   const [verb, setVerb] = useState('');
   const [to, setTo] = useState('');
@@ -253,16 +220,9 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
         </div>
       </div>
       <TextField label="Term" value={t.name} onCommit={(v) => api.ops([{ op: 'define', id: t.id, name: v }]).catch(report)} />
-      <label className="field">
-        <span>Kind</span>
-        <select value={t.kind ?? 'concept'} onChange={(e) => define({ kind: e.target.value })}>
-          {TERM_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {TERM_LABEL[k]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Field label="Kind">
+        <Select value={t.kind ?? 'concept'} options={KIND_OPTIONS} onChange={(kind) => define({ kind })} />
+      </Field>
       <TextField label="Definition" value={t.definition} multiline placeholder="What the domain experts mean by it" onCommit={(v) => define({ definition: v })} />
       <div className="chips">
         <span className="chips-label">Also called</span>
@@ -283,32 +243,16 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
         <AddWord placeholder="word to avoid" onAdd={(w) => define({ avoid: [w] })} />
       </div>
       <div className="row2">
-        <label className="field">
-          <span>Aggregate</span>
-          <select value={t.aggregate ?? ''} onChange={(e) => define({ aggregate: e.target.value })}>
-            <option value="">—</option>
-            {terms
-              .filter((o) => o.id !== t.id && o.context === t.context && o.kind === 'aggregate')
-              .map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>A kind of</span>
-          <select value={t.isA ?? ''} onChange={(e) => define({ isA: e.target.value })}>
-            <option value="">—</option>
-            {terms
-              .filter((o) => o.id !== t.id)
-              .map((o) => (
-                <option key={o.id} value={o.id}>
-                  {name(o.id)}
-                </option>
-              ))}
-          </select>
-        </label>
+        <Field label="Aggregate">
+          <Select
+            value={t.aggregate ?? ''}
+            options={[{ value: '', label: '—' }, ...options((o) => o.context === t.context && o.kind === 'aggregate')]}
+            onChange={(aggregate) => define({ aggregate })}
+          />
+        </Field>
+        <Field label="A kind of">
+          <Select value={t.isA ?? ''} options={[{ value: '', label: '—' }, ...options()]} onChange={(isA) => define({ isA })} />
+        </Field>
       </div>
       <div className="section-title">Relations</div>
       <div className="rels">
@@ -342,16 +286,7 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
           <input placeholder="verb, e.g. contains" value={verb} onChange={(e) => setVerb(e.target.value)} />
           <input placeholder="1..*" value={card} onChange={(e) => setCard(e.target.value)} />
         </div>
-        <select value={to} onChange={(e) => setTo(e.target.value)}>
-          <option value="">…which term?</option>
-          {terms
-            .filter((o) => o.id !== t.id)
-            .map((o) => (
-              <option key={o.id} value={o.id}>
-                {name(o.id)}
-              </option>
-            ))}
-        </select>
+        <Select label="Related term" value={to} options={[{ value: '', label: '…which term?' }, ...options()]} onChange={setTo} />
         {to && verb && (
           <button
             className="btn"
@@ -365,16 +300,13 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
             Relate
           </button>
         )}
-        <select value="" onChange={(e) => e.target.value && define({ mapsTo: [e.target.value] })}>
-          <option value="">Translates to a term in another context…</option>
-          {terms
-            .filter((o) => o.context !== t.context)
-            .map((o) => (
-              <option key={o.id} value={o.id}>
-                {name(o.id)}
-              </option>
-            ))}
-        </select>
+        <Select
+          label="Translates to"
+          value=""
+          placeholder="Translates to a term in another context…"
+          options={options((o) => o.context !== t.context)}
+          onChange={(m: string) => define({ mapsTo: [m] })}
+        />
       </div>
       {(t.implementedBy ?? []).length > 0 && (
         <>
@@ -388,9 +320,9 @@ export function TermInspector({ model, term, onSelect }: { model: Model; term: T
           </div>
         </>
       )}
-      <button className="btn danger" onClick={() => confirm(`Remove the term ${t.name}?`) && api.ops([{ op: 'undefine', target: t.id }]).then(() => onSelect(null)).catch(report)}>
+      <ConfirmButton question={`Remove the term ${t.name}?`} onConfirm={() => api.ops([{ op: 'undefine', target: t.id }]).then(() => onSelect(null)).catch(report)}>
         Remove term
-      </button>
+      </ConfirmButton>
     </div>
   );
 }
@@ -421,7 +353,7 @@ export function ContextInspector({ model, context, paint, onSelect, onNavigate }
   const elements = model.elements.filter((e) => paint.elementContext.get(e.id) === c.id && e.context === c.id);
   const others = (model.contexts ?? []).filter((x) => x.id !== c.id);
   const [other, setOther] = useState('');
-  const [pattern, setPattern] = useState('');
+  const [pattern, setPattern] = useState<ContextPattern | ''>('');
   const [upstream, setUpstream] = useState(true);
   const count = (model.terms ?? []).filter((t) => t.context === c.id).length;
   return (
@@ -438,14 +370,9 @@ export function ContextInspector({ model, context, paint, onSelect, onNavigate }
       </div>
       <TextField label="Name" value={c.name} onCommit={(v) => api.ops([{ op: 'context', id: c.id, name: v }]).catch(report)} />
       <div className="row2">
-        <label className="field">
-          <span>Subdomain</span>
-          <select value={c.type ?? 'supporting'} onChange={(e) => set({ type: e.target.value })}>
-            <option value="core">core</option>
-            <option value="supporting">supporting</option>
-            <option value="generic">generic</option>
-          </select>
-        </label>
+        <Field label="Subdomain">
+          <Select value={c.type ?? 'supporting'} options={SUBDOMAINS} onChange={(type) => set({ type })} />
+        </Field>
         <TextField label="Team" value={c.team} onCommit={(v) => set({ team: v })} />
       </div>
       <TextField label="Description" value={c.description} multiline onCommit={(v) => set({ description: v })} />
@@ -467,25 +394,15 @@ export function ContextInspector({ model, context, paint, onSelect, onNavigate }
       {others.length > 0 && (
         <div className="add-rel">
           <div className="row2">
-            <select value={upstream ? 'u' : 'd'} onChange={(e) => setUpstream(e.target.value === 'u')}>
-              <option value="u">upstream of</option>
-              <option value="d">downstream of</option>
-            </select>
-            <select value={other} onChange={(e) => setOther(e.target.value)}>
-              <option value="">context…</option>
-              {others.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Direction"
+              value={upstream ? 'u' : 'd'}
+              options={[{ value: 'u', label: 'upstream of' }, { value: 'd', label: 'downstream of' }]}
+              onChange={(v) => setUpstream(v === 'u')}
+            />
+            <Select label="Other context" value={other} options={[{ value: '', label: 'context…' }, ...others.map((o) => ({ value: o.id, label: o.name }))]} onChange={setOther} />
           </div>
-          <select value={pattern} onChange={(e) => setPattern(e.target.value)}>
-            <option value="">pattern (optional)</option>
-            {CONTEXT_PATTERNS.map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
+          <Select label="Pattern" value={pattern} options={[{ value: '', label: 'pattern (optional)' }, ...CONTEXT_PATTERNS]} onChange={setPattern} />
           {other && (
             <button
               className="btn"
@@ -514,9 +431,9 @@ export function ContextInspector({ model, context, paint, onSelect, onNavigate }
           </div>
         </>
       )}
-      <button className="btn danger" onClick={() => confirm(`Remove ${c.name} with its ${count} terms?`) && api.ops([{ op: 'removeContext', target: c.id }]).then(() => onSelect(null)).catch(report)}>
+      <ConfirmButton question={`Remove ${c.name} with its ${count} terms?`} onConfirm={() => api.ops([{ op: 'removeContext', target: c.id }]).then(() => onSelect(null)).catch(report)}>
         Remove bounded context
-      </button>
+      </ConfirmButton>
     </div>
   );
 }

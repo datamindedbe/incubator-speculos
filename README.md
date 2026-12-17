@@ -533,8 +533,13 @@ conversion: older commits are read from the YAML file.
 ```bash
 cargo test                      # core, CLI and server
 (cd voice && uv pip install -e '.[test]' && pytest)
+(cd web && npm test)            # the panels and their widgets
 (cd web && npm run dev)         # Vite on :5173, proxies /api to :4321
 ```
+
+The chat is CopilotKit's UI. The other panels use [Radix UI](https://www.radix-ui.com)
+primitives: shared widgets are in `web/src/ui.tsx`, design tokens in
+`web/src/tokens.css`. The canvas is our own SVG on ELK.
 
 Speculos is developed with speculos: when you change the architecture, update
 the [`speculos/`](speculos) folder (`speculos lint` must stay clean; CI checks it).
