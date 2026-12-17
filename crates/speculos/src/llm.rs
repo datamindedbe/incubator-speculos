@@ -18,6 +18,8 @@ Read the new conversation and put what the people work out on the map:
 - When people describe something the system should do, add the container or component that would do it (status "proposed"), placed where it belongs and related to the parts it uses.
 - Facts about how things are today: record them with their real status.
 - Words the room gives a meaning to: define them as terms.
+- Every element you add belongs to a bounded context: set its "context" (a part gets its parent's context by default; for a new area, add the context first with a context op).
+- When an element you add carries a concept people name (an entity, an event, a role, a command), define that term in the element's context with "implementedBy": ["<element id>"].
 The room accepts or rejects every suggestion, so propose what was discussed even when it is not final. Skip chatter, jokes, remarks about this tool's screen, and ideas the room dropped.
 The earlier conversation is context only: it was handled before, and its results are already in the model. Do not propose them again.
 Pending suggestions are listed with their id: they are already in the model above, but the room has not decided on them. When people clearly accept or reject one, in any language ("yes, accept that", "nee, die relatie niet", "keep the first one"), answer with a decision for it. People agreeing with each other about an idea is not a decision on a suggestion. When it is unclear which suggestion they mean, or whether they decided, do not decide.
@@ -38,16 +40,19 @@ Metamodel:
   When people agree what a word means, or that a word should not be used, record it.
 
 Respond with JSON: {"ops": [...]} where each op is one of
-{"op":"add","id":"order-service","kind":"container","name":"Order Service","in":"<parent id>","type":"service","technology":"Go","description":"...","status":"proposed"}
+{"op":"add","id":"order-service","kind":"container","name":"Order Service","in":"<parent id>","context":"<context id>","type":"service","technology":"Go","description":"...","status":"proposed"}
 {"op":"relate","from":"<id>","to":"<id>","label":"Places orders","technology":"HTTPS","interaction":"sync"}
 {"op":"update","target":"<id>","set":{"technology":"...","description":"...","status":"deprecated","team":"..."}}
 {"op":"remove","target":"<id>"}
 {"op":"unrelate","from":"<id>","to":"<id>"}
 {"op":"context","name":"Billing","type":"core","description":"..."}
 {"op":"mapContexts","upstream":"<context id>","downstream":"<context id>","patterns":["open-host-service","conformist"]}
-{"op":"define","name":"Invoice","context":"<context id>","kind":"aggregate","definition":"...","aliases":["Bill"],"avoid":["receipt"],"aggregate":"<term id>","isA":"<term id>","mapsTo":["<term id>"]}
+{"op":"define","name":"Invoice","context":"<context id>","kind":"aggregate","definition":"...","aliases":["Bill"],"avoid":["receipt"],"aggregate":"<term id>","isA":"<term id>","mapsTo":["<term id>"],"implementedBy":["<element id>"]}
 {"op":"relateTerms","from":"<term id>","verb":"contains","to":"<term id>","cardinality":"1..*"}
 {"op":"update","target":"<element id>","set":{"context":"<context id>"}}
+When the room makes an architecture decision (picks an option, agrees on an approach, drops an alternative), also draft a decision record next to the ops that carry it out:
+"decision": {"title": "OpenRouter for the chat agent", "context": "why this came up, the options and forces", "decision": "what was decided", "consequences": "what follows, good and bad"}
+Title it as the choice made, not as a question. Only one decision per answer, and only when people actually decided; ideas still being explored are plain ops.
 Decisions on pending suggestions go next to the ops: {"ops": [...], "decide": [{"id": 12, "accept": true}]}
 Use {"ops": []} when nothing should change."#;
 
@@ -56,6 +61,8 @@ pub struct Answer {
     pub ops: Vec<Op>,
     /// Pending suggestions the room accepted (`true`) or rejected, by id.
     pub decide: Vec<(u64, bool)>,
+    /// A decision the room made, to be recorded as an ADR once accepted.
+    pub decision: Option<speculos_core::decision::Draft>,
 }
 
 /// OpenRouter's OpenAI-compatible chat endpoint.
@@ -112,7 +119,15 @@ pub async fn interpret(
     Ok(Answer {
         ops: validate(model, &content),
         decide: decisions(&content, pending),
+        decision: draft(&content),
     })
+}
+
+/// The decision record the answer drafts, if it has a title.
+fn draft(content: &str) -> Option<speculos_core::decision::Draft> {
+    let v: serde_json::Value = serde_json::from_str(content).ok()?;
+    let d: speculos_core::decision::Draft = serde_json::from_value(v.get("decision")?.clone()).ok()?;
+    (!d.title.trim().is_empty()).then_some(d)
 }
 
 /// Decisions in the answer, on suggestions that are still pending.
@@ -226,6 +241,9 @@ mod tests {
         );
         assert_eq!(got, [(12, true), (13, false)]);
         assert!(decisions("not json", &pending).is_empty());
+        let d = draft(r#"{"ops":[],"decision":{"title":"Use jj","decision":"We use jj."}}"#).unwrap();
+        assert_eq!((d.title.as_str(), d.consequences.as_str()), ("Use jj", ""));
+        assert!(draft(r#"{"ops":[],"decision":{"title":" "}}"#).is_none());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DecisionsPanel } from './decisions';
 import { api, connect, report, type Diff, type ServerMessage } from './api';
 import { Sequence } from './Sequence';
 import { Canvas, type CanvasHandle } from './Canvas';
@@ -7,10 +8,11 @@ import { layoutView, type Layout } from './layout';
 import { LanguagePanel } from './language';
 import { ChatPanel } from './chat';
 import { Search } from './search';
+import { Elevator } from './elevator';
 import { countDiff, HistoryPanel, NodeDiff } from './history';
 import { Inspector, inGroup, Issues, Outline, Section, VoicePanel, type OutlineGroup } from './panels';
 import { LEVEL, EXTERNAL, STATUS, SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, makePaint, type ColorBy } from './theme';
-import type { Element, Issue, Lens, Model, Segment, Settings, Suggestion, Term, View } from './types';
+import type { Decision, Element, Issue, Lens, Model, Segment, Settings, Suggestion, Term, View } from './types';
 
 function viewFromHash(): string {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
@@ -83,7 +85,8 @@ export default function App() {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'inspect' | 'language' | 'voice' | 'issues' | 'history' | 'chat'>('inspect');
+  const [tab, setTab] = useState<'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat'>('inspect');
+  const [decisions, setDecisions] = useState<Decision[]>([]);
   const [flowId, setFlowId] = useState<string>('');
   const [flowStep, setFlowStep] = useState(0);
 
@@ -127,6 +130,10 @@ export default function App() {
           setSettings(m.settings);
           setSuggestions(m.suggestions);
           setTranscript(m.transcript);
+          setDecisions(m.decisions ?? []);
+          break;
+        case 'decisions':
+          setDecisions(m.decisions);
           break;
         case 'model':
           setModel(m.model);
@@ -477,6 +484,7 @@ export default function App() {
           <Sequence steps={view.flow} nodes={view.nodes} model={model} paint={paint} step={flowStep} selected={selected} onStep={setFlowStep} onSelect={setSelected} />
         )}
         <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={viewKey} paint={paint} selected={selected} flow={view?.flow} flowStep={flowStep} diff={view?.diff} onSelect={setSelected} onZoom={navigate} focus={focus} />
+        <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />
         {view && (
           <div className="view-title">
             <h1>{view.title}</h1>
@@ -649,6 +657,9 @@ export default function App() {
             Language
           </button>
           <span className="tabs-gap" />
+          <button role="tab" aria-selected={tab === 'decisions'} className={tab === 'decisions' ? 'on' : ''} onClick={() => setTab('decisions')}>
+            Decisions
+          </button>
           <button role="tab" aria-selected={tab === 'voice'} className={`icon-tab${tab === 'voice' ? ' on' : ''}`} title="Voice" aria-label="Voice" onClick={() => setTab('voice')}>
             <Icon name="mic" size={15} />
             {pendingCount > 0 && <span className="badge">{pendingCount}</span>}
@@ -669,6 +680,7 @@ export default function App() {
             <LanguagePanel model={model} paint={paint} view={viewKey} selected={selected} onSelect={(id) => (setSelected(id), toInspect())} onNavigate={navigate} />
           )}
           {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions} />}
+          {tab === 'decisions' && <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />}
           {tab === 'issues' && <Issues issues={lint} onSelect={(id) => (setSelected(id), toInspect())} />}
           </fieldset>
           {tab === 'history' && (

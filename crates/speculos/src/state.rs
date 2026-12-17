@@ -4,6 +4,7 @@
 use crate::workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use speculos_core::decision::{Decision, Draft, Status};
 use speculos_core::interpret::{self, Command, Context};
 use speculos_core::{lint, ops, Model, Op, ViewKind};
 use std::collections::HashMap;
@@ -36,6 +37,46 @@ pub struct Segment {
     pub speaker_id: Option<String>,
 }
 
+/// The decisions folder: inside a model folder, or next to a YAML file.
+pub fn decisions_dir(model: &std::path::Path) -> PathBuf {
+    if model.is_dir() {
+        model.join("decisions")
+    } else {
+        model.with_file_name("decisions")
+    }
+}
+
+fn load_decisions(dir: &std::path::Path) -> Vec<Decision> {
+    let mut out: Vec<Decision> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            name.ends_with(".md")
+                .then(|| Decision::parse(&name, &text).map_err(|err| eprintln!("decisions: {err}")).ok())
+                .flatten()
+        })
+        .collect();
+    out.sort_by_key(|d| d.number);
+    out
+}
+
+/// Today as `YYYY-MM-DD` (UTC), from days since 1970 (Howard Hinnant's civil_from_days).
+fn today() -> String {
+    let days = (now_ms() / 86_400_000) as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 fn unknown() -> String {
     "Unknown".into()
 }
@@ -62,6 +103,13 @@ pub struct Suggestion {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub at: u64,
+    /// Set when the room decided something: accepting or rejecting the
+    /// suggestion records it as an ADR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Draft>,
+    /// The turns it came from, quoted in the ADR.
+    #[serde(skip)]
+    pub said: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -142,6 +190,8 @@ pub struct Session {
     pub llm_pending: Vec<Segment>,
     /// Speaker names by (source, speaker id); `true` when a person typed it.
     speaker_names: HashMap<(String, String), (String, bool)>,
+    /// The decision records, by number.
+    pub decisions: Vec<Decision>,
     next_id: u64,
     pub tx: broadcast::Sender<String>,
     /// In remote mode: receives the change summaries of every save, to commit.
@@ -169,6 +219,7 @@ impl Session {
         let (tx, _) = broadcast::channel(256);
         let transcript = load_transcript(&file);
         let next_id = transcript.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let decisions = load_decisions(&decisions_dir(&file));
         Session {
             file,
             model,
@@ -182,6 +233,7 @@ impl Session {
             shared_view: None,
             llm_pending: vec![],
             speaker_names: HashMap::new(),
+            decisions,
             next_id,
             tx,
             saved: None,
@@ -222,6 +274,7 @@ impl Session {
             "suggestions": self.suggestions,
             "transcript": &self.transcript[start..],
             "sharedView": self.shared_view,
+            "decisions": self.decisions,
         })
     }
 
@@ -316,6 +369,11 @@ impl Session {
     }
 
     pub fn suggest(&mut self, source: &str, seg: &Segment, ops_: Vec<Op>) {
+        self.suggest_decision(source, seg, ops_, None, vec![]);
+    }
+
+    /// A suggestion that, once decided, is recorded as a decision.
+    pub fn suggest_decision(&mut self, source: &str, seg: &Segment, ops_: Vec<Op>, decision: Option<Draft>, said: Vec<(String, String)>) {
         let id = self.id();
         let summary = ops_.iter().map(ops::summarize).collect();
         let mut s = Suggestion {
@@ -328,6 +386,8 @@ impl Session {
             status: SuggestionStatus::Pending,
             error: None,
             at: now_ms(),
+            decision,
+            said,
         };
         if self.settings.auto_apply {
             match self.apply(&s.ops, &format!("voice:{}", seg.speaker)) {
@@ -350,6 +410,7 @@ impl Session {
         if self.suggestions[idx].status != SuggestionStatus::Pending && self.suggestions[idx].status != SuggestionStatus::Failed {
             return Err("suggestion already decided".into());
         }
+        let before = self.model.clone();
         if accept {
             let ops_ = self.suggestions[idx].ops.clone();
             let who = format!("voice:{}", self.suggestions[idx].speaker);
@@ -368,8 +429,47 @@ impl Session {
         } else {
             self.suggestions[idx].status = SuggestionStatus::Rejected;
         }
+        if let Some(draft) = self.suggestions[idx].decision.clone() {
+            let s = &self.suggestions[idx];
+            let status = if accept { Status::Accepted } else { Status::Rejected };
+            let number = self.decisions.iter().map(|d| d.number).max().unwrap_or(0) + 1;
+            let mut d = Decision::new(number, status, &today(), &draft, &s.summary, &s.said);
+            let diff = speculos_core::diff::diff(&before, &self.model);
+            d.elements = diff
+                .elements
+                .added
+                .iter()
+                .chain(&diff.elements.changed)
+                .map(|e| e.id.clone())
+                .collect();
+            self.write_decision(&d);
+            self.decisions.push(d);
+            self.broadcast_decisions();
+        }
         self.broadcast_suggestions();
         Ok(())
+    }
+
+    /// Moves a decision along: accepted, implementing, implemented, superseded.
+    pub fn set_decision_status(&mut self, number: u32, status: Status) -> Result<(), String> {
+        let d = self.decisions.iter_mut().find(|d| d.number == number).ok_or("unknown decision")?;
+        d.status = status;
+        let d = d.clone();
+        self.write_decision(&d);
+        self.broadcast_decisions();
+        Ok(())
+    }
+
+    fn write_decision(&self, d: &Decision) {
+        let dir = decisions_dir(&self.file);
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&d.file), d.render()));
+        if let Err(e) = written {
+            eprintln!("decisions: cannot write {}: {e}", d.file);
+        }
+    }
+
+    fn broadcast_decisions(&self) {
+        self.send(json!({"type": "decisions", "decisions": self.decisions}));
     }
 
     /// The model with every pending suggestion applied (best effort).

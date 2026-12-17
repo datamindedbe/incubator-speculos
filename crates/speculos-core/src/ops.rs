@@ -474,7 +474,8 @@ pub fn apply_op(model: &mut Model, op: &Op) -> Result<Change, OpError> {
             e.tags = tags.clone();
             e.context = match context.as_deref().filter(|c| !c.trim().is_empty()) {
                 Some(c) => Some(resolve_context(model, c)?),
-                None => None,
+                // A part belongs to the bounded context of what it is part of.
+                None => e.parent.as_deref().and_then(|p| model.element(p)).and_then(|p| p.context.clone()),
             };
             model.elements.push(e);
             Ok(Change::Added { id, kind: *kind })
@@ -864,6 +865,21 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.1.to_string().contains("top-level"));
+    }
+
+    #[test]
+    fn a_part_inherits_the_context_of_its_parent() {
+        let (m, _) = apply_all(
+            &Model::new("t"),
+            &ops(r#"[{"op":"context","name":"Billing"},{"op":"add","kind":"system","name":"Shop"},
+                     {"op":"add","kind":"container","name":"Invoices","in":"shop","context":"billing"},
+                     {"op":"add","kind":"component","name":"Invoice API","in":"invoices"},
+                     {"op":"add","kind":"container","name":"Web","in":"shop"}]"#),
+        )
+        .unwrap();
+        let ctx = |id: &str| m.element(id).unwrap().context.clone();
+        assert_eq!(ctx("invoice-api").as_deref(), Some("billing"));
+        assert_eq!(ctx("web"), None);
     }
 
     #[test]

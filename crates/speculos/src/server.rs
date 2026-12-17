@@ -108,6 +108,8 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/interpret", post(post_interpret))
         .route("/transcript", get(get_transcript).post(post_transcript))
         .route("/speaker", post(post_speaker))
+        .route("/decisions", get(get_decisions))
+        .route("/decisions/{number}", axum::routing::put(put_decision))
         .route("/suggestions", get(get_suggestions))
         .route("/suggestions/{id}/{decision}", post(decide))
         .route("/settings", get(get_settings).put(put_settings))
@@ -282,16 +284,20 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                         // Decided in the UI meanwhile, or failed to apply: the suggestion shows why.
                         let _ = s.decide(id, accept);
                     }
-                    if !answer.ops.is_empty() {
+                    if !answer.ops.is_empty() || answer.decision.is_some() {
                         let last = batch.last().cloned().unwrap();
                         let joined = Segment {
                             text: batch.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "),
                             ..last
                         };
-                        s.suggest("llm", &joined, answer.ops);
+                        let said = batch.iter().map(|s| (s.speaker.clone(), s.text.clone())).collect();
+                        s.suggest_decision("llm", &joined, answer.ops, answer.decision, said);
                     }
                 }
-                Err(e) => shared.lock().await.send(json!({"type": "error", "message": e.to_string()})),
+                Err(e) => {
+                    eprintln!("llm: {e:#}");
+                    shared.lock().await.send(json!({"type": "error", "message": e.to_string()}));
+                }
             }
         }
     });
@@ -674,6 +680,23 @@ async fn post_speaker(State(s): State<Shared>, Json(b): Json<SpeakerBody>) -> Js
         s.lock().await.name_speaker(&b.source, &b.speaker_id, name, true);
     }
     Json(json!({"ok": true}))
+}
+
+async fn get_decisions(State(s): State<Shared>) -> Json<Value> {
+    Json(json!(s.lock().await.decisions))
+}
+
+#[derive(Deserialize)]
+struct DecisionBody {
+    status: speculos_core::decision::Status,
+}
+
+/// Moves a decision along, e.g. to `implementing` when an agent starts on it.
+async fn put_decision(State(s): State<Shared>, AxPath(number): AxPath<u32>, Json(b): Json<DecisionBody>) -> Response {
+    match s.lock().await.set_decision_status(number, b.status) {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => bad(StatusCode::NOT_FOUND, json!({"error": e})),
+    }
 }
 
 async fn get_suggestions(State(s): State<Shared>) -> Json<Value> {

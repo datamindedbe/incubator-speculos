@@ -300,6 +300,20 @@ commands (“zoom into …”) move every connected screen.
 With Scribe, speakers start as “Speaker 1”, “Speaker 2”; once someone
 introduces themselves, their earlier turns are relabelled with the name.
 
+### Decisions
+
+When the room decides something (picks an option, agrees on an approach),
+the LLM interpreter drafts a decision next to the model changes that carry it
+out. Accepting or rejecting it, out loud or in the Voice tab, writes an
+architecture decision record to `speculos/decisions/0002-title.md`: MADR
+Markdown with YAML front matter (status, date, deciders, the elements it
+changes), the reasons, the model changes and the quoted conversation.
+
+The **Decisions** tab lists them. After a decision the room either goes one
+level down to work out the decided elements, or hands the lower levels to
+agents (status `implementing`). Agents move a decision along with
+`PUT /api/decisions/{number}` and `{"status": "implemented"}`.
+
 ### Agents
 
 ```bash

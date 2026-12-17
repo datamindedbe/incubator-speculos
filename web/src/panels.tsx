@@ -522,6 +522,7 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
               <span className="sg-src">{s.source}</span>
             </div>
             <div className="sg-quote">“{s.text}”</div>
+            {s.decision && <div className="sg-decision">Decision: {s.decision.title}</div>}
             {s.summary.map((l, i) => (
               <div key={i} className="sg-op">{l}</div>
             ))}

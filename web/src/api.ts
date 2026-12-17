@@ -30,6 +30,8 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, speaker, source: 'keyboard' }),
     }).then(json),
+  setDecisionStatus: (number: number, status: import('./types').DecisionStatus) =>
+    fetch(`/api/decisions/${number}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) }).then(json),
   nameSpeaker: (source: string, speakerId: string, name: string) =>
     fetch('/api/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, speakerId, name }) }).then(json),
   exportText: (format: string, view?: string, flow?: string) =>
@@ -67,10 +69,11 @@ export interface Diff {
 }
 
 export type ServerMessage =
-  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string }
+  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string; decisions?: import('./types').Decision[] }
   | ModelMessage
   | { type: 'segment'; segment: import('./types').Segment }
   | { type: 'transcript'; transcript: import('./types').Segment[] }
+  | { type: 'decisions'; decisions: import('./types').Decision[] }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }
   | { type: 'navigate'; view: string; speaker?: string }
   | { type: 'settings'; settings: Settings }

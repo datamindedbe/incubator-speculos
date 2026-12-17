@@ -25,6 +25,24 @@ model {
         avoid ["script"]
       }
     }
+    participant-agent = term "Participant Agent" {
+      description "An agent with a role that takes part in a session: it follows the conversation and speaks into it like a person."
+      metadata {
+        termKind "role"
+      }
+    }
+    implementation-agent = term "Implementation Agent" {
+      description "An agent that implements an accepted decision in its own workspace and hands back a pull request."
+      metadata {
+        termKind "role"
+      }
+    }
+    trace-link = term "Trace Link" {
+      description "A link from an element to the code that implements it, at the element's C4 level."
+      metadata {
+        termKind "value-object"
+      }
+    }
   }
   agents.agent_2 -> agents.batch "issues"
   agents.agent_2 -> agents.outline "reads"

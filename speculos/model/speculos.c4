@@ -25,6 +25,7 @@ model {
         technology "axum"
         metadata {
           archetype "controller"
+          context "modelling"
         }
       }
       server-hub = component "Live hub" {
@@ -32,6 +33,7 @@ model {
         technology "axum WebSocket, tokio broadcast"
         metadata {
           archetype "controller"
+          context "modelling"
         }
       }
       server-session = component "Session" {
@@ -47,6 +49,7 @@ model {
         technology "notify"
         metadata {
           archetype "adapter"
+          context "modelling"
         }
       }
       server-llm = component "LLM interpreter" {
@@ -62,6 +65,7 @@ model {
         technology "git CLI"
         metadata {
           archetype "adapter"
+          context "modelling"
         }
       }
       server-scribe = component "Scribe relay" {
@@ -70,6 +74,14 @@ model {
         metadata {
           archetype "adapter"
           context "conversation"
+        }
+      }
+      server-decisions = component "Decision log" {
+        description "Turns decided suggestions into ADRs; accepting a decision applies its model changes, its status follows the implementation"
+        technology "Rust"
+        metadata {
+          archetype "store"
+          context "modelling"
         }
       }
     }
@@ -85,6 +97,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-format = component "YAML import" {
@@ -93,6 +106,7 @@ model {
         metadata {
           archetype "module"
           status "deprecated"
+          context "modelling"
         }
       }
       core-ops = component "Operations" {
@@ -100,6 +114,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-resolve = component "Name resolver" {
@@ -107,6 +122,7 @@ model {
         technology "Rust, strsim"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-view = component "View engine" {
@@ -114,6 +130,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-lint = component "Linter" {
@@ -121,6 +138,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-interpret = component "Rule interpreter" {
@@ -136,6 +154,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-domain = component "Domain" {
@@ -143,6 +162,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-owl = component "OWL" {
@@ -150,6 +170,7 @@ model {
         technology "Rust, oxttl"
         metadata {
           archetype "adapter"
+          context "modelling"
         }
       }
       core-diff = component "Model diff" {
@@ -157,6 +178,7 @@ model {
         technology "Rust"
         metadata {
           archetype "module"
+          context "modelling"
         }
       }
       core-likec4 = component "LikeC4 format" {
@@ -180,6 +202,7 @@ model {
         technology "React, SVG"
         metadata {
           archetype "ui"
+          context "visualization"
         }
       }
       web-layout = component "Layout" {
@@ -187,6 +210,7 @@ model {
         technology "elkjs"
         metadata {
           archetype "module"
+          context "visualization"
         }
       }
       web-inspector = component "Inspector" {
@@ -194,6 +218,7 @@ model {
         technology "React"
         metadata {
           archetype "ui"
+          context "visualization"
         }
       }
       web-voice = component "Voice panel" {
@@ -217,6 +242,7 @@ model {
         technology "React"
         metadata {
           archetype "ui"
+          context "visualization"
         }
       }
       chat-panel = component "Chat panel" {
@@ -225,6 +251,22 @@ model {
         metadata {
           archetype "ui"
           context "agents"
+        }
+      }
+      web-elevator = component "Elevator" {
+        description "A lift on the diagram: one floor per C4 level (landscape, context, containers, components, code). Shows the open level and its changes, and moves up or down a level"
+        technology "React"
+        metadata {
+          archetype "ui"
+          context "visualization"
+        }
+      }
+      web-decisions = component "Decisions panel" {
+        description "Lists decisions with their status, reasons and the elements they change"
+        technology "React"
+        metadata {
+          archetype "ui"
+          context "modelling"
         }
       }
     }
@@ -240,6 +282,7 @@ model {
         technology "websockets"
         metadata {
           archetype "controller"
+          context "speech"
         }
       }
       voice-vad = component "Voice activity detector" {
@@ -247,6 +290,7 @@ model {
         technology "Silero VAD"
         metadata {
           archetype "module"
+          context "speech"
         }
       }
       voice-asr = component "Speech recognizer" {
@@ -254,6 +298,7 @@ model {
         technology "Moonshine / Whisper / Parakeet via sherpa-onnx"
         metadata {
           archetype "worker"
+          context "speech"
         }
       }
       voice-speakers = component "Speaker registry" {
@@ -261,6 +306,7 @@ model {
         technology "speaker embeddings, numpy"
         metadata {
           archetype "module"
+          context "speech"
         }
       }
       voice-forward = component "Transcript forwarder" {
@@ -268,6 +314,7 @@ model {
         technology "HTTP"
         metadata {
           archetype "adapter"
+          context "speech"
         }
       }
     }
@@ -300,6 +347,50 @@ model {
       technology "TypeScript, Claude Agent SDK, CopilotKit runtime"
       metadata {
         archetype "service"
+        context "agents"
+      }
+    }
+    decision-records = container "Decision records" {
+      description "speculos/decisions/: one ADR per decision, with the model changes it makes and the conversation it came from"
+      technology "Markdown (MADR)"
+      metadata {
+        archetype "file"
+        context "modelling"
+      }
+    }
+    agent-definitions = container "Agent definitions" {
+      description "speculos/agents/: one file per agent with its role, model, the C4 levels it cares about and the tools it may use"
+      technology "Markdown"
+      metadata {
+        archetype "file"
+        status "proposed"
+        context "agents"
+      }
+    }
+    participant-agents = container "Participant agents" {
+      description "Agents with a role (security, operations, domain expert, devil's advocate) that follow the conversation and speak into it, at most once per pause"
+      technology "Claude Agent SDK"
+      metadata {
+        archetype "service"
+        status "proposed"
+        context "agents"
+      }
+    }
+    implementation-agent = container "Implementation agent" {
+      description "Implements an accepted decision in its own jj workspace and opens a pull request"
+      technology "Claude Code, jj workspace"
+      metadata {
+        archetype "service"
+        status "proposed"
+        context "agents"
+      }
+    }
+    trace-agents = container "Trace agents" {
+      description "Link elements to code at each C4 level (containers to deployables, components to modules, code to files) and report drift"
+      technology "Claude Agent SDK"
+      metadata {
+        archetype "service"
+        status "proposed"
         context "agents"
       }
     }
@@ -413,5 +504,30 @@ model {
   speculos.server.server-scribe -> speculos.server.server-session "Adds speaker turns to the transcript"
   speculos.chat-agent -> claude-api "Runs the agent loop on" {
     technology "HTTPS"
+  }
+  speculos.web.web-elevator -> speculos.web.web-canvas "Shows the C4 level of the open view"
+  speculos.server.server-session -> speculos.server.server-decisions "Records decided suggestions in"
+  speculos.server.server-decisions -> speculos.decision-records "Writes ADRs to" {
+    technology "MADR"
+  }
+  speculos.web.web-decisions -> speculos.server.server-api "Fetches decisions from" {
+    technology "JSON/HTTP"
+  }
+  speculos.participant-agents -> speculos.agent-definitions "Are defined in"
+  speculos.participant-agents -> speculos.server.server-api "Follow the transcript and speak into it" {
+    technology "JSON/HTTP"
+  }
+  speculos.implementation-agent -> speculos.server.server-api "Picks up accepted decisions from" {
+    technology "JSON/HTTP"
+  }
+  speculos.implementation-agent -> git "Pushes a branch per decision to" {
+    technology "jj"
+  }
+  speculos.implementation-agent -> claude-api "Runs on" {
+    technology "HTTPS"
+  }
+  speculos.trace-agents -> git "Read the code in"
+  speculos.trace-agents -> speculos.cli "Link elements to code with" {
+    technology "shell"
   }
 }

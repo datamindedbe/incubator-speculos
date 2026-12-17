@@ -105,6 +105,19 @@ model {
         termKind "read-model"
       }
     }
+    decision = term "Decision" {
+      description "An architecture decision record (ADR): what was decided and why, the model changes it makes, and the conversation it came from."
+      metadata {
+        termKind "aggregate"
+        aliases ["ADR"]
+      }
+    }
+    decision-status = term "Decision Status" {
+      description "Where a decision stands: proposed, accepted, rejected, implementing, implemented or superseded."
+      metadata {
+        termKind "value-object"
+      }
+    }
   }
   modelling.model -> modelling.element "has" {
     metadata {

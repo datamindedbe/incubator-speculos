@@ -208,6 +208,22 @@ export interface Suggestion {
   status: 'pending' | 'applied' | 'rejected' | 'failed';
   error?: string;
   at: number;
+  /** Set when the room decided something: deciding the suggestion records an ADR. */
+  decision?: { title: string; context: string; decision: string; consequences: string };
+}
+
+export type DecisionStatus = 'proposed' | 'accepted' | 'rejected' | 'implementing' | 'implemented' | 'superseded';
+
+/** An architecture decision record in speculos/decisions/. */
+export interface Decision {
+  number: number;
+  file: string;
+  title: string;
+  status: DecisionStatus;
+  date: string;
+  deciders: string[];
+  elements: string[];
+  body: string;
 }
 
 export interface Settings {
