@@ -15,6 +15,7 @@ import { ClaudeAgentAdapter } from '@ag-ui/claude-agent-sdk/dist/index.mjs';
 import { CopilotRuntime } from '@copilotkit/runtime/v2';
 import { createCopilotHonoHandler } from '@copilotkit/runtime/v2/hono';
 import { handleImplement } from './jobs.js';
+import { cleanResults } from './results.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const server = (process.env.SPECULOS_SERVER ?? 'http://127.0.0.1:4321').replace(/\/$/, '');
@@ -66,6 +67,7 @@ const agent = new ClaudeAgentAdapter({
   settingSources: ['user', 'project', 'local'],
   permissionPrompts: 'none',
 });
+agent.use(cleanResults);
 
 const runtime = new CopilotRuntime({ agents: { default: agent } });
 const origins = (process.env.SPECULOS_AGENT_ORIGINS ?? `${server},${server.replace('127.0.0.1', 'localhost')}`).split(',');
