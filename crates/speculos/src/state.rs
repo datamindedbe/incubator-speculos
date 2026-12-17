@@ -490,7 +490,7 @@ impl Session {
             "sharedView": self.shared_view,
             "decisions": self.decisions,
             "features": self.features,
-            "tracks": self.tracks,
+            "tracks": self.tracks_message(),
             "sessions": self.sessions,
             "reviewing": self.reviewing,
         })

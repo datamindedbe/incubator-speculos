@@ -32,6 +32,11 @@ export const api = {
     }).then(json),
   setDecisionStatus: (number: number, status: import('./types').DecisionStatus) =>
     fetch(`/api/decisions/${number}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) }).then(json),
+  /** One track action (see crates/speculos/src/tracks.rs); `track` 0 starts one. */
+  track: (track: number, action: Record<string, unknown>) =>
+    fetch(track ? `/api/tracks/${track}` : '/api/tracks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(
+      json<{ track: import('./types').Track; said: string; next: string }>,
+    ),
   act: (action: Record<string, unknown>) =>
     fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(json),
   agents: () => fetch('/api/agents').then(json<import('./types').AgentInfo[]>),
@@ -72,7 +77,7 @@ export interface Diff {
 }
 
 export type ServerMessage =
-  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string; decisions?: import('./types').Decision[]; features?: import('./types').Feature[]; sessions?: import('./types').Session[]; reviewing?: number | null }
+  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string; decisions?: import('./types').Decision[]; features?: import('./types').Feature[]; sessions?: import('./types').Session[]; reviewing?: number | null; tracks?: import('./types').TracksMessage }
   | ModelMessage
   | { type: 'segment'; segment: import('./types').Segment }
   | { type: 'transcript'; transcript: import('./types').Segment[] }
@@ -81,6 +86,7 @@ export type ServerMessage =
   | { type: 'sessions'; sessions: import('./types').Session[] }
   | { type: 'agents' }
   | { type: 'agentRuns'; runs: Record<string, import('./types').AgentInfo['run']> }
+  | import('./types').TracksMessage
   | { type: 'thinking'; on: boolean }
   | { type: 'reviewing'; reviewing: number }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }

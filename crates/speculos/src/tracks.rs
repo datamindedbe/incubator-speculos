@@ -86,6 +86,12 @@ pub enum TrackAction {
         view: String,
         #[serde(default)]
         nodes: Vec<String>,
+        /// The same part as a sequence: who calls whom, in order.
+        #[serde(default)]
+        steps: Vec<speculos_core::FlowStep>,
+        /// Open questions that may need an artifact before they can be decided.
+        #[serde(default)]
+        uncertain: Vec<String>,
         #[serde(default)]
         level: Option<Level>,
     },
@@ -188,6 +194,12 @@ impl Session {
         Ok(number)
     }
 
+    /// The tracks, and what the moderator recommends next on each, by track number.
+    pub fn tracks_message(&self) -> serde_json::Value {
+        let next: std::collections::BTreeMap<u32, String> = self.tracks.iter().map(|t| (t.number, next_step(t, t.stage))).collect();
+        json!({"type": "tracks", "tracks": self.tracks, "next": next})
+    }
+
     fn save_track(&mut self, t: Track, said: String) -> (Track, String) {
         let dir = records_dir(&self.file, "tracks");
         let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&t.file), t.render()));
@@ -198,7 +210,7 @@ impl Session {
             Some(x) => *x = t.clone(),
             None => self.tracks.push(t.clone()),
         }
-        self.send(json!({"type": "tracks", "tracks": self.tracks}));
+        self.send(self.tracks_message());
         self.say(&said);
         (t, said)
     }
@@ -283,7 +295,13 @@ fn apply(
             t.review(level);
             format!("Back at the {} stage to review its decisions.", level.name())
         }
-        TrackAction::Show { view, nodes, level } => {
+        TrackAction::Show {
+            view,
+            nodes,
+            steps,
+            uncertain,
+            level,
+        } => {
             let s = t
                 .stages
                 .iter_mut()
@@ -291,6 +309,8 @@ fn apply(
                 .ok_or_else(|| err("no such stage"))?;
             s.view = Some(view);
             s.nodes = nodes;
+            s.steps = steps;
+            s.uncertain = uncertain;
             String::from("-")
         }
         TrackAction::Artifact {

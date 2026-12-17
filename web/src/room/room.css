@@ -19,11 +19,9 @@
 .rm-stages button.here { border-color: var(--accent); color: var(--text); font-weight: 600; }
 .rm-agents { font-size: 10px; padding: 0 5px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--muted); font-weight: 400; }
 
-.rm-intake { grid-area: stage; z-index: 5; align-self: start; margin: 12px; padding: 14px 16px; display: grid; gap: 12px; max-width: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
-.rm-intake p { margin: 4px 0 0; color: var(--muted); line-height: 1.45; }
 
 .rm-stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; }
-.rm-stage-head { position: absolute; z-index: 3; top: 12px; left: 12px; right: 12px; display: flex; gap: 12px; align-items: center; pointer-events: none; }
+.rm-stage-head { position: absolute; z-index: 3; top: 52px; left: 12px; right: 12px; display: flex; gap: 12px; align-items: center; pointer-events: none; }
 .rm-stage-head > * { pointer-events: auto; }
 .rm-modes { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius-s); overflow: hidden; background: var(--panel); }
 .rm-modes button { font: inherit; background: none; border: 0; color: var(--muted); padding: 4px 10px; cursor: pointer; }
@@ -63,7 +61,6 @@
 .rm-btn { font: inherit; font-size: 12px; margin-top: 6px; padding: 3px 10px; border-radius: var(--radius-s); border: 1px solid var(--line-2); background: var(--surface-control); color: var(--text); cursor: pointer; }
 .rm-btn:hover { border-color: var(--border-hover); }
 .rm-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-.rm-moderator { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--panel-2); line-height: 1.45; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .rm-uncertain { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .rm-dr { padding: 8px 0; border-bottom: 1px solid var(--line); line-height: 1.4; }
 .rm-dr:last-child { border-bottom: 0; }
@@ -80,17 +77,10 @@
 .rm-person.in .rm-avatar { box-shadow: 0 0 0 2px var(--added-fg); }
 .rm-pname { font-weight: 600; }
 .rm-pstate { color: var(--muted); font-size: 12px; }
-.rm-transcript-btn { margin: 0; }
-.rm-transcript { position: fixed; z-index: 10; left: 16px; right: 376px; bottom: 190px; max-height: 40vh; overflow: auto; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
-.rm-transcript p { margin: 6px 0; line-height: 1.45; }
 
-.rm-live { flex: 1 1 220px; min-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 8px; }
-.rm-live span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .rm-join { position: relative; overflow: hidden; margin: 0; flex: none; min-width: 84px; }
 .rm-join.live { border-color: var(--added-fg); }
 .rm-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: bottom; background: color-mix(in srgb, var(--added-fg) 22%, transparent); pointer-events: none; }
-.rm-transcript { display: flex; flex-direction: column; height: 50vh; max-height: none; }
-.rm-transcript .room-chat { flex: 1; min-height: 0; }
 
 /* Participants around a round table, seen from the front: only the far half shows. */
 .rm-people { grid-area: people; display: flex; align-items: flex-end; gap: 16px; padding: 0 16px 10px; border-top: 1px solid var(--line); background: var(--panel); }
@@ -100,5 +90,25 @@
 .rm-person .rm-pname { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .rm-person .rm-pstate { font-size: 10.5px; }
 .rm-controls { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 260px; flex: none; padding-bottom: 2px; }
-.rm-controls .rm-live { flex: none; padding: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.rm-controls .rm-live span { white-space: normal; }
+
+.rm-tabs { position: absolute; z-index: 3; top: 10px; left: 12px; display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.rm-tabs button { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 4px 10px 6px; color: var(--muted); cursor: pointer; }
+.rm-tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
+.rm-transcript-tab { position: absolute; inset: 48px 12px 0; display: flex; }
+.rm-transcript-tab .room-chat { flex: 1; min-height: 0; }
+
+/* The moderator leads the room: what to do next, and the buttons that do it. */
+.rm-side .rm-moderator { margin: 8px -4px 4px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius-l); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.rm-mod-head { display: flex; align-items: center; gap: 8px; }
+.rm-mod-avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 12px; }
+.rm-mod-next { margin: 10px 0 0; font-size: 16px; line-height: 1.4; font-weight: 500; }
+.rm-mod-said { margin: 8px 0 0; color: var(--muted); line-height: 1.45; }
+.rm-mod-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.rm-mod-acts .rm-btn { margin: 0; padding: 5px 12px; font-size: 13px; }
+.rm-hint { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.rm-error { margin: 8px 0 0; color: var(--removed-fg); }
+.rm-gate-body { flex: 1; min-width: 0; }
+.rm-gate-body .rm-dr { padding: 8px 0 6px; }
+.rm-source { font-size: 12px; word-break: break-all; color: var(--muted); }
+.rm-empty { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100%; min-height: 50vh; color: var(--muted); text-align: center; }
+.rm-btn:disabled { opacity: 0.5; cursor: default; }

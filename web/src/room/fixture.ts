@@ -274,3 +274,39 @@ export const TRACK: Track = {
     { speaker: 'Mathias', text: 'Not sure. Let the Implementer try both and show us.' },
   ],
 };
+
+/**
+ * Plays the example track into the running server through the track actions,
+ * so it is real data: the context stage done, the container stage deciding.
+ * Returns the new track's number. Promotes nothing, so no ADR is written.
+ */
+export async function seedExample(act: (track: number, a: Record<string, unknown>) => Promise<{ track: { number: number } }>): Promise<number> {
+  const t = TRACK;
+  const n = (await act(0, { do: 'start', title: t.title, epic: t.intake.epic, stories: [t.intake.story] })).track.number;
+  const id = (name: string) => t.participants.find((p) => p.name === name)?.id ?? name.toLowerCase();
+  for (const p of t.participants) await act(n, { do: 'join', id: p.id, name: p.name, kind: p.kind, role: p.role });
+  for (const s of t.stages) await act(n, { do: 'show', level: s.key, view: s.view, nodes: s.nodes, steps: s.steps, uncertain: s.uncertain ?? [] });
+  for (const level of ['context', 'container'] as const) {
+    for (const p of t.participants) {
+      const a = p.answers[level];
+      if (a) await act(n, { do: 'answer', id: p.id, level, stance: a.stance, why: a.why });
+    }
+    await act(n, { do: 'pass', gate: 'stakeholders', level });
+    const mine = t.decisions.filter((d) => d.stage === level);
+    const numbers: number[] = [];
+    for (const d of mine) {
+      const r = await act(n, { do: 'propose', level, title: d.title, by: id(d.by) });
+      numbers.push((r.track as unknown as { records: { number: number }[] }).records.at(-1)!.number);
+    }
+    await act(n, { do: 'pass', gate: 'proposals', level });
+    for (const [i, d] of mine.entries()) if (d.status === 'accepted') await act(n, { do: 'decide', record: numbers[i], status: 'accepted' });
+    if (level === 'context') {
+      await act(n, { do: 'pass', gate: 'decisions', level });
+      await act(n, { do: 'spec', level, text: t.stages[0].spec });
+      await act(n, { do: 'pass', gate: 'spec', level });
+      await act(n, { do: 'advance' });
+    }
+  }
+  await act(n, { do: 'artifact', node: 'model-file', level: 'container', kind: 'erd-diff', title: 'Artifact files next to the model', by: 'implementer', source: 'speculos/artifacts/' });
+  return n;
+}

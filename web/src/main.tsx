@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { Room } from './room/Room';
-import type { StageKey } from './room/fixture';
+import type { TrackLevel } from './types';
 import '@fontsource-variable/inter';
 import './styles.css';
 import './tokens.css';
@@ -12,7 +12,7 @@ const theme = localStorage.getItem('speculos.theme') ?? (matchMedia('(prefers-co
 document.documentElement.dataset.theme = theme;
 document.documentElement.classList.toggle('dark', theme === 'dark');
 
-// #/room/<track>/<stage> is the room prototype; everything else is the app.
+// #/room/<track>/<stage> is the room; everything else is the app.
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
@@ -20,8 +20,8 @@ function Root() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const m = hash.match(/^#\/room(?:\/[^/]+\/(context|container|component|code))?/);
-  return m ? <Room stage={(m[1] as StageKey) ?? 'container'} /> : <App />;
+  const m = hash.match(/^#\/room(?:\/(\d+))?(?:\/(context|container|component|code))?/);
+  return m ? <Room track={Number(m[1] ?? 0)} stage={m[2] as TrackLevel | undefined} /> : <App />;
 }
 
 createRoot(document.getElementById('root')!).render(

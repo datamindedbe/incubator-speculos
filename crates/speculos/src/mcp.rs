@@ -102,7 +102,7 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "track_show",
             about: "Choose what the room shows at a stage: a view key (e.g. containers:speculos) and the element ids that matter.",
-            args: json!({"track": track, "view": s("View key"), "nodes": {"type": "array", "items": {"type": "string"}}, "level": level}),
+            args: json!({"track": track, "view": s("View key"), "nodes": {"type": "array", "items": {"type": "string"}}, "steps": {"type": "array", "description": "A sequence: who calls whom, in order", "items": {"type": "object", "properties": {"from": s("Element id"), "to": s("Element id"), "label": s("")}, "required": ["from", "to"]}}, "uncertain": {"type": "array", "items": {"type": "string"}, "description": "Open questions of the stage"}, "level": level}),
             required: &["track", "view"],
         },
         Tool {
