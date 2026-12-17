@@ -7,9 +7,11 @@
 mod agents;
 mod git;
 mod llm;
+mod mcp;
 mod scribe;
 mod server;
 mod state;
+mod tracks;
 mod workspace;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -403,6 +405,8 @@ enum Cmd {
     Implement,
     /// Rebuild the running server on the latest main and restart it
     Restart,
+    /// Model Context Protocol server on stdio: track tools for agents (see `speculos::mcp`)
+    Mcp,
     /// Push the built feature as a pull request, or straight to main with --main
     Ship {
         #[arg(long)]
@@ -987,6 +991,7 @@ async fn run() -> Result<()> {
         Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
         Cmd::Implement => act(&ctx, json!({"do": "implement"})).await?,
         Cmd::Restart => act(&ctx, json!({"do": "restart"})).await?,
+        Cmd::Mcp => mcp::serve(&ctx.g.server).await?,
         Cmd::Ship { main } => act(&ctx, json!({"do": "ship", "to": if main { "main" } else { "pr" }})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Participants { level, add, remove } => {

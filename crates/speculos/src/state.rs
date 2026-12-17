@@ -159,7 +159,7 @@ fn now_stamp() -> String {
     format!("{} {:02}:{:02}", today(), mins / 60, mins % 60)
 }
 
-fn today() -> String {
+pub(crate) fn today() -> String {
     let days = (now_ms() / 86_400_000) as i64 + 719_468;
     let era = days.div_euclid(146_097);
     let doe = days - era * 146_097;
@@ -379,6 +379,8 @@ pub struct Session {
     pub decisions: Vec<Decision>,
     /// Feature requests, by number; the last open one is the one the room works on.
     pub features: Vec<Feature>,
+    /// Tracks: features implemented stage by stage, by number.
+    pub tracks: Vec<speculos_core::track::Track>,
     /// Meetings, by number; the last one is open while people keep talking.
     pub sessions: Vec<Meeting>,
     /// When the open session started and last heard someone, in ms.
@@ -423,6 +425,7 @@ impl Session {
         let decisions = load_decisions(&decisions_dir(&file));
         let features = load_md(&records_dir(&file, "features"), Feature::parse);
         let sessions = load_md(&records_dir(&file, "sessions"), Meeting::parse);
+        let tracks = crate::tracks::load(&file);
         Session {
             file,
             model,
@@ -438,6 +441,7 @@ impl Session {
             speaker_names: HashMap::new(),
             decisions,
             features,
+            tracks,
             sessions,
             session_clock: None,
             reviewing: None,
@@ -486,6 +490,7 @@ impl Session {
             "sharedView": self.shared_view,
             "decisions": self.decisions,
             "features": self.features,
+            "tracks": self.tracks,
             "sessions": self.sessions,
             "reviewing": self.reviewing,
         })
@@ -1487,7 +1492,7 @@ impl Session {
         self.send(json!({"type": "agentRuns", "runs": self.agent_runs}));
     }
 
-    fn write_decision(&self, d: &Decision) {
+    pub(crate) fn write_decision(&self, d: &Decision) {
         let dir = decisions_dir(&self.file);
         let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&d.file), d.render()));
         if let Err(e) = written {
@@ -1495,7 +1500,7 @@ impl Session {
         }
     }
 
-    fn broadcast_decisions(&self) {
+    pub(crate) fn broadcast_decisions(&self) {
         self.send(json!({"type": "decisions", "decisions": self.decisions}));
     }
 

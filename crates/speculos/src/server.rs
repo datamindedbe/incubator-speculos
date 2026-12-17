@@ -115,6 +115,8 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/decisions", get(get_decisions).post(post_decision))
         .route("/agents", get(get_agents))
         .route("/act", post(post_act))
+        .route("/tracks", get(get_tracks).post(start_track))
+        .route("/tracks/{n}", get(get_track).post(track_act))
         .route("/agents/{id}", axum::routing::put(put_agent))
         .route("/agents/{id}/run", post(run_agent))
         .route("/decisions/{number}", axum::routing::put(put_decision))
@@ -242,8 +244,20 @@ model, features, decisions, levels and views; jj (never git), gh, cargo and npm 
 current directory. Build a feature yourself, in this repository. To merge: describe the change with jj, \
 move main to it and `jj git push`; `speculos ship --main` does that for a build in ../<repo>-agents/ \
 (`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
-sentences in the language spoken: what you did, or the answer. If nothing was asked of you, answer with \
+sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
+(the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
+code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. Do what the room decides \
+by voice with those tools (\"accept DR-4\" is track_decide, \"make it an ADR\" is track_promote, \"next stage\" is \
+track_advance) and end with the next step track_get recommends: the next decision to make or gate to pass. If nothing was asked of you, answer with \
 exactly -. If something cannot be done, say exactly why.";
+
+/// The `--mcp-config` that gives the room's agent `speculos mcp`.
+fn speculos_mcp(server: &str) -> String {
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "speculos".into());
+    json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server}}}}).to_string()
+}
 
 /// One turn for the room's Claude Code session, resumed across turns, with the
 /// user's own settings and permissions. Its reasoning and tool calls are shown
@@ -261,6 +275,9 @@ async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str,
             "user,project,local",
         ])
         .args(["--append-system-prompt", ROOM_PROMPT])
+        // The track tools: this binary's MCP server, talking to this server.
+        .args(["--mcp-config", &speculos_mcp(server)])
+        .args(["--allowedTools", "mcp__speculos"])
         .env("SPECULOS_SERVER", server)
         .env("PATH", crate::agents::path_with_speculos())
         .stdin(std::process::Stdio::null())
@@ -890,6 +907,37 @@ async fn post_speaker(State(s): State<Shared>, Json(b): Json<SpeakerBody>) -> Js
 async fn post_act(State(s): State<Shared>, Json(a): Json<crate::state::Action>) -> Response {
     match s.lock().await.act(a) {
         Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
+    }
+}
+
+async fn get_tracks(State(s): State<Shared>) -> Json<Value> {
+    Json(json!(s.lock().await.tracks))
+}
+
+async fn get_track(State(s): State<Shared>, AxPath(n): AxPath<u32>) -> Response {
+    let s = s.lock().await;
+    match s.tracks.iter().find(|t| t.number == n) {
+        Some(t) => {
+            let next = crate::tracks::next_step(t, t.stage);
+            Json(json!({"track": t, "next": next})).into_response()
+        }
+        None => bad(StatusCode::NOT_FOUND, json!({"error": format!("there is no track {n}")})),
+    }
+}
+
+/// Starts a track: `{"do": "start", "title": ..., "epic": {...}, "stories": [...]}`.
+async fn start_track(state: State<Shared>, Json(a): Json<crate::tracks::TrackAction>) -> Response {
+    track_act(state, AxPath(0), Json(a)).await
+}
+
+/// One action on a track; answers the track, what SpeculOS said and the next step.
+async fn track_act(State(s): State<Shared>, AxPath(n): AxPath<u32>, Json(a): Json<crate::tracks::TrackAction>) -> Response {
+    match s.lock().await.track_act(n, a) {
+        Ok((t, said)) => {
+            let next = crate::tracks::next_step(&t, t.stage);
+            Json(json!({"track": t, "said": said, "next": next})).into_response()
+        }
         Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
     }
 }

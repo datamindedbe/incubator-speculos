@@ -18,6 +18,7 @@ pub mod ops;
 pub mod owl;
 pub mod resolve;
 pub mod session;
+pub mod track;
 pub mod view;
 
 pub use model::{
