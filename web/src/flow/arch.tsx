@@ -14,6 +14,24 @@ export const ARCH_FLOORS: Level[] = ['context', 'container', 'component'];
 type Tagged = { id: string; change?: 'added' | 'changed' | 'removed' | null };
 
 /** The view for a feature: its changes tagged per element; the room's view when the server does not know `feature`. */
+/** Only what the feature touches: changed nodes, the ends of changed relations, and their parents. The whole view when nothing changed. */
+export function focusOnChanges(v: View): View {
+  const d = v.diff;
+  if (!d) return v;
+  const keep = new Set(Object.entries(d.nodes).filter(([, c]) => c.change !== 'inside').map(([id]) => id));
+  for (const e of v.edges)
+    if (d.edges[e.id]) {
+      keep.add(e.from);
+      keep.add(e.to);
+    }
+  if (!keep.size) return v;
+  for (const n of v.nodes) if (keep.has(n.id) && n.boundary) keep.add(n.boundary);
+  const nodes = v.nodes.filter((n) => keep.has(n.id));
+  if (nodes.length === v.nodes.length) return v;
+  const ids = new Set(nodes.map((n) => n.id));
+  return { ...v, key: `${v.key}:focus`, nodes, edges: v.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
+}
+
 export async function featureView(key: string, feature?: number): Promise<View> {
   const r = await fetch(`/api/view?view=${encodeURIComponent(key)}&lens=all&pending=1${feature ? `&feature=${feature}` : ''}`);
   if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? r.statusText);
@@ -33,6 +51,7 @@ export function ArchPanel({ live, start, feature, expanded, onExpand, onHide }: 
   const [layout, setLayout] = useState<Layout | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
   useEffect(() => {
     if (start) setKey(start);
@@ -41,6 +60,7 @@ export function ArchPanel({ live, start, feature, expanded, onExpand, onHide }: 
     if (!live.model) return;
     let cancelled = false;
     featureView(key, feature)
+      .then((v) => (feature && !all ? focusOnChanges(v) : v))
       .then(async (v) => {
         await document.fonts.ready;
         const l = await layoutView(v);
@@ -53,7 +73,7 @@ export function ArchPanel({ live, start, feature, expanded, onExpand, onHide }: 
     return () => {
       cancelled = true;
     };
-  }, [key, feature, live.model, live.modelVersion]);
+  }, [key, feature, live.model, live.modelVersion, all]);
   // Fit again once the stage has its new size.
   useEffect(() => {
     const ts = [80, 400].map((ms) => setTimeout(() => canvas.current?.fit(false), ms));
@@ -77,6 +97,11 @@ export function ArchPanel({ live, start, feature, expanded, onExpand, onHide }: 
           </button>
         )}
         <span className="fw-sp" />
+        {feature && (
+          <button className="fw-quietlink" onClick={() => setAll(!all)} title={all ? 'Only what this feature touches' : 'The whole view'}>
+            {all ? 'Only this feature' : 'Show all'}
+          </button>
+        )}
         <button className="fw-quietlink" onClick={() => canvas.current?.fit(true)} title="Fit to screen">
           Fit
         </button>
@@ -95,7 +120,7 @@ export function ArchPanel({ live, start, feature, expanded, onExpand, onHide }: 
         {error ? (
           <div className="fw-muted fw-empty">No diagram here: {error}</div>
         ) : (
-          <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={key} paint={paint} selected={selected} flow={view?.flow ?? undefined} flowStep={0} diff={view?.diff} onSelect={setSelected} onZoom={setKey} />
+          <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={view?.key ?? key} paint={paint} selected={selected} flow={view?.flow ?? undefined} flowStep={0} diff={view?.diff} onSelect={setSelected} onZoom={setKey} />
         )}
         {changes > 0 && (
           <div className="fw-archkey">

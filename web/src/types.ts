@@ -263,6 +263,8 @@ export interface FloorInfo {
   gateLeft?: number;
   /** The moderator's agenda for this floor. */
   agenda?: AgendaItem[];
+  /** What the floor discusses now, a summary so far, and the recommendations, kept by the moderator. */
+  focus?: { topic: string; summary: string; recommendations: { by: string; text: string }[] };
   /** False when features skip this floor (the `floors` setting). */
   on?: boolean;
 }

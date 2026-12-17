@@ -147,7 +147,10 @@ export function isPrep(s: Segment): boolean {
 }
 /** A name as people see it: the preparing agent is the Moderator. */
 export function shownName(n: string): string {
-  return PREP_NAME.test(n.trim()) ? 'Moderator' : n;
+  const t = n.trim();
+  if (PREP_NAME.test(t)) return 'Moderator';
+  const cat = t.match(/^(?:proxy:|cat-)(.+)$/);
+  return cat ? `${cat[1][0].toUpperCase()}${cat[1].slice(1)}'s cat` : n;
 }
 /** Text as people see it: never the internal names of the preparing agent. */
 export function scrubNames(t: string): string {

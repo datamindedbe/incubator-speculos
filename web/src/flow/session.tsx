@@ -95,16 +95,21 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
         <div className="fw-sgrid">
           <section className="fw-mid">
             <NextUp f={f} level={level} live={live} style={style} arch={arch} onArch={() => setArch(!arch)} />
+            <OpenDecisions f={f} level={level} live={live} />
+            <Recommendations f={f} level={level} live={live} />
             {arch && !big && <ArchPanel live={live} feature={f.number} start={isRoom && isC4View(live.sharedView) ? live.sharedView! : viewForFloor(level, live.model)} onExpand={() => setBig(true)} onHide={() => setArch(false)} />}
-            <Conversation live={live} style={style} level={level} />
-            <Composer live={live} disabled={!isRoom && f.status === 'open'} />
-          </section>
-          <aside className="fw-right">
-            <Where f={f} level={level} floors={floors} />
-            <WhoCard f={f} level={level} me={me} live={live} />
-            <GateCard f={f} level={level} floors={floors} isRoom={isRoom} onOpen={() => setGate(true)} />
             <DecisionsCard f={f} live={live} />
             <ArtifactsCard f={f} level={level} live={live} />
+          </section>
+          <aside className="fw-right">
+            <div className="fw-sidechat">
+              <div className="fw-label">Conversation</div>
+              <Conversation live={live} style={style} level={level} />
+              <Composer live={live} disabled={!isRoom && f.status === 'open'} />
+            </div>
+            <Where f={f} level={level} floors={floors} />
+            <GateCard f={f} level={level} floors={floors} isRoom={isRoom} onOpen={() => setGate(true)} />
+            <WhoCard f={f} level={level} me={me} live={live} />
             <RulesShield f={f} live={live} />
           </aside>
         </div>
@@ -135,10 +140,21 @@ function NextUp({ f, level, live, style, arch, onArch }: { f: Feature; level: Le
   const [showAgenda, setShowAgenda] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const next = open[0];
+  const focus = floorInfo(f, level)?.focus;
+  const lastSaid = [...live.transcript].reverse().find((t) => t.source === 'agent:moderator')?.text;
+  const topic = focus?.topic || next?.item || '';
+  const summary = focus?.summary || '';
   return (
-    <div className="fw-nextup">
+    <div className="fw-nextup fw-modcard">
+      <div className="fw-modtop">
+        <ModFace style={style} />
+        <div className="fw-xx">
+          <div className="fw-label">Now discussing</div>
+          <div className="fw-topic">{topic || 'Nothing yet. The moderator picks a topic once people talk.'}</div>
+          {summary ? <p className="fw-summary">{summary}</p> : lastSaid ? <p className="fw-summary fw-muted">Moderator: {lastSaid}</p> : null}
+        </div>
+      </div>
       <div className="fw-nextrow">
-        <ModFace style={style} small />
         <button className="fw-nexttext" onClick={() => setShowAgenda(!showAgenda)} title="The moderator's agenda for this floor" aria-expanded={showAgenda}>
           {next ? (
             <>
@@ -228,6 +244,15 @@ function ModeratorSettings({ live, style }: { live: Live; style: ModeratorStyle 
 // The conversation
 // ---------------------------------------------------------------------------
 
+/** One step of the moderator's turn, in plain words. */
+function stepLine(s: Segment, full = false): string {
+  const t = s.tool!;
+  if (t.reasoning) return full ? s.text : `Thinking: ${s.text.replace(/\s+/g, ' ').slice(0, 140)}${s.text.length > 140 ? '…' : ''}`;
+  const name = (t.name ?? 'tool').replace(/^mcp__speculos__/, '');
+  const input = t.input && typeof t.input === 'object' ? JSON.stringify(t.input) : '';
+  return `Uses ${name}${input && input !== '{}' ? `: ${input.slice(0, full ? 400 : 120)}` : ''}`;
+}
+
 function Conversation({ live, style, level }: { live: Live; style: ModeratorStyle; level: Level }) {
   const segs = useMemo(() => live.transcript.filter((s) => kindOf(s) !== 'tool' && s.text.trim()).slice(-80), [live.transcript]);
   const box = useRef<HTMLDivElement>(null);
@@ -235,6 +260,13 @@ function Conversation({ live, style, level }: { live: Live; style: ModeratorStyl
     const b = box.current;
     if (b) b.scrollTop = b.scrollHeight;
   }, [segs.length]);
+  // The moderator's reasoning and tool calls since the last thing said: what it is doing now.
+  const steps = useMemo(() => {
+    const t = live.transcript;
+    let i = t.length;
+    while (i > 0 && t[i - 1].tool) i--;
+    return t.slice(i);
+  }, [live.transcript]);
   const running = live.agents.filter((a) => a.run.status === 'running' && a.agent.id !== 'moderator');
   const preparing = running.some((a) => a.agent.id === PREP_ID);
   const busy = running.filter((a) => a.agent.id !== PREP_ID);
@@ -261,8 +293,18 @@ function Conversation({ live, style, level }: { live: Live; style: ModeratorStyl
             <i />
             <i />
           </span>
-          {busy.length ? `${busy.map((b) => shownName(b.agent.name)).join(', ')} ${busy.length > 1 ? 'are' : 'is'} thinking` : 'thinking'}
+          {[...(live.thinking ? ['Moderator'] : []), ...busy.map((b) => shownName(b.agent.name))].join(', ')} {busy.length + (live.thinking ? 1 : 0) > 1 ? 'are' : 'is'} thinking
         </div>
+      )}
+      {live.thinking && steps.length > 0 && (
+        <details className="fw-steps">
+          <summary>{stepLine(steps.at(-1)!)}</summary>
+          <ol>
+            {steps.map((t) => (
+              <li key={t.id}>{stepLine(t, true)}</li>
+            ))}
+          </ol>
+        </details>
       )}
     </div>
   );
@@ -367,7 +409,7 @@ function Composer({ live, disabled }: { live: Live; disabled: boolean }) {
           setName(n);
         }}
       >
-        <input className="fw-input" autoFocus placeholder="Your name, so the room knows who speaks" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} />
+        <input className="fw-input" placeholder="Your name, so the room knows who speaks" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} />
         <button className="fw-btn fw-primary" disabled={!nameDraft.trim()}>
           Join the room
         </button>
@@ -691,15 +733,72 @@ function ArtifactsCard({ f, level, live }: { f: Feature; level: Level; live: Liv
   );
 }
 
+/** Decisions still to make on this feature: the first thing the room should see. */
+function OpenDecisions({ f, level, live }: { f: Feature; level: Level; live: Live }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const ds = live.decisions.filter((d) => d.feature === f.number && d.status === 'proposed');
+  const openD = live.decisions.find((d) => d.number === open);
+  const set = (n: number, status: 'accepted' | 'rejected') => api.editDecision(n, { status }).catch(report);
+  return (
+    <div className="fw-card fw-box fw-opendecs">
+      <div className="fw-label">Open decisions{ds.length ? ` · ${ds.length}` : ''}</div>
+      {!ds.length && <p className="fw-muted">None open on the {FLOOR_NAME[level]} floor.</p>}
+      <ul className="fw-decs">
+        {ds.map((d) => (
+          <li key={d.number}>
+            <span className="fw-drlabel">{drLabel(d)}</span>
+            <button className="fw-plainbtn fw-xx" onClick={() => setOpen(d.number)}>
+              {d.title}
+            </button>
+            <span className="fw-hintacts">
+              <button className="fw-btn fw-primary fw-small" onClick={() => set(d.number, 'accepted')}>
+                Accept
+              </button>
+              <button className="fw-quietlink fw-small" onClick={() => set(d.number, 'rejected')}>
+                Reject
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {openD && <DecisionDetail d={openD} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** What people, cats and agents recommend, as the moderator keeps it. */
+function Recommendations({ f, level, live }: { f: Feature; level: Level; live: Live }) {
+  const recs = floorInfo(f, level)?.focus?.recommendations ?? [];
+  if (!recs.length) return null;
+  const propose = (text: string) => api.say(`Make this a decision: ${text}`, 'Session').catch(report);
+  void live;
+  return (
+    <div className="fw-card fw-box">
+      <div className="fw-label">Recommendations</div>
+      <ul className="fw-recs">
+        {recs.map((r, i) => (
+          <li key={i}>
+            <b>{shownName(r.by)}</b>
+            <span className="fw-xx">{r.text}</span>
+            <button className="fw-quietlink fw-small" onClick={() => propose(r.text)} title="Ask the moderator to make it a decision">
+              Make it a decision
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function DecisionsCard({ f, live }: { f: Feature; live: Live }) {
   const [open, setOpen] = useState<number | null>(null);
   const openD = live.decisions.find((d) => d.number === open);
-  const ds = live.decisions.filter((d) => d.feature === f.number && d.status !== 'rejected' && d.status !== 'superseded');
+  const ds = live.decisions.filter((d) => d.feature === f.number && !['rejected', 'superseded', 'proposed'].includes(d.status));
   if (!ds.length) return null;
   const shown = ds.slice(-3).reverse();
   return (
     <div className="fw-card fw-box">
-      <div className="fw-label">Decisions</div>
+      <div className="fw-label">Decided</div>
       <ul className="fw-decs">
         {shown.map((d) => (
           <li key={d.number}>

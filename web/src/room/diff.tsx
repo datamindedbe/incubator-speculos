@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Canvas } from '../Canvas';
 import { api } from '../api';
-import { featureView } from '../flow/arch';
+import { featureView, focusOnChanges } from '../flow/arch';
 import { layoutView, type Layout } from '../layout';
 import { makePaint } from '../theme';
 import type { Level, Track, TrackArtifact, TrackLevel, View } from '../types';
@@ -104,6 +104,7 @@ function ModelDiff({ feature, level, view: key }: { feature: number; level: Leve
     if (!key) return;
     let cancelled = false;
     featureView(key, feature)
+      .then(focusOnChanges)
       .then(async (v) => {
         await document.fonts.ready;
         const l = await layoutView(v);
@@ -127,7 +128,7 @@ function ModelDiff({ feature, level, view: key }: { feature: number; level: Leve
     <div className="rm-diffsplit">
       {level !== 'component' && (
         <div className="rm-diffcanvas">
-          <Canvas layout={layout} layoutKey={view?.key} viewKey={`diff:${key}`} paint={paint} selected={null} flowStep={0} diff={view?.diff} onSelect={() => {}} onZoom={() => {}} />
+          <Canvas layout={layout} layoutKey={view?.key} viewKey={view?.key ?? key} paint={paint} selected={null} flowStep={0} diff={view?.diff} onSelect={() => {}} onZoom={() => {}} />
         </div>
       )}
       <div className="rm-diff rm-pad">

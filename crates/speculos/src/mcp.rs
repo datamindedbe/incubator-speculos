@@ -79,6 +79,12 @@ fn tools() -> Vec<Tool> {
             required: &["items"],
         },
         Tool {
+            name: "focus_set",
+            about: "Say what the open feature's floor is discussing now, with a short summary of what was said before, and the recommendations on the table (from people, cats or agents). People see this at the top of the session; keep it current after each exchange. Fields left out stay as they are.",
+            args: json!({"topic": s("What the discussion is about now, as one line"), "summary": s("What was said and settled so far, in two to four sentences"), "recommendations": {"type": "array", "description": "Replaces the list; [] clears it", "items": {"type": "object", "properties": {"by": {"type": "string"}, "text": {"type": "string"}}, "required": ["by", "text"]}}, "level": {"type": "string", "enum": ["idea", "domain", "context", "container", "component", "code"], "description": "The floor; the current one when left out."}}),
+            required: &[],
+        },
+        Tool {
             name: "track_consult",
             about: "Ask the agent proxies at the table, each its own agent: whether they take part (gate stakeholders), which decisions the stage needs (gate proposals, they propose them), or their view on the open decisions (gate decisions). Their answers arrive in the room.",
             args: json!({"track": track, "gate": {"type": "string", "enum": ["stakeholders", "proposals", "decisions"]}, "level": level}),
@@ -194,6 +200,10 @@ async fn call(http: &reqwest::Client, base: &str, name: &str, args: Value) -> Re
                 anyhow::bail!("give an action object with \"do\"");
             }
             http.post(format!("{base}/act")).json(&action)
+        }
+        ("focus_set", _) => {
+            args["do"] = json!("focus");
+            http.post(format!("{base}/act")).json(&args)
         }
         ("agenda_set", _) => {
             args["do"] = json!("agenda");

@@ -335,6 +335,18 @@ pub enum Action {
         #[serde(default)]
         level: Option<Level>,
     },
+    /// What the floor is discussing now, a summary of what was said, and the recommendations on the table.
+    Focus {
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        summary: Option<String>,
+        /// Replaces the recommendations when given; an empty list clears them.
+        #[serde(default)]
+        recommendations: Option<Vec<Recommendation>>,
+        #[serde(default)]
+        level: Option<Level>,
+    },
     /// Make an ADR a feature decision (DR) again.
     Demote {
         #[serde(alias = "decision")]
@@ -530,6 +542,21 @@ impl Style {
     }
 }
 
+/// What a floor is discussing, kept by the moderator.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Focus {
+    pub topic: String,
+    pub summary: String,
+    pub recommendations: Vec<Recommendation>,
+}
+
+/// A recommendation from a person, a cat or an agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recommendation {
+    pub by: String,
+    pub text: String,
+}
+
 /// One item on the moderator's agenda for a floor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgendaItem {
@@ -681,6 +708,8 @@ pub struct Session {
     pub tts: Option<crate::tts::Handle>,
     /// The moderator's agenda, per feature and floor.
     pub agendas: HashMap<(u32, Level), Vec<AgendaItem>>,
+    /// The topic, summary and recommendations per feature floor; in memory, like the agenda.
+    pub focus: HashMap<(u32, Level), Focus>,
     /// People asked to join, per feature.
     pub invites: Vec<Invite>,
     /// A send-back waiting for a person to confirm it.
@@ -743,6 +772,7 @@ impl Session {
             agent: None,
             tts: None,
             agendas: HashMap::new(),
+            focus: HashMap::new(),
             invites: vec![],
             send_back: None,
             openrouter: None,
@@ -1164,6 +1194,7 @@ impl Session {
                             "gateLeft": gate.iter().filter(|c| !c.ok).count(),
                             "gate": gate,
                             "agenda": self.agendas.get(&(f.number, l)).cloned().unwrap_or_default(),
+                            "focus": self.focus.get(&(f.number, l)).cloned().unwrap_or_default(),
                             "on": self.floor_on(l),
                         })
                     })
@@ -1745,6 +1776,21 @@ impl Session {
             Action::Agenda { items, level } => {
                 let l = level.or(self.level()).ok_or("no feature is open")?;
                 self.set_agenda(l, items);
+            }
+            Action::Focus { topic, summary, recommendations, level } => {
+                let l = level.or(self.level()).ok_or("no feature is open")?;
+                let f = self.feature().map(|f| f.number).ok_or("no feature is open")?;
+                let focus = self.focus.entry((f, l)).or_default();
+                if let Some(t) = topic {
+                    focus.topic = t.trim().to_string();
+                }
+                if let Some(s) = summary {
+                    focus.summary = s.trim().to_string();
+                }
+                if let Some(r) = recommendations {
+                    focus.recommendations = r;
+                }
+                self.broadcast_features();
             }
             Action::Demote { number, by } => self.set_scope(number, Scope::Feature, None, by.as_deref())?,
             Action::Gate { override_reason } => {
