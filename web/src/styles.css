@@ -672,3 +672,6 @@ button.section-title.fold { border: none; background: none; font-family: inherit
 .open-points ol { margin: 4px 0 0; padding-left: 20px; }
 .open-points li { margin: 2px 0; }
 .open-points .open-elsewhere { color: var(--muted); margin-top: 4px; }
+/* The room's conversation, drawn by CopilotKit. */
+.room-chat { height: 60vh; min-height: 320px; }
+.room-chat textarea, .room-chat textarea:focus { background: transparent; border: 0; box-shadow: none; padding: 0; }

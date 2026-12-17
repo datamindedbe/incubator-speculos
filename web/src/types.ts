@@ -196,6 +196,8 @@ export interface Segment {
   speakerId?: string;
   text: string;
   at: number;
+  /** A step of the room's agent: a tool call, or its reasoning. */
+  tool?: { id?: string; name?: string; input?: unknown; result?: string; reasoning?: boolean };
 }
 
 export interface Suggestion {

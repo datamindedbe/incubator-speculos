@@ -37,6 +37,9 @@ pub struct Segment {
     /// The diarizer's id for the voice, so a name learned later relabels it.
     #[serde(default, rename = "speakerId", skip_serializing_if = "Option::is_none")]
     pub speaker_id: Option<String>,
+    /// A step of the room's agent: a tool call `{id, name, input, result}`, or `{reasoning: true}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<Value>,
 }
 
 /// A records folder (`features`, `agents`): inside a model folder, or next to a YAML file.
@@ -1402,8 +1405,24 @@ impl Session {
             end: None,
             at: 0,
             speaker_id: None,
+            tool: None,
         };
         self.add_segment(seg);
+    }
+
+    /// A step of the room's agent (a tool call, or its reasoning), shown in the conversation.
+    pub fn agent_step(&mut self, text: &str, tool: Value) {
+        self.add_segment(Segment {
+            id: 0,
+            source: SPECULOS.into(),
+            speaker: "SpeculOS".into(),
+            text: text.to_string(),
+            start: None,
+            end: None,
+            at: 0,
+            speaker_id: None,
+            tool: Some(tool),
+        });
     }
 
     /// Tells the agent layer something happened.
@@ -1439,6 +1458,7 @@ impl Session {
             end: None,
             at: 0,
             speaker_id: None,
+            tool: None,
         }
     }
 
@@ -1698,6 +1718,7 @@ mod tests {
             end: None,
             at: 0,
             speaker_id: None,
+            tool: None,
         }
     }
 

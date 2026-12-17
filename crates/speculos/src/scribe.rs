@@ -323,6 +323,7 @@ impl Turns {
             end,
             at: 0,
             speaker_id: None,
+            tool: None,
         }
     }
 }

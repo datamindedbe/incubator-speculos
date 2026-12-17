@@ -1,9 +1,10 @@
+import { RoomChat } from './room';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Collapsible } from 'radix-ui';
 import { api, report } from './api';
 import { Icon } from './icons';
 import { LOGO_NAMES, LogoMark, logoFor } from './logos';
-import { ContextInspector, highlight, lexicon, TermInspector } from './language';
+import { ContextInspector, TermInspector } from './language';
 import { accent, speakerColor, type Paint } from './theme';
 import { ARCHETYPES, archetypeOf, type Element, type Interaction, type Issue, type Kind, type Model, type Segment, type Settings, type Status, type Suggestion } from './types';
 import { Caret, Checkbox, ConfirmButton, Field, Select, TextField } from './ui';
@@ -359,26 +360,16 @@ export function Issues({ issues, onSelect }: { issues: Issue[]; onSelect: (id: s
 
 /* ------------------------------------------------------------------ voice */
 
-export function VoicePanel({ model, settings, transcript, suggestions, header, busy = [] }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[]; header?: ReactNode; busy?: string[] }) {
+export function VoicePanel({ settings, transcript, suggestions, header, busy = [] }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[]; header?: ReactNode; busy?: string[] }) {
   const [showSettings, setShowSettings] = useState(false);
-  const lex = useMemo(() => lexicon(model), [model]);
   const [name, setName] = useState(() => localStorage.getItem('speculos.name') ?? '');
   const [mode, setMode] = useState<VoiceMode>('room');
   const [status, setStatus] = useState<string>('idle');
   const [level, setLevel] = useState(0);
-  const [text, setText] = useState('');
-  // The voice being renamed: its segment id, and the name typed so far.
-  const [naming, setNaming] = useState<{ seg: number; name: string } | null>(null);
   const session = useRef<VoiceSession | null>(null);
-  const logRef = useRef<HTMLDivElement>(null);
-  // Only the latest turns; older ones on request.
-  const [shown, setShown] = useState(12);
 
   useEffect(() => localStorage.setItem('speculos.name', name), [name]);
   useEffect(() => () => session.current?.stop(), []);
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [transcript.length, busy.length]);
 
   const toggle = async () => {
     if (session.current) {
@@ -400,12 +391,6 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
     } catch (e) {
       setStatus(`error: ${e instanceof Error ? e.message : e}`);
     }
-  };
-
-  const send = () => {
-    if (!text.trim()) return;
-    api.say(text, name || 'Keyboard').catch(report);
-    setText('');
   };
 
   const pending = suggestions.filter((s) => s.status === 'pending' || s.status === 'failed');
@@ -475,42 +460,7 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
       )}
 
       <div className="section-title">Conversation</div>
-      <div className="transcript" ref={logRef}>
-        {transcript.length === 0 && <div className="empty-hint">Join with a microphone, or type below. Try “add a queue called order events in speculos”.</div>}
-        {transcript.length > shown && (
-          <button className="btn earlier" onClick={() => setShown((n) => n + 30)}>
-            Show {Math.min(30, transcript.length - shown)} earlier
-          </button>
-        )}
-        {transcript.slice(-shown).map((s) => (
-          <div key={s.id} className={`seg${s.source.startsWith('agent:') ? ' agent' : s.source === 'speculos' ? ' speculos' : ''}`}>
-            {naming?.seg === s.id ? (
-              <input
-                className="speaker-name"
-                autoFocus
-                value={naming.name}
-                aria-label="Name of this speaker"
-                onChange={(e) => setNaming({ seg: s.id, name: e.target.value })}
-                onBlur={() => setNaming(null)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setNaming(null);
-                  if (e.key === 'Enter' && s.speakerId) {
-                    api.nameSpeaker(s.source, s.speakerId, naming.name);
-                    setNaming(null);
-                  }
-                }}
-              />
-            ) : s.speakerId ? (
-              <button className="speaker" style={{ color: speakerColor(s.speaker) }} title="Rename this speaker" onClick={() => setNaming({ seg: s.id, name: s.speaker })}>
-                {s.speaker}
-              </button>
-            ) : (
-              <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span>
-            )}
-            <span>{highlight(s.text, lex)}</span>
-          </div>
-        ))}
-      </div>
+      <RoomChat transcript={transcript} name={name} />
       {busy.length > 0 && (
         <div className="answering" aria-live="polite">
           {busy.map((b) => (
@@ -525,10 +475,6 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
           ))}
         </div>
       )}
-      <div className="say">
-        <input placeholder="Say something (typed)…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
-        <button className="btn" onClick={send}>Send</button>
-      </div>
 
       {pending.length > 0 && (
         // Folded cards show one line; the whole list folds too.

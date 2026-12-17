@@ -246,27 +246,94 @@ sentences in the language spoken: what you did, or the answer. If nothing was as
 exactly -. If something cannot be done, say exactly why.";
 
 /// One turn for the room's Claude Code session, resumed across turns, with the
-/// user's own settings and permissions.
-async fn ask_claude(session: &mut Option<String>, server: &str, room: &str, said: &str) -> anyhow::Result<String> {
+/// user's own settings and permissions. Its reasoning and tool calls are shown
+/// in the conversation as they happen; the answer is returned.
+async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str) -> anyhow::Result<String> {
+    use tokio::io::AsyncBufReadExt;
     let mut cmd = tokio::process::Command::new("claude");
     cmd.arg("-p")
         .arg(format!("Said:\n{said}\n\nRoom now:\n{room}"))
-        .args(["--output-format", "json", "--setting-sources", "user,project,local"])
+        .args([
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--setting-sources",
+            "user,project,local",
+        ])
         .args(["--append-system-prompt", ROOM_PROMPT])
         .env("SPECULOS_SERVER", server)
         .env("PATH", crate::agents::path_with_speculos())
         .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     if let Some(id) = session.as_deref() {
         cmd.args(["--resume", id]);
     }
-    let out = cmd.output().await.map_err(|e| anyhow::anyhow!("cannot start claude: {e}"))?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
-        .map_err(|_| anyhow::anyhow!("{}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("no answer")))?;
-    if let Some(id) = v["session_id"].as_str() {
-        *session = Some(id.to_string());
+    let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start claude: {e}"))?;
+    let mut lines = tokio::io::BufReader::new(child.stdout.take().expect("piped")).lines();
+    // Tool calls wait here for their result, then show as one step.
+    let mut calls: std::collections::HashMap<String, (String, Value)> = Default::default();
+    let mut answer = None;
+    while let Some(line) = lines.next_line().await? {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if let Some(id) = v["session_id"].as_str() {
+            *session = Some(id.to_string());
+        }
+        for c in v["message"]["content"].as_array().into_iter().flatten() {
+            match (v["type"].as_str(), c["type"].as_str()) {
+                (Some("assistant"), Some("thinking")) => {
+                    let t = c["thinking"].as_str().unwrap_or("").trim();
+                    if !t.is_empty() {
+                        shared.lock().await.agent_step(t, json!({"reasoning": true}));
+                    }
+                }
+                (Some("assistant"), Some("tool_use")) => {
+                    let id = c["id"].as_str().unwrap_or("").to_string();
+                    calls.insert(id, (c["name"].as_str().unwrap_or("tool").to_string(), c["input"].clone()));
+                }
+                (Some("user"), Some("tool_result")) => {
+                    let id = c["tool_use_id"].as_str().unwrap_or("").to_string();
+                    let result = match &c["content"] {
+                        Value::String(t) => t.clone(),
+                        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+                        _ => String::new(),
+                    };
+                    let result: String = result.chars().take(4000).collect();
+                    if let Some((name, input)) = calls.remove(&id) {
+                        let text = format!(
+                            "{name} {}",
+                            input
+                                .get("command")
+                                .or(input.get("file_path"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                        );
+                        shared
+                            .lock()
+                            .await
+                            .agent_step(text.trim(), json!({"id": id, "name": name, "input": input, "result": result}));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if v["type"] == "result" {
+            answer = Some(v["result"].as_str().unwrap_or("").trim().to_string());
+        }
     }
-    Ok(v["result"].as_str().unwrap_or("").trim().to_string())
+    let _ = child.wait().await;
+    match answer {
+        Some(a) => Ok(a),
+        None => {
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                use tokio::io::AsyncReadExt;
+                let _ = e.read_to_string(&mut err).await;
+            }
+            Err(anyhow::anyhow!("{}", err.lines().last().unwrap_or("no answer")))
+        }
+    }
 }
 
 fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, server: String) {
@@ -333,7 +400,7 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                     .map(|s| format!("{}: {}", s.speaker, s.text))
                     .collect::<Vec<_>>()
                     .join("\n");
-                let reply = ask_claude(&mut claude_session, &server, &room, &said).await;
+                let reply = ask_claude(&shared, &mut claude_session, &server, &room, &said).await;
                 let mut s = shared.lock().await;
                 s.interpreting = false;
                 s.send(json!({"type": "thinking", "on": false}));
@@ -897,6 +964,7 @@ async fn post_decision(State(s): State<Shared>, Json(b): Json<NewDecision>) -> R
         end: None,
         at: 0,
         speaker_id: None,
+        tool: None,
     };
     let said = vec![(b.speaker.clone(), b.draft.decision.clone())];
     s.suggest_decision("chat", &seg, b.ops, Some(b.draft), said);
