@@ -149,3 +149,10 @@
 .fl-crewlist > div { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 12.5px; }
 .fl-crewlist span { color: var(--muted); min-width: 90px; }
 @media (prefers-reduced-motion: reduce) { .speaking, .fl-bubble { animation: none; } .fl-ride .door { transition: none; } }
+
+/* The table as a dock: out of the diagram's way, bottom right. */
+.fl-table { left: auto; right: 12px; bottom: 12px; height: auto; }
+.fl-tabletop { left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; transform: none; border-radius: 16px; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(10px); box-shadow: 0 4px 16px #0002; opacity: 1; }
+.fl-seats { position: relative; left: auto; bottom: auto; transform: none; gap: 14px; padding: 10px 14px 8px; }
+.fl-bubble { left: auto; right: -6px; transform: none; animation-name: fl-pop-dock; }
+@keyframes fl-pop-dock { from { opacity: 0; transform: translateY(6px); } }

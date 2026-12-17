@@ -560,7 +560,7 @@ export default function App() {
           <Sequence steps={view.flow} nodes={view.nodes} model={model} paint={paint} step={flowStep} selected={selected} onStep={setFlowStep} onSelect={setSelected} />
         )}
         <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={viewKey} paint={paint} selected={selected} flow={view?.flow} flowStep={flowStep} diff={view?.diff} onSelect={setSelected} onZoom={navigate} focus={focus} />
-        {!(current && roomLevel) && <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />}
+        {!PAGES.includes(viewKey) && <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />}
         {viewKey === 'idea' && <IdeaBoard feature={current} />}
         {current && roomLevel && viewKey !== 'building' && (
           <>
