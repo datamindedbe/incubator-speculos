@@ -332,19 +332,28 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
       </aside>
 
       <footer className="rm-people">
-        <div className="rm-people-list">
-        {track.participants.map((p) => {
-          const s = stance[`${stageKey}:${p.id}`];
-          const why = s !== 'unasked' ? p.answers[stageKey]?.why : 'Not asked yet';
-          return (
-            <div key={p.id} className={`rm-person ${p.kind} ${s}`} title={`${p.role}. ${why ?? ''}`}>
-              <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>
-              <span className="rm-pname">{p.name}</span>
-              <span className="rm-pstate">{s === 'in' ? 'takes part' : s === 'out' ? 'not needed' : '…'}</span>
-            </div>
-          );
-        })}
+        <div className="rm-table">
+          <div className="rm-tabletop" aria-hidden="true" />
+          {seating(track.participants).map((p, i, all) => {
+            const s = stance[`${stageKey}:${p.id}`];
+            const why = s !== 'unasked' ? p.answers[stageKey]?.why : 'Not asked yet';
+            // Seats on the upper half of an ellipse around the table, left to right.
+            const a = Math.PI - ((i + 0.5) * Math.PI) / all.length;
+            return (
+              <div
+                key={p.id}
+                className={`rm-person ${p.kind} ${s}`}
+                style={{ left: `${50 + 40 * Math.cos(a)}%`, bottom: `${8 + 100 * Math.sin(a)}px` }}
+                title={`${p.name}, ${p.role}. ${why ?? ''}`}
+              >
+                <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>
+                <span className="rm-pname">{p.name}</span>
+                <span className="rm-pstate">{s === 'in' ? 'takes part' : s === 'out' ? 'not needed' : '…'}</span>
+              </div>
+            );
+          })}
         </div>
+        <div className="rm-controls">
         <div className="rm-live">
           {thinking ? (
             <span className="rm-muted">Agent is thinking…</span>
@@ -361,6 +370,7 @@ export function Room({ stage: stageKey }: { stage: StageKey }) {
         <button className="rm-btn rm-transcript-btn" onClick={() => setShowTranscript(!showTranscript)} aria-expanded={showTranscript}>
           Transcript
         </button>
+        </div>
       </footer>
 
       {showTranscript && (
@@ -408,4 +418,13 @@ function ArtifactCard({ a }: { a: Artifact }) {
       </div>
     </div>
   );
+}
+
+/** The moderator sits at the head of the table, the others split around it. */
+function seating<T extends { id: string }>(ps: T[]): T[] {
+  const head = ps.find((p) => p.id === 'moderator');
+  const rest = ps.filter((p) => p !== head);
+  if (!head) return rest;
+  const mid = Math.ceil(rest.length / 2);
+  return [...rest.slice(0, mid), head, ...rest.slice(mid)];
 }

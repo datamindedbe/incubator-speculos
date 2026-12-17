@@ -74,18 +74,14 @@
 .rm-dr-acts button { font: inherit; font-size: 12px; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .rm-muted { color: var(--muted); margin: 0; }
 
-.rm-people { grid-area: people; display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel); min-width: 0; }
-.rm-people-list { display: flex; gap: 8px; overflow-x: auto; min-width: 0; flex: 0 1 auto; }
-.rm-person { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 20px; border: 1px solid var(--line); white-space: nowrap; }
 .rm-person.out, .rm-person.unasked { opacity: 0.45; }
 .rm-avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-selected); font-weight: 600; }
 .rm-person.agent .rm-avatar { border-radius: 8px; color: var(--accent); }
 .rm-person.in .rm-avatar { box-shadow: 0 0 0 2px var(--added-fg); }
 .rm-pname { font-weight: 600; }
 .rm-pstate { color: var(--muted); font-size: 12px; }
-.rm-transcript-btn { margin: 0; position: sticky; right: 0; flex: none; }
-.rm-person { flex: none; }
-.rm-transcript { position: fixed; z-index: 10; left: 16px; right: 376px; bottom: 64px; max-height: 40vh; overflow: auto; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
+.rm-transcript-btn { margin: 0; }
+.rm-transcript { position: fixed; z-index: 10; left: 16px; right: 376px; bottom: 190px; max-height: 40vh; overflow: auto; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
 .rm-transcript p { margin: 6px 0; line-height: 1.45; }
 
 .rm-live { flex: 1 1 220px; min-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 8px; }
@@ -95,3 +91,14 @@
 .rm-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: bottom; background: color-mix(in srgb, var(--added-fg) 22%, transparent); pointer-events: none; }
 .rm-transcript { display: flex; flex-direction: column; height: 50vh; max-height: none; }
 .rm-transcript .room-chat { flex: 1; min-height: 0; }
+
+/* Participants around a round table, seen from the front: only the far half shows. */
+.rm-people { grid-area: people; display: flex; align-items: flex-end; gap: 16px; padding: 0 16px 10px; border-top: 1px solid var(--line); background: var(--panel); }
+.rm-table { position: relative; flex: 1; min-width: 0; height: 176px; }
+.rm-tabletop { position: absolute; left: 16%; right: 16%; bottom: 0; height: 92px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: radial-gradient(ellipse at 50% 100%, var(--surface-selected), var(--panel-2)); border: 1px solid var(--line-2); border-bottom: 0; }
+.rm-person { position: absolute; transform: translate(-50%, 0); display: flex; flex-direction: column; align-items: center; gap: 2px; width: 110px; text-align: center; line-height: 1.2; }
+.rm-person .rm-pname { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rm-person .rm-pstate { font-size: 10.5px; }
+.rm-controls { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 260px; flex: none; padding-bottom: 2px; }
+.rm-controls .rm-live { flex: none; padding: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.rm-controls .rm-live span { white-space: normal; }
