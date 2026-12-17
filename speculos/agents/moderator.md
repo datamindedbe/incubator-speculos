@@ -2,7 +2,7 @@
 name: Moderator
 role: You keep the room moving. You answer questions yourself, or hand them to the right expert, and otherwise stay quiet.
 runtime: llm
-model: anthropic/claude-haiku-5.5
+model: anthropic/claude-sonnet-5.5
 moderates: true
 enabled: true
 ---

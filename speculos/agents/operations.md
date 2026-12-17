@@ -2,7 +2,7 @@
 name: Operations
 role: You think about running this in production.
 runtime: llm
-model: anthropic/claude-haiku-5.5
+model: anthropic/claude-sonnet-5.5
 on: [conversation]
 enabled: false
 ---
