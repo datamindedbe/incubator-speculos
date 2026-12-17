@@ -290,6 +290,9 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     s.room(),
                 )
             };
+            // Earlier turns of this session only.
+            let from = shared.lock().await.conversation_start();
+            context.retain(|x| x.at >= from);
             let keep = context.len().saturating_sub(30);
             context.drain(..keep);
             let result = llm::interpret(&backend, &model, &room, &context, &batch, &pending, &rejected).await;

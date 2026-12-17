@@ -661,3 +661,4 @@ button.section-title.fold { border: none; background: none; color: inherit; curs
 
 .diff-edge-added path:not(.hit) { filter: drop-shadow(0 0 4px var(--added)); }
 .diff-edge-changed path:not(.hit) { filter: drop-shadow(0 0 4px var(--changed)); }
+.voice-status.error { color: var(--removed, #e5484d); }

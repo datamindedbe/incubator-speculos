@@ -126,6 +126,21 @@ fn steer(text: &str) -> Option<Action> {
 /// Silence that ends a session.
 const SESSION_GAP: u64 = 30 * 60 * 1000;
 
+/// Milliseconds since the epoch of a `YYYY-MM-DD HH:MM` UTC stamp; 0 when unreadable.
+fn stamp_ms(stamp: &str) -> u64 {
+    let n: Vec<i64> = stamp.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
+    let [y, m, d, h, min] = n[..] else { return 0 };
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from((days * 1440 + h * 60 + min) * 60_000).unwrap_or(0)
+}
+
 /// `YYYY-MM-DD HH:MM`, UTC.
 fn now_stamp() -> String {
     let mins = now_ms() / 60_000 % (24 * 60);
@@ -153,6 +168,17 @@ pub enum Action {
     Feature {
         title: String,
         why: String,
+        #[serde(default)]
+        what: Option<String>,
+    },
+    /// Update the open feature from what people said about it.
+    Describe {
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        why: Option<String>,
+        #[serde(default)]
+        what: Option<String>,
     },
     /// One level down, into an element (or the one the last decisions are about).
     Down {
@@ -412,14 +438,13 @@ impl Session {
     }
 
     pub fn hello(&self) -> Value {
-        let start = self.transcript.len().saturating_sub(300);
         json!({
             "type": "hello",
             "file": self.file.display().to_string(),
             "state": self.model_message("hello", &[]),
             "settings": self.settings,
             "suggestions": self.suggestions,
-            "transcript": &self.transcript[start..],
+            "transcript": self.session_transcript(),
             "sharedView": self.shared_view,
             "decisions": self.decisions,
             "features": self.features,
@@ -678,6 +703,7 @@ impl Session {
     pub fn start_feature(&mut self, title: &str, why: &str) -> u32 {
         let number = self.features.iter().map(|f| f.number).max().unwrap_or(0) + 1;
         let mut f = Feature::new(number, title, why, &today());
+        f.started = Some(now_stamp());
         let start = self.transcript.len().saturating_sub(60);
         let mut people: Vec<String> = vec![];
         for seg in &self.transcript[start..] {
@@ -720,6 +746,8 @@ impl Session {
                 self.save_session(m);
             }
         }
+        // The new feature starts with an empty conversation.
+        self.send(json!({"type": "transcript", "transcript": []}));
         self.say(&format!("New feature {number:04}: {title}. Why: {}", why.trim()));
         self.navigate("landscape");
         number
@@ -847,8 +875,33 @@ impl Session {
     /// Carries out something the room asked for: by voice, chat or the CLI.
     pub fn act(&mut self, a: Action) -> Result<(), String> {
         match a {
-            Action::Feature { title, why } => {
+            Action::Feature { title, why, what } => {
                 self.start_feature(&title, &why);
+                if let Some(what) = what.filter(|w| !w.trim().is_empty()) {
+                    self.act(Action::Describe {
+                        title: None,
+                        why: None,
+                        what: Some(what),
+                    })?;
+                }
+            }
+            Action::Describe { title, why, what } => {
+                let mut f = self.feature().cloned().ok_or("no feature yet: start one with its why")?;
+                let set = |field: &mut String, v: Option<String>| {
+                    if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                        *field = v;
+                    }
+                };
+                set(&mut f.title, title);
+                set(&mut f.why, why);
+                set(&mut f.what, what);
+                let what = f.what.clone();
+                self.save_feature(f);
+                self.say(&if what.is_empty() {
+                    "Feature updated.".to_string()
+                } else {
+                    format!("Feature updated. What: {what}")
+                });
             }
             Action::Down { into } => self.go_down(into.as_deref())?,
             Action::Up => self.go_up()?,
@@ -873,6 +926,8 @@ impl Session {
             Action::Session { title } => {
                 self.end_session();
                 let n = self.start_session(title.as_deref().unwrap_or(""));
+                // The new session starts with an empty conversation.
+                self.send(json!({"type": "transcript", "transcript": []}));
                 self.say(&format!("Session {n:04} started."));
             }
             Action::Participants { level, add, remove } => self.set_participants(level, &add, &remove)?,
@@ -994,6 +1049,31 @@ impl Session {
         n
     }
 
+    /// When the open session started, in ms; `u64::MAX` when none is open.
+    pub fn session_start(&self) -> u64 {
+        if let Some((start, _)) = self.session_clock {
+            return start;
+        }
+        match self.sessions.last() {
+            Some(m) if m.ended.is_none() => stamp_ms(&m.started),
+            _ => u64::MAX,
+        }
+    }
+
+    /// Where the conversation starts: the open session or the open feature,
+    /// whichever started later.
+    pub fn conversation_start(&self) -> u64 {
+        let feature = self.feature().and_then(|f| f.started.as_deref()).map_or(0, stamp_ms);
+        self.session_start().max(feature)
+    }
+
+    /// The turns of the open session and feature, the latest 300.
+    pub fn session_transcript(&self) -> &[Segment] {
+        let from = self.conversation_start();
+        let first = self.transcript.iter().position(|x| x.at >= from).unwrap_or(self.transcript.len());
+        &self.transcript[first.max(self.transcript.len().saturating_sub(300))..]
+    }
+
     fn start_session(&mut self, title: &str) -> u32 {
         let number = self.sessions.iter().map(|m| m.number).max().unwrap_or(0) + 1;
         let stamp = now_stamp();
@@ -1040,10 +1120,11 @@ impl Session {
         };
         let level = self.level().unwrap_or(f.level);
         let mut out = format!(
-            "\nFeature {:04}: {}\nWhy: {}\nThe room works at the {} level ({}).\n",
+            "\nFeature {:04}: {}\nWhy: {}\nWhat: {}\nThe room works at the {} level ({}).\n",
             f.number,
             f.title,
             f.why,
+            if f.what.is_empty() { "(not described yet)" } else { &f.what },
             level.name(),
             self.shared_view.as_deref().unwrap_or("landscape")
         );
@@ -1199,8 +1280,7 @@ impl Session {
                 seg.speaker = name.to_string();
             }
         }
-        let start = self.transcript.len().saturating_sub(300);
-        self.send(json!({"type": "transcript", "transcript": &self.transcript[start..]}));
+        self.send(json!({"type": "transcript", "transcript": self.session_transcript()}));
         self.session_touch();
     }
 
@@ -1300,6 +1380,15 @@ pub fn load_transcript(file: &std::path::Path) -> Vec<Segment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stamps_read_back() {
+        let now = now_ms();
+        let back = stamp_ms(&now_stamp());
+        assert!(now - back < 60_000, "{now} {back}");
+        assert_eq!(stamp_ms("1970-01-02 00:01"), 86_460_000);
+        assert_eq!(stamp_ms("nonsense"), 0);
+    }
 
     #[test]
     fn short_phrases_steer() {

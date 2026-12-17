@@ -14,7 +14,7 @@ model {
       }
     }
     server = container "speculos server" {
-      description "Owns the live session: applies operations, keeps undo history, watches the model file, interprets the transcript and pushes updates to every client"
+      description "Owns the live session: applies operations, keeps undo history, watches the model file, interprets the transcript and pushes updates to every client. Also tells stakeholders who are absent about the discussion and decisions through Slack, and takes their signed replies back as comments."
       technology "Rust, axum, tokio"
       metadata {
         archetype "service"

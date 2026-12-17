@@ -24,6 +24,9 @@ pub struct Feature {
     pub title: String,
     pub status: Status,
     pub date: String,
+    /// `YYYY-MM-DD HH:MM` UTC, when the room started on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
     /// The level the room is working at.
     pub level: Level,
     /// Who takes part at each level: agent ids and people's names.
@@ -34,7 +37,10 @@ pub struct Feature {
     pub delegated: Vec<Level>,
     /// Why the feature is wanted: the problem and who has it.
     pub why: String,
-    /// Markdown after the why.
+    /// What the feature does, as people described it.
+    #[serde(default)]
+    pub what: String,
+    /// Markdown after the why and the what.
     #[serde(default)]
     pub body: String,
 }
@@ -43,6 +49,8 @@ pub struct Feature {
 struct Front {
     status: Status,
     date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    started: Option<String>,
     level: Level,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     participants: BTreeMap<Level, Vec<String>>,
@@ -51,6 +59,7 @@ struct Front {
 }
 
 const WHY: &str = "## Why\n";
+const WHAT: &str = "## What\n";
 
 impl Feature {
     pub fn new(number: u32, title: &str, why: &str, date: &str) -> Feature {
@@ -60,10 +69,12 @@ impl Feature {
             title: title.trim().to_string(),
             status: Status::Open,
             date: date.to_string(),
+            started: None,
             level: Level::Context,
             participants: BTreeMap::new(),
             delegated: vec![],
             why: why.trim().to_string(),
+            what: String::new(),
             body: String::new(),
         }
     }
@@ -72,12 +83,18 @@ impl Feature {
         let front = Front {
             status: self.status,
             date: self.date.clone(),
+            started: self.started.clone(),
             level: self.level,
             participants: self.participants.clone(),
             delegated: self.delegated.clone(),
         };
         let yaml = serde_yaml::to_string(&front).unwrap_or_default();
-        format!("---\n{yaml}---\n\n# {}\n\n{WHY}\n{}\n{}", self.title, self.why, self.body)
+        let what = if self.what.is_empty() {
+            String::new()
+        } else {
+            format!("\n{WHAT}\n{}\n", self.what)
+        };
+        format!("---\n{yaml}---\n\n# {}\n\n{WHY}\n{}\n{what}{}", self.title, self.why, self.body)
     }
 
     /// Reads a feature file.
@@ -110,16 +127,26 @@ impl Feature {
             },
             None => ("", body),
         };
+        let rest = rest.trim_start_matches('\n');
+        let (what, rest) = match rest.strip_prefix(WHAT) {
+            Some(b) => match b.find("\n## ") {
+                Some(i) => (b[..i].trim(), &b[i + 1..]),
+                None => (b.trim(), ""),
+            },
+            None => ("", rest),
+        };
         Ok(Feature {
             number,
             file: file.to_string(),
             title: title.trim().to_string(),
             status: front.status,
             date: front.date,
+            started: front.started,
             level: front.level,
             participants: front.participants,
             delegated: front.delegated,
             why: why.to_string(),
+            what: what.to_string(),
             body: rest.to_string(),
         })
     }
@@ -143,8 +170,10 @@ mod tests {
             "2026-12-17",
         );
         f.level = Level::Component;
+        f.started = Some("2026-12-17 14:05".into());
         f.participants.insert(Level::Container, vec!["Jan".into(), "security".into()]);
         f.delegated = vec![Level::Code];
+        f.what = "Posts the title and a link of each accepted decision to the team channel.".into();
         f.body = "## Notes\n\nSlack first.\n".into();
         assert_eq!(f.file, "0001-decision-notifications.md");
         let back = Feature::parse(&f.file, &f.render()).unwrap();

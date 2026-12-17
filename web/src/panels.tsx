@@ -485,7 +485,15 @@ export function VoicePanel({ model, settings, transcript, suggestions, header }:
         <button className="btn gear" aria-expanded={showSettings} title="Voice and interpreter settings" onClick={() => setShowSettings(!showSettings)}>⚙</button>
       </div>
       {(status !== 'idle' || showSettings) && (
-        <div className="voice-status muted small">{status === 'idle' ? (settings?.voiceUrl.includes('/api/voice') ? 'Voice is sent to ElevenLabs Scribe for transcription.' : 'Voice is processed locally by the speculOS voice service.') : status}</div>
+        <div className={`voice-status small${status.startsWith('cannot reach') ? ' error' : ' muted'}`}>
+          {status === 'idle'
+            ? settings?.voiceUrl.includes('/api/voice')
+              ? 'Voice is sent to ElevenLabs Scribe for transcription.'
+              : 'Voice is processed locally by the speculOS voice service.'
+            : status.startsWith('cannot reach') && !settings?.offers?.scribeVoiceUrl
+              ? 'No ElevenLabs key: the server was started without ELEVENLABS_API_KEY, so it cannot transcribe. Restart it with the key set, or start the local voice service.'
+              : status}
+        </div>
       )}
 
       {settings && showSettings && (

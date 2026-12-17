@@ -32,7 +32,7 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
       <button className="deleg" title="End this session and start a new one" onClick={() => act({ do: 'session' })}>New session</button>
     </span>
   );
-  const [draft, setDraft] = useState({ title: '', why: '' });
+  const [draft, setDraft] = useState({ title: '', why: '', what: '' });
   const [adding, setAdding] = useState('');
   const [starting, setStarting] = useState(false);
   const level = levelOf(viewKey) ?? feature?.level ?? 'context';
@@ -42,12 +42,13 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
         <span className="fb-hint">Say “new feature: … because …”, or type it here:</span>
         <input placeholder="Feature" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
         <input className="why" placeholder="Why: the problem and who has it" value={draft.why} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
+        <input className="why" placeholder="What it should do (optional)" value={draft.what} onChange={(e) => setDraft({ ...draft, what: e.target.value })} />
         <button
           className="btn primary"
           disabled={!draft.title.trim() || !draft.why.trim()}
           onClick={() => {
             act({ do: 'feature', ...draft });
-            setDraft({ title: '', why: '' });
+            setDraft({ title: '', why: '', what: '' });
             setStarting(false);
           }}
         >
@@ -71,6 +72,7 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
       <div className="fb-title" title={feature.why}>
         <b>Feature {feature.number}: {feature.title}</b>
         <span className="fb-why">Why: {feature.why}</span>
+        <span className="fb-why">{feature.what ? `What: ${feature.what}` : 'What: say what it should do, and it appears here.'}</span>
       </div>
       <div className="fb-steps">
       <button className="btn small" onClick={() => act({ do: 'up' })} disabled={level === 'context'} title="One level up (say “go up”)">↑</button>

@@ -346,10 +346,14 @@ run (`conversation`, `level.delegated`, `decision.accepted`,
 on which runtime and model; the body is their instructions. `llm` agents speak
 in the transcript and propose changes like anyone else. `claude` agents run
 headless Claude Code with the tools their file allows, in the repository or in
-a jj workspace per decision; they never push. Seven come with the model: a
-security reviewer, a domain expert, a devil's advocate and an operations
-engineer (the last two off), the Specifier, an implementer (off) and a tracer
-that compares the model with the code. `speculos agents` lists them,
+a jj workspace per decision; they never push. Eight come with the model: a
+moderator, a security reviewer, a domain expert, a devil's advocate and an
+operations engineer (the last two off), the Specifier, an implementer (off)
+and a tracer that compares the model with the code. After each pause the
+moderator (`moderates: true`) picks which experts on the level's roster should
+speak, usually none: only when someone asks for one, or something just said
+raises a risk in their field that the room has not discussed. Its reasons show
+in `speculos agents`. `speculos agents` lists them,
 `speculos agents run tracer` starts one.
 
 ### Agents

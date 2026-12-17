@@ -94,6 +94,9 @@ pub struct Def {
     /// The C4 levels it takes part in; every level when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<Level>,
+    /// Picks which agents speak after a pause in the conversation, instead of all of them.
+    #[serde(default)]
+    pub moderates: bool,
     #[serde(skip)]
     pub instructions: String,
 }
@@ -230,7 +233,9 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 let level = s.level();
                 s.feature().zip(level).map(|(f, l)| f.at(l).to_vec())
             };
-            for def in load(&folder) {
+            let defs = load(&folder);
+            let mut chosen: Vec<Def> = vec![];
+            for def in defs.iter().filter(|d| !d.moderates).cloned() {
                 let wanted = match (&event.agent, event.trigger) {
                     (Some(id), _) => *id == def.id,
                     (None, Trigger::Conversation) => {
@@ -250,9 +255,18 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                     .agent_runs
                     .get(&def.id)
                     .is_some_and(|r| r.status == RunStatus::Running);
-                if !wanted || busy {
-                    continue;
+                if wanted && !busy {
+                    chosen.push(def);
                 }
+            }
+            // A moderator decides which experts the conversation needs, if any.
+            let moderator = defs.iter().find(|d| d.moderates && d.enabled);
+            if let (Some(m), None, Trigger::Conversation) = (moderator, &event.agent, event.trigger) {
+                if !chosen.is_empty() {
+                    chosen = moderate(&shared, m, &event, chosen, openrouter.clone()).await;
+                }
+            }
+            for def in chosen {
                 let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
                 tokio::spawn(async move {
                     let id = def.id.clone();
@@ -278,6 +292,45 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
     });
 }
 
+/// Asks the moderator which of the candidate agents should speak now.
+/// On any failure nobody speaks: silence is the safe default.
+async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>, openrouter: Option<(Arc<str>, String)>) -> Vec<Def> {
+    let Some((key, default)) = openrouter else { return vec![] };
+    let backend = Backend::OpenRouter {
+        key,
+        model: m.model.clone().unwrap_or(default),
+    };
+    let list: String = candidates.iter().map(|d| format!("- {}: {}. {}\n", d.id, d.name, d.role)).collect();
+    let user = format!("{}\nExperts you can call on:\n{list}", briefing(shared, event, &event.said).await);
+    let system = format!(
+        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"why\": \"one short reason\"}}. An empty route is the usual answer.",
+        m.instructions
+    );
+    let answer = match llm::complete(&backend, &system, &user).await {
+        Ok(a) => a,
+        Err(e) => {
+            shared.lock().await.agent_log(&m.id, &format!("failed: {e:#}"));
+            return vec![];
+        }
+    };
+    let json = match (answer.find('{'), answer.rfind('}')) {
+        (Some(a), Some(b)) if a < b => &answer[a..=b],
+        _ => "{}",
+    };
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let route: Vec<&str> = v["route"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let why = v["why"].as_str().unwrap_or("");
+    let picked: Vec<Def> = candidates.into_iter().filter(|d| route.contains(&d.id.as_str())).collect();
+    let names: Vec<&str> = picked.iter().map(|d| d.name.as_str()).collect();
+    let note = if names.is_empty() {
+        format!("nobody: {why}")
+    } else {
+        format!("{}: {why}", names.join(", "))
+    };
+    shared.lock().await.agent_status(&m.id, RunStatus::Done, &note);
+    picked
+}
+
 /// What the room and the model look like to an agent.
 async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let s = shared.lock().await;
@@ -297,8 +350,8 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     if !pending.is_empty() {
         out += &format!("\nPending suggestions:\n{}\n", pending.join("\n"));
     }
-    let start = s.transcript.len().saturating_sub(40);
-    let earlier: String = s.transcript[start..]
+    let said = s.session_transcript();
+    let earlier: String = said[said.len().saturating_sub(40)..]
         .iter()
         .filter(|x| !new.iter().any(|n| n.id == x.id))
         .map(|x| format!("{}: {}\n", x.speaker, x.text))
@@ -341,8 +394,9 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         (Some(a), Some(b)) if a < b => raw[a..=b].to_string(),
         _ => raw,
     };
-    let v: Value = serde_json::from_str(&content)
-        .map_err(|e| anyhow!("answer is not JSON ({e}): {}", content.chars().take(200).collect::<String>()))?;
+    // An answer in plain prose is what the agent says, with no proposals.
+    let v: Value = serde_json::from_str(&content).unwrap_or_else(|_| json!({"say": content.trim()}));
+    let content = v.to_string();
     let say = v["say"].as_str().unwrap_or("").trim().to_string();
     // One decision, or several (a code spec per component).
     let delegated = event.trigger == Trigger::LevelDelegated;

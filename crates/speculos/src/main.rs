@@ -368,6 +368,18 @@ enum Cmd {
         /// The problem and who has it
         #[arg(long)]
         why: String,
+        /// What it does
+        #[arg(long)]
+        what: Option<String>,
+    },
+    /// Change the open feature's title, why or what
+    Describe {
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        why: Option<String>,
+        #[arg(long)]
+        what: Option<String>,
     },
     /// One C4 level down, into an element or the one the last decisions are about
     Down { into: Option<String> },
@@ -948,7 +960,8 @@ async fn run() -> Result<()> {
                 None => bail!("{}", describe_error(&v)),
             }
         }
-        Cmd::Feature { title, why } => act(&ctx, json!({"do": "feature", "title": title, "why": why})).await?,
+        Cmd::Feature { title, why, what } => act(&ctx, json!({"do": "feature", "title": title, "why": why, "what": what})).await?,
+        Cmd::Describe { title, why, what } => act(&ctx, json!({"do": "describe", "title": title, "why": why, "what": what})).await?,
         Cmd::Down { into } => act(&ctx, json!({"do": "down", "into": into})).await?,
         Cmd::Up => act(&ctx, json!({"do": "up"})).await?,
         Cmd::Session { title } => act(&ctx, json!({"do": "session", "title": title})).await?,
