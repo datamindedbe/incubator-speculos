@@ -472,13 +472,7 @@ fn ship(shared: Shared, repo: PathBuf, to: String) {
                 }
             }
         };
-        // Where the Implementer built it: per feature, or per decision in older runs.
-        let base = agents_dir(&repo);
-        let dir = std::iter::once(format!("f{f:04}"))
-            .chain(numbers.iter().map(|n| format!("d{n:04}")))
-            .map(|name| base.join(name))
-            .find(|p| p.exists())
-            .unwrap_or_else(|| base.join(format!("f{f:04}")));
+        let dir = build_dir(&repo, f, &numbers);
         let dry = std::env::var_os("SPECULOS_SHIP_DRY_RUN").is_some();
         let result = tokio::task::spawn_blocking(move || ship_now(&dir, &to, f, &title, &why, dry)).await;
         let text = match result {
@@ -975,6 +969,46 @@ pub fn agent_workspace(repo: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Where the Implementer built a feature: per feature, or per decision in older runs.
+pub(crate) fn build_dir(repo: &Path, f: u32, decisions: &[u32]) -> PathBuf {
+    let base = agents_dir(repo);
+    std::iter::once(format!("f{f:04}"))
+        .chain(decisions.iter().map(|n| format!("d{n:04}")))
+        .map(|name| base.join(name))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| base.join(format!("f{f:04}")))
+}
+
+/// The code diff of the open feature: the Implementer's change, or else the
+/// repository's uncommitted code (records under speculos/ left out).
+pub(crate) fn feature_diff(repo: &Path, f: Option<(u32, Vec<u32>)>) -> (String, String) {
+    let jj = |dir: &Path, args: &[&str]| {
+        std::process::Command::new("jj")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default()
+    };
+    if let Some((f, ds)) = f {
+        let dir = build_dir(repo, f, &ds);
+        if dir.exists() {
+            let rev = if jj(&dir, &["log", "--no-graph", "-r", "@", "-T", "empty"]).trim() == "true" {
+                "@-"
+            } else {
+                "@"
+            };
+            return (format!("built in {}", dir.display()), jj(&dir, &["diff", "--git", "-r", rev]));
+        }
+    }
+    let root = jj(repo, &["root"]).trim().to_string();
+    let root = if root.is_empty() { repo.to_path_buf() } else { PathBuf::from(root) };
+    (
+        "uncommitted in the repository".into(),
+        jj(&root, &["diff", "--git", "-r", "@", "~glob:speculos/**", "~glob:**/*.c4"]),
+    )
+}
+
 fn agents_dir(repo: &Path) -> PathBuf {
     let name = repo.file_name().map_or("repo".into(), |n| n.to_string_lossy().to_string());
     repo.with_file_name(format!("{name}-agents"))
@@ -1002,7 +1036,7 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
     let mut cmd = tokio::process::Command::new("claude");
     cmd.arg("-p")
         .arg(&prompt)
-        .args(["--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk"])
+        .args(["--output-format", "stream-json", "--verbose"])
         // Your own Claude Code settings: permissions, hooks, CLAUDE.md. A tool
         // list in the agent file only adds to them.
         .args([
@@ -1093,7 +1127,7 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
 }
 
 /// PATH with this speculos binary first, so agents can run `speculos`.
-fn path_with_speculos() -> std::ffi::OsString {
+pub(crate) fn path_with_speculos() -> std::ffi::OsString {
     let mut dirs: Vec<PathBuf> = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf))

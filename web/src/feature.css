@@ -23,9 +23,13 @@
 .fb-session { color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
 .thinking { color: var(--tone-accent); animation: pulse 1s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
-.code-specs { position: absolute; right: 12px; top: 12px; bottom: 12px; width: min(460px, 45%); overflow: auto; z-index: 4; padding: 10px 14px; border-radius: var(--radius-l); background: color-mix(in srgb, var(--bg) 94%, transparent); border: 1px solid var(--line); font-size: var(--text-m); }
+.code-specs { position: absolute; right: 12px; top: 12px; bottom: 12px; width: min(960px, 72%); overflow: auto; z-index: 4; padding: 10px 14px; border-radius: var(--radius-l); background: color-mix(in srgb, var(--bg) 94%, transparent); border: 1px solid var(--line); font-size: var(--text-m); }
 .cs-head { margin-bottom: 8px; }
-.cs-spec h4 { margin: 10px 0 4px; }
-.cs-spec .status { font-weight: normal; font-size: 11px; color: var(--muted); }
+.cs-head .status { font-size: 11px; color: var(--muted); }
+.cs-file summary { cursor: pointer; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; padding: 4px 0; }
+.cs-file pre { margin: 0 0 8px; font-size: 12px; line-height: 1.45; overflow-x: auto; }
+.cs-file pre .add { background: color-mix(in srgb, #2da44e 18%, transparent); }
+.cs-file pre .del { background: color-mix(in srgb, #cf222e 16%, transparent); }
+.cs-file pre .hunk { color: var(--muted); }
 .seg.agent { background: color-mix(in srgb, var(--tone-accent) 12%, transparent); border-radius: var(--radius-s); }
 .seg.speculos { color: var(--muted); font-style: italic; }

@@ -303,6 +303,8 @@ pub enum InterpreterMode {
     Llm,
     /// Rules first, LLM for whatever rules did not understand.
     Hybrid,
+    /// One Claude Code session with your own settings hears everything and acts.
+    Claude,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1416,6 +1418,11 @@ impl Session {
     }
 
     pub fn start_agents(&self, event: crate::agents::Event) {
+        use crate::agents::Trigger;
+        // One agent does everything: only the fixed ship and restart steps run.
+        if self.settings.interpreter == InterpreterMode::Claude && !matches!(event.trigger, Trigger::Ship | Trigger::Restart) {
+            return;
+        }
         if let Some(tx) = &self.agent_tx {
             let _ = tx.send(event);
         }
@@ -1548,6 +1555,13 @@ impl Session {
         self.send(json!({"type": "segment", "segment": seg}));
 
         let mode = self.settings.interpreter;
+        // One agent does everything: nothing else acts on what was said.
+        if mode == InterpreterMode::Claude {
+            if seg.source != SPECULOS && !seg.speaker.is_empty() {
+                self.llm_pending.push(seg);
+            }
+            return true;
+        }
         // Short steering phrases act at once, without waiting for the LLM.
         if let Some(a) = steer(&seg.text) {
             if let Err(e) = self.act(a) {

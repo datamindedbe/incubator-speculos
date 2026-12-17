@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Accordion, Toggle } from 'radix-ui';
 import { api } from './api';
-import { Body } from './decisions';
 import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Session } from './types';
 import { Caret, Select } from './ui';
 import './feature.css';
@@ -198,22 +197,40 @@ function Decided({ decisions, level }: { decisions: Decision[]; level: Level }) 
   );
 }
 
-/** The code level of a component: its code specs. */
-export function CodeSpecs({ component, decisions, model }: { component: string; decisions: Decision[]; model: Model | null }) {
-  const specs = decisions.filter((d) => d.level === 'code' && d.elements.includes(component) && d.status !== 'rejected');
+/** The code level: the open feature's code diff. Refreshed while the Implementer works. */
+export function CodeSpecs({ component, model }: { component: string; decisions?: Decision[]; model: Model | null }) {
+  const [d, setD] = useState<{ from: string; diff: string } | null>(null);
+  useEffect(() => {
+    const load = () => fetch('/api/code/diff').then((r) => r.json()).then(setD).catch(() => {});
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, []);
   const name = model?.elements.find((e) => e.id === component)?.name ?? component;
+  const files = (d?.diff ?? '').split(/^(?=diff --git )/m).filter((f) => f.trim());
   return (
     <div className="code-specs">
-      <div className="cs-head">Code level of <b>{name}</b></div>
-      {specs.length === 0 && <div className="empty-hint">No code spec yet. Talk it through, or hand the code level to agents.</div>}
-      {specs.map((d) => (
-        <article key={d.number} className={`cs-spec ${d.status}`}>
-          <h4>
-            {String(d.number).padStart(4, '0')} {d.title} <span className="status">{d.status}</span>
-          </h4>
-          <Body text={d.body.split('\n## Conversation')[0]} />
-        </article>
-      ))}
+      <div className="cs-head">
+        Code of <b>{name}</b> <span className="status">{d ? `${files.length} files, ${d.from}` : 'loading…'}</span>
+      </div>
+      {d && files.length === 0 && <div className="empty-hint">No code yet. Say “build it”.</div>}
+      {files.map((f) => {
+        const lines = f.split('\n');
+        const path = lines[0].replace(/^diff --git a\/(\S+) .*/, '$1');
+        const body = lines.slice(1).filter((l) => !/^(index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(l));
+        return (
+          <details key={path} open className="cs-file">
+            <summary>{path}</summary>
+            <pre>
+              {body.map((l, k) => (
+                <div key={k} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('@@') ? 'hunk' : ''}>
+                  {l || ' '}
+                </div>
+              ))}
+            </pre>
+          </details>
+        );
+      })}
     </div>
   );
 }

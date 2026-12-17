@@ -75,7 +75,7 @@ enum Cmd {
         /// Directory with the built web UI
         #[arg(long)]
         web_dir: Option<PathBuf>,
-        /// Voice interpreter: off, rules, llm or hybrid
+        /// Voice interpreter: off, rules, llm, hybrid, or claude (one Claude Code session with your settings does everything)
         #[arg(long, default_value = "rules")]
         interpreter: String,
         /// Apply voice suggestions without review
@@ -702,7 +702,7 @@ async fn run() -> Result<()> {
             };
             let settings = state::Settings {
                 interpreter: serde_json::from_value(json!(interpreter))
-                    .map_err(|_| anyhow!("--interpreter must be off, rules, llm or hybrid"))?,
+                    .map_err(|_| anyhow!("--interpreter must be off, rules, llm, hybrid or claude"))?,
                 auto_apply,
                 ..Default::default()
             };

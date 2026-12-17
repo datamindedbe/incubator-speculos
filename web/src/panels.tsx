@@ -465,6 +465,7 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
                 { value: 'rules', label: 'rules (deterministic)' },
                 { value: 'llm', label: `LLM (${settings.offers?.llm ?? 'local'})` },
                 { value: 'hybrid', label: `rules + LLM (${settings.offers?.llm ?? 'local'})` },
+                { value: 'claude', label: 'one Claude Code agent (your settings)' },
               ]}
               onChange={(interpreter) => api.settings({ ...settings, interpreter }).catch(report)}
             />

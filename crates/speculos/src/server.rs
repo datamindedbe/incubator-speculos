@@ -96,7 +96,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     shared.lock().await.agent_tx = Some(agent_tx);
     let repo = file.parent().map(Path::to_path_buf).unwrap_or_default();
     crate::agents::spawn(shared.clone(), agent_rx, openrouter.clone(), repo);
-    spawn_llm_worker(shared.clone(), openrouter);
+    spawn_llm_worker(shared.clone(), openrouter, format!("http://127.0.0.1:{}", opts.port));
 
     let api = Router::new()
         .route("/info", get(info))
@@ -124,6 +124,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/git/log", get(git_log))
         .route("/git/model", get(git_model))
         .route("/git/diff", get(git_diff))
+        .route("/code/diff", get(code_diff))
         .route("/ws", get(ws))
         .with_state(shared.clone());
     let api = match opts.elevenlabs_key {
@@ -234,9 +235,44 @@ fn watch_file(shared: Shared, file: PathBuf) -> anyhow::Result<()> {
 
 /// Batches transcript for the LLM interpreter: waits for a pause in the
 /// conversation, then sends the recent window to the local model.
-fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
+const ROOM_PROMPT: &str = "You are the one agent in a SpeculOS design room. People talk (voice transcripts: \
+may be garbled, Dutch or English) and type. Each message gives what was said since the last one and the room \
+state. Do what people ask, right away, with your tools: the `speculos` CLI (see `speculos --help`) for the \
+model, features, decisions, levels and views; jj (never git), gh, cargo and npm for code. The repository is the \
+current directory. Build a feature yourself, in this repository. To merge: describe the change with jj, \
+move main to it and `jj git push`; `speculos ship --main` does that for a build in ../<repo>-agents/ \
+(`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
+sentences in the language spoken: what you did, or the answer. If nothing was asked of you, answer with \
+exactly -. If something cannot be done, say exactly why.";
+
+/// One turn for the room's Claude Code session, resumed across turns, with the
+/// user's own settings and permissions.
+async fn ask_claude(session: &mut Option<String>, server: &str, room: &str, said: &str) -> anyhow::Result<String> {
+    let mut cmd = tokio::process::Command::new("claude");
+    cmd.arg("-p")
+        .arg(format!("Said:\n{said}\n\nRoom now:\n{room}"))
+        .args(["--output-format", "json", "--setting-sources", "user,project,local"])
+        .args(["--append-system-prompt", ROOM_PROMPT])
+        .env("SPECULOS_SERVER", server)
+        .env("PATH", crate::agents::path_with_speculos())
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(id) = session.as_deref() {
+        cmd.args(["--resume", id]);
+    }
+    let out = cmd.output().await.map_err(|e| anyhow::anyhow!("cannot start claude: {e}"))?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .map_err(|_| anyhow::anyhow!("{}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("no answer")))?;
+    if let Some(id) = v["session_id"].as_str() {
+        *session = Some(id.to_string());
+    }
+    Ok(v["result"].as_str().unwrap_or("").trim().to_string())
+}
+
+fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, server: String) {
     tokio::spawn(async move {
         let mut context: Vec<Segment> = vec![];
+        let mut claude_session: Option<String> = None;
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             let (batch, model, backend, pending, rejected, room) = {
@@ -246,8 +282,9 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     .last()
                     .map(|l| crate::state::now_ms().saturating_sub(l.at) > 2500)
                     .unwrap_or(false);
-                if !quiet || !matches!(s.settings.interpreter, InterpreterMode::Llm | InterpreterMode::Hybrid) {
-                    if !matches!(s.settings.interpreter, InterpreterMode::Llm | InterpreterMode::Hybrid) {
+                let modes = |m| matches!(m, InterpreterMode::Llm | InterpreterMode::Hybrid | InterpreterMode::Claude);
+                if !quiet || !modes(s.settings.interpreter) {
+                    if !modes(s.settings.interpreter) {
                         s.llm_pending.clear();
                     }
                     continue;
@@ -290,6 +327,23 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     s.room(),
                 )
             };
+            if shared.lock().await.settings.interpreter == InterpreterMode::Claude {
+                let said = batch
+                    .iter()
+                    .map(|s| format!("{}: {}", s.speaker, s.text))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let reply = ask_claude(&mut claude_session, &server, &room, &said).await;
+                let mut s = shared.lock().await;
+                s.interpreting = false;
+                s.send(json!({"type": "thinking", "on": false}));
+                match reply {
+                    Ok(t) if t.is_empty() || t == "-" => {}
+                    Ok(t) => s.say(&t),
+                    Err(e) => s.say(&format!("Claude Code failed: {e:#}")),
+                }
+                continue;
+            }
             // The experts hear it at the same time as the interpreter: waiting for
             // its answer cost seconds per turn.
             shared.lock().await.start_agents(crate::agents::Event {
@@ -592,6 +646,28 @@ struct DiffQuery {
     from: Option<String>,
     #[serde(default)]
     to: Option<String>,
+}
+
+/// The open feature's code diff, for the code level.
+async fn code_diff(State(s): State<Shared>) -> Json<Value> {
+    let (repo, f) = {
+        let s = s.lock().await;
+        let f = s.feature().map(|f| {
+            (
+                f.number,
+                s.decisions
+                    .iter()
+                    .filter(|d| d.feature == Some(f.number))
+                    .map(|d| d.number)
+                    .collect(),
+            )
+        });
+        (s.file.parent().map(Path::to_path_buf).unwrap_or_default(), f)
+    };
+    let (from, diff) = tokio::task::spawn_blocking(move || crate::agents::feature_diff(&repo, f))
+        .await
+        .unwrap_or_default();
+    Json(json!({"from": from, "diff": diff}))
 }
 
 async fn git_diff(State(s): State<Shared>, Query(q): Query<DiffQuery>) -> Response {

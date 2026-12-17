@@ -269,7 +269,7 @@ export interface AgentInfo {
 }
 
 export interface Settings {
-  interpreter: 'off' | 'rules' | 'llm' | 'hybrid';
+  interpreter: 'off' | 'rules' | 'llm' | 'hybrid' | 'claude';
   autoApply: boolean;
   ollamaUrl: string;
   ollamaModel: string;

@@ -40,7 +40,7 @@ People talk to you from the speculOS web app while they look at the diagrams.
 
 - Use the speculos skill. Read the model with \`speculos show\` and \`speculos lint\` before changing it.
 - Change the model only with the \`speculos\` CLI. Changes appear live in every browser and can be undone.
-- Run one plain \`speculos\` command per shell call, from the current directory: no \`cd\`, pipes or heredocs (they are refused). Pass operations to \`speculos apply\` as one single-quoted JSON argument.
+- Do what people ask, right away. You may also write code (jj, never git), build, and merge: \`speculos ship --main\`, or describe the change with jj, move main and \`jj git push\`. \`speculos restart\` rebuilds and restarts the server.
 - The model file is ${info.file}. Never edit it directly.
 - When the user refers to "this" or "the selected element", use the app context you are given.
 - After a change, call the \`show\` tool once, as your last step, to open the view and select what you changed.
@@ -52,7 +52,7 @@ const agent = new ClaudeAgentAdapter({
   description: 'Reads and changes the speculOS architecture model',
   model,
   systemPrompt,
-  cwd: workdir,
+  cwd: repo,
   env: {
     ...process.env,
     PATH: `${bin}:${process.env.PATH ?? ''}`,
@@ -61,11 +61,8 @@ const agent = new ClaudeAgentAdapter({
   },
   plugins: [{ type: 'local', path: repo, skipMcpDiscovery: true }],
   skills: ['speculos:speculos'],
-  tools: ['Bash', 'Read', 'Grep', 'Glob', 'Skill'],
-  // Only these run; anything else is denied without asking (there is nobody
-  // to ask). Bash is limited to the speculos CLI, reads to the model folder.
-  allowedTools: ['Bash(speculos:*)', `Read(/${workdir}/**)`, `Grep(/${workdir}/**)`, `Glob(/${workdir}/**)`],
-  permissionMode: 'dontAsk',
+  // Your own Claude Code settings: permissions, permission mode, hooks, CLAUDE.md.
+  settingSources: ['user', 'project', 'local'],
   permissionPrompts: 'none',
 });
 
