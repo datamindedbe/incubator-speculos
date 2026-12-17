@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connect, type ServerMessage } from '../api';
 import { voice as moderatorVoice } from '../tts';
-import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Segment, type Settings } from '../types';
+import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Segment, type Settings, type Track } from '../types';
 import { Icon } from './faces';
 import { Home } from './home';
 import { MonitorPage } from './more';
@@ -15,6 +15,8 @@ export interface Live {
   settings: Settings | null;
   features: Feature[];
   decisions: Decision[];
+  /** Tracks of features, with their artifacts. */
+  tracks: Track[];
   transcript: Segment[];
   agents: AgentInfo[];
   model: Model | null;
@@ -60,6 +62,7 @@ export default function FlowApp() {
     settings: null,
     features: [],
     decisions: [],
+    tracks: [],
     transcript: [],
     agents: [],
     model: null,
@@ -92,6 +95,7 @@ export default function FlowApp() {
             settings: m.settings,
             transcript: m.transcript,
             decisions: m.decisions ?? [],
+            tracks: m.tracks?.tracks ?? [],
             features: m.features ?? [],
             model: m.state.model,
             modelVersion: m.state.version,
@@ -103,6 +107,9 @@ export default function FlowApp() {
           break;
         case 'features':
           patch({ features: m.features });
+          break;
+        case 'tracks':
+          patch({ tracks: m.tracks });
           break;
         case 'decisions':
           patch({ decisions: m.decisions });

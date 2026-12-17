@@ -6,6 +6,7 @@ import { api, report } from '../api';
 import { levelOfView } from '../floors';
 import { voice, type Speaking } from '../tts';
 import type { Feature, Level, ModeratorStyle, Segment } from '../types';
+import { TRACK_LEVELS } from '../types';
 import { startVoice, type VoiceSession } from '../voice';
 import { ARCH_FLOORS, ArchPanel } from './arch';
 import { RolesList } from './roles';
@@ -98,6 +99,7 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
             <WhoCard f={f} level={level} me={me} live={live} />
             <GateCard f={f} level={level} floors={floors} isRoom={isRoom} onOpen={() => setGate(true)} />
             <DecisionsCard f={f} live={live} />
+            <ArtifactsCard f={f} level={level} live={live} />
             <RulesShield f={f} live={live} />
           </aside>
         </div>
@@ -645,6 +647,42 @@ function NeedItem({ f, what, needed, level, disabled }: { f: Feature; what: stri
         )}
       </div>
     </li>
+  );
+}
+
+/** The artifacts of this feature's track on this floor: screenshots, videos, ERD and code diffs, by C4 node. */
+function ArtifactsCard({ f, level, live }: { f: Feature; level: Level; live: Live }) {
+  const t = live.tracks.find((t) => t.feature === f.number);
+  if (!t || !(TRACK_LEVELS as string[]).includes(level)) return null;
+  const arts = t.artifacts.filter((a) => a.level === level);
+  const name = (id: string) => live.model?.elements.find((e) => e.id === id)?.name ?? id;
+  return (
+    <div className="fw-card fw-box">
+      <div className="fw-label">Artifacts</div>
+      {!arts.length && <p className="fw-muted">None on this floor yet.</p>}
+      <ul className="fw-decs">
+        {[...arts].reverse().map((a) => (
+          <li key={a.number}>
+            <span className="fw-drlabel">{a.kind.replace('-', ' ')}</span>
+            <div className="fw-xx">
+              <b>{a.title}</b>
+              <div className="fw-muted fw-small">
+                on {name(a.node)} · {a.by}
+                {a.unblocks ? ` · for DR-${a.unblocks}` : ''}
+              </div>
+              {a.kind === 'screenshot' && /^(https?:|\/|data:)/.test(a.source) ? (
+                <img src={a.source} alt={a.title} style={{ maxWidth: '100%', borderRadius: 6, marginTop: 4 }} />
+              ) : (
+                <code className="fw-small" style={{ wordBreak: 'break-all' }}>{a.source}</code>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <a className="fw-link" href={`#/room/${t.number}/${level}`}>
+        Open in the room
+      </a>
+    </div>
   );
 }
 

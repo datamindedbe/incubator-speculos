@@ -550,6 +550,7 @@ export interface RuleInfo {
 
 /* Tracks (crates/speculos-core/src/track.rs): a feature implemented stage by stage. */
 export type TrackLevel = 'context' | 'container' | 'component' | 'code';
+export const TRACK_LEVELS: TrackLevel[] = ['context', 'container', 'component', 'code'];
 export type GateKind = 'stakeholders' | 'proposals' | 'decisions' | 'spec';
 export type GateState = 'open' | 'active' | 'passed';
 export interface Ticket { key: string; title: string; body?: string; url?: string }
