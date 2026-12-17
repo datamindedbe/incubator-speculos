@@ -1,0 +1,7 @@
+{
+  "metadata": {
+    "description": "Speculos builds a shared understanding of software architecture. A typed, C4-based model is the single source of truth; people change it by talking, agents change it through a skill, and everyone sees the same live diagrams."
+  },
+  "name": "speculos",
+  "title": "Speculos"
+}

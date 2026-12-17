@@ -1,0 +1,417 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  speculos = system "Speculos" {
+    description "Keeps a typed architecture model and turns speech, agent edits and clicks into consistent, live C4 views"
+    metadata {
+      team "Speculos"
+    }
+    cli = container "speculos CLI" {
+      description "Commands for people and agents: show, add, relate, apply, say, lint, export"
+      technology "Rust, clap"
+      metadata {
+        archetype "cli"
+        context "agents"
+      }
+    }
+    server = container "speculos server" {
+      description "Owns the live session: applies operations, keeps undo history, watches the model file, interprets the transcript and pushes updates to every client"
+      technology "Rust, axum, tokio"
+      metadata {
+        archetype "service"
+        context "modelling"
+      }
+      server-api = component "HTTP API" {
+        description "Model, ops, views, export, transcript, suggestions and settings endpoints"
+        technology "axum"
+        metadata {
+          archetype "controller"
+        }
+      }
+      server-hub = component "Live hub" {
+        description "Pushes model, transcript, suggestion and navigation events to every client"
+        technology "axum WebSocket, tokio broadcast"
+        metadata {
+          archetype "controller"
+        }
+      }
+      server-session = component "Session" {
+        description "Current model, undo/redo, transcript, suggestion queue and settings"
+        technology "Rust"
+        metadata {
+          archetype "store"
+          context "conversation"
+        }
+      }
+      server-watch = component "File watcher" {
+        description "Reloads the model when an agent or editor changes the file"
+        technology "notify"
+        metadata {
+          archetype "adapter"
+        }
+      }
+      server-llm = component "LLM interpreter" {
+        description "Batches the conversation, asks a language model (on OpenRouter, or a local Ollama) for operations and validates them"
+        technology "reqwest"
+        metadata {
+          archetype "adapter"
+          context "conversation"
+        }
+      }
+      server-git = component "Git adapter" {
+        description "Reads the history of the model file; in remote mode commits, pulls and pushes it"
+        technology "git CLI"
+        metadata {
+          archetype "adapter"
+        }
+      }
+      server-scribe = component "Scribe relay" {
+        description "Relays a room microphone to ElevenLabs Scribe and adds each speaker turn to the transcript"
+        technology "Rust, tokio-tungstenite"
+        metadata {
+          archetype "adapter"
+          context "conversation"
+        }
+      }
+    }
+    core = container "speculos-core" {
+      description "Deterministic heart: metamodel, operations, name resolution, views with roll-up, lint, exports and the rule-based voice interpreter"
+      technology "Rust"
+      metadata {
+        archetype "library"
+        context "modelling"
+      }
+      core-model = component "Metamodel" {
+        description "Kinds, archetypes, status, interaction styles, flows"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-format = component "YAML import" {
+        description "Reads the old speculos.yaml format so `speculos convert` can move a model to LikeC4 files"
+        technology "Rust, serde_yaml"
+        metadata {
+          archetype "module"
+          status "deprecated"
+        }
+      }
+      core-ops = component "Operations" {
+        description "Atomic batches of add/update/remove/relate/move/flow with nesting rules"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-resolve = component "Name resolver" {
+        description "Maps spoken or typed names to element ids"
+        technology "Rust, strsim"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-view = component "View engine" {
+        description "Landscape, context, container and component views as queries, with relationship roll-up and as-is/to-be lenses"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-lint = component "Linter" {
+        description "Orphans, missing labels and technology, unknown types, status mismatches, unmodelled flow steps"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-interpret = component "Rule interpreter" {
+        description "Deterministic grammar that turns utterances into operations or navigation"
+        technology "Rust"
+        metadata {
+          archetype "module"
+          context "conversation"
+        }
+      }
+      core-export = component "Exporters" {
+        description "Outline for agents, Mermaid C4 and Structurizr DSL"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-domain = component "Domain" {
+        description "Bounded contexts, the context map and the ubiquitous language: define, relate and translate terms"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-owl = component "OWL" {
+        description "Exports the ubiquitous language as OWL/SKOS Turtle, one ontology per bounded context, and imports ontologies as terms"
+        technology "Rust, oxttl"
+        metadata {
+          archetype "adapter"
+        }
+      }
+      core-diff = component "Model diff" {
+        description "Compares two models: added, removed and changed elements, relationships, flows, contexts and terms"
+        technology "Rust"
+        metadata {
+          archetype "module"
+        }
+      }
+      core-likec4 = component "LikeC4 format" {
+        description "Reads and writes the model as LikeC4 files: a file per system, context and flow, extra fields in metadata, blocks it does not know kept as written"
+        technology "Rust"
+        metadata {
+          archetype "module"
+          context "modelling"
+        }
+      }
+    }
+    web = container "Web app" {
+      description "Lays out and renders views, lets people inspect and edit, captures microphones and shows live captions and suggestions"
+      technology "React, TypeScript, ELK"
+      metadata {
+        archetype "webapp"
+        context "visualization"
+      }
+      web-canvas = component "Canvas" {
+        description "Archetype shapes, boundaries, orthogonal edges, pan and zoom, flow playback"
+        technology "React, SVG"
+        metadata {
+          archetype "ui"
+        }
+      }
+      web-layout = component "Layout" {
+        description "Deterministic layered layout with nested boundaries"
+        technology "elkjs"
+        metadata {
+          archetype "module"
+        }
+      }
+      web-inspector = component "Inspector" {
+        description "Edit an element, browse the outline, see lint issues"
+        technology "React"
+        metadata {
+          archetype "ui"
+        }
+      }
+      web-voice = component "Voice panel" {
+        description "Joins a session with a microphone, shows captions and the suggestion queue"
+        technology "React, AudioWorklet"
+        metadata {
+          archetype "ui"
+          context "conversation"
+        }
+      }
+      web-language = component "Language panel" {
+        description "Glossary per bounded context: search, define and edit terms"
+        technology "React"
+        metadata {
+          archetype "ui"
+          context "modelling"
+        }
+      }
+      web-history = component "History panel" {
+        description "Git history of the model: open a past commit read-only and see what changed"
+        technology "React"
+        metadata {
+          archetype "ui"
+        }
+      }
+      chat-panel = component "Chat panel" {
+        description "The agent chat: sends messages and what the user is looking at, and lets the agent open views and select elements"
+        technology "React, CopilotKit"
+        metadata {
+          archetype "ui"
+          context "agents"
+        }
+      }
+    }
+    voice = container "Voice service" {
+      description "Local speech pipeline: voice activity detection, transcription and speaker identification for many concurrent audio sources"
+      technology "Python, sherpa-onnx"
+      metadata {
+        archetype "service"
+        context "speech"
+      }
+      voice-ws = component "Audio endpoint" {
+        description "One connection per audio source; personal or room mode"
+        technology "websockets"
+        metadata {
+          archetype "controller"
+        }
+      }
+      voice-vad = component "Voice activity detector" {
+        description "Cuts each audio stream into utterances"
+        technology "Silero VAD"
+        metadata {
+          archetype "module"
+        }
+      }
+      voice-asr = component "Speech recognizer" {
+        description "Transcribes utterances on a thread pool so sources are processed in parallel"
+        technology "Moonshine / Whisper / Parakeet via sherpa-onnx"
+        metadata {
+          archetype "worker"
+        }
+      }
+      voice-speakers = component "Speaker registry" {
+        description "Online clustering of voice embeddings into named or numbered speakers"
+        technology "speaker embeddings, numpy"
+        metadata {
+          archetype "module"
+        }
+      }
+      voice-forward = component "Transcript forwarder" {
+        description "Posts attributed segments to the speculos server"
+        technology "HTTP"
+        metadata {
+          archetype "adapter"
+        }
+      }
+    }
+    model-file = container "Model folder" {
+      description "speculos/: the architecture model as LikeC4 .c4 files, one per system, bounded context and flow; reviewable in pull requests and readable by LikeC4 tools"
+      technology "LikeC4"
+      metadata {
+        archetype "file"
+        context "modelling"
+      }
+    }
+    transcript = container "Transcript log" {
+      description ".speculos/transcript.jsonl: everything that was said, by whom"
+      technology "JSON Lines"
+      metadata {
+        archetype "file"
+        context "conversation"
+      }
+    }
+    skill = container "Agent skill" {
+      description "Teaches agents the metamodel and the CLI workflow"
+      technology "Markdown (SKILL.md)"
+      metadata {
+        archetype "file"
+        context "agents"
+      }
+    }
+    chat-agent = container "Chat agent" {
+      description "Answers questions and changes the model from the web chat. Speaks AG-UI to the browser, loads the speculos skill and edits through the CLI"
+      technology "TypeScript, Claude Agent SDK, CopilotKit runtime"
+      metadata {
+        archetype "service"
+        context "agents"
+      }
+    }
+  }
+  speculos.cli -> speculos.core.core-ops "Builds and applies operations" {
+    technology "Rust crate"
+  }
+  speculos.cli -> speculos.core.core-export "Prints outlines and exports" {
+    technology "Rust crate"
+  }
+  speculos.cli -> speculos.server.server-api "Sends operations when a server runs" {
+    technology "JSON/HTTP"
+  }
+  speculos.cli -> speculos.model-file "Edits directly when offline" {
+    technology "LikeC4"
+  }
+  speculos.web.web-voice -> speculos.voice.voice-ws "Streams 16 kHz audio" {
+    technology "WebSocket"
+  }
+  speculos.web.web-canvas -> speculos.server.server-api "Fetches views, applies edits" {
+    technology "JSON/HTTP"
+  }
+  speculos.server.server-hub -[async]-> speculos.web.web-canvas "Pushes model and navigation events" {
+    technology "WebSocket"
+  }
+  speculos.server.server-hub -[async]-> speculos.web.web-voice "Pushes captions and suggestions" {
+    technology "WebSocket"
+  }
+  speculos.web.web-canvas -> speculos.web.web-layout "Lays out views"
+  speculos.server.server-api -> speculos.server.server-session "Reads and changes"
+  speculos.server.server-session -[async]-> speculos.server.server-hub "Broadcasts changes"
+  speculos.server.server-session -> speculos.core.core-ops "Applies operation batches"
+  speculos.server.server-session -> speculos.core.core-interpret "Interprets new transcript segments"
+  speculos.server.server-api -> speculos.core.core-view "Computes views"
+  speculos.server.server-session -> speculos.model-file "Saves atomically" {
+    technology "LikeC4"
+  }
+  speculos.server.server-session -> speculos.transcript "Appends segments" {
+    technology "JSONL"
+  }
+  speculos.server.server-watch -> speculos.model-file "Watches for external edits" {
+    technology "inotify / FSEvents"
+  }
+  speculos.server.server-watch -> speculos.server.server-session "Reloads the model"
+  speculos.server.server-session -[async]-> speculos.server.server-llm "Queues free-form conversation"
+  speculos.server.server-llm -> ollama "Asks for operations" {
+    technology "HTTP, JSON mode"
+  }
+  speculos.server.server-llm -> speculos.core.core-ops "Validates proposed operations"
+  speculos.core.core-ops -> speculos.core.core-resolve "Resolves references"
+  speculos.core.core-ops -> speculos.core.core-model "Changes"
+  speculos.core.core-format -> speculos.core.core-model "Serializes"
+  speculos.core.core-view -> speculos.core.core-model "Queries"
+  speculos.core.core-lint -> speculos.core.core-model "Checks"
+  speculos.core.core-export -> speculos.core.core-view "Renders views"
+  speculos.server.server-api -> speculos.core.core-lint "Reports issues"
+  speculos.voice.voice-ws -> speculos.voice.voice-vad "Feeds audio frames"
+  speculos.voice.voice-vad -[async]-> speculos.voice.voice-asr "Hands over utterances"
+  speculos.voice.voice-asr -> speculos.voice.voice-forward "Emits text"
+  speculos.voice.voice-forward -[async]-> speculos.server.server-api "Posts attributed segments" {
+    technology "JSON/HTTP"
+  }
+  speculos.voice.voice-asr -> speculos.voice.voice-speakers "Identifies who spoke"
+  speculos.core.core-interpret -> speculos.core.core-resolve "Matches spoken names"
+  speculos.web.web-inspector -> speculos.server.server-api "Applies edits" {
+    technology "JSON/HTTP"
+  }
+  speculos.web.web-voice -> speculos.web.web-inspector "Shows suggestions next to the model"
+  speculos.core.core-ops -> speculos.core.core-domain "Applies domain operations"
+  speculos.core.core-owl -> speculos.core.core-model "Maps terms to classes"
+  speculos.core.core-lint -> speculos.core.core-domain "Checks the language"
+  speculos.web.web-language -> speculos.server.server-api "Defines terms" {
+    technology "HTTP/JSON"
+  }
+  speculos.cli -> speculos.core.core-owl "Exports and imports ontologies"
+  speculos.server.server-api -> speculos.server.server-git "Reads revisions" {
+    technology "Rust"
+  }
+  speculos.server.server-api -> speculos.core.core-diff "Compares revisions" {
+    technology "Rust crate"
+  }
+  speculos.server.server-git -> git "Reads history; commits, pulls and pushes in remote mode" {
+    technology "git CLI"
+  }
+  speculos.web.web-history -> speculos.server.server-api "Fetches history and diffs" {
+    technology "JSON/HTTP"
+  }
+  speculos.web.chat-panel -> speculos.chat-agent "Sends messages and app context" {
+    technology "AG-UI over SSE"
+  }
+  speculos.chat-agent -> speculos.cli "Reads and changes the model with" {
+    technology "shell"
+  }
+  speculos.chat-agent -> speculos.skill "Follows" {
+    technology "Agent SDK plugin"
+  }
+  speculos.chat-agent -> speculos.server.server-api "Reads the model file path from" {
+    technology "JSON/HTTP"
+  }
+  speculos.server.server-session -> speculos.core.core-likec4 "Reads and writes the model folder with"
+  speculos.cli -> speculos.core.core-format "Converts old YAML models with"
+  speculos.server.server-llm -> openrouter "Asks for operations" {
+    technology "HTTPS, JSON mode"
+  }
+  speculos.web.web-voice -> speculos.server.server-scribe "Streams 16 kHz audio" {
+    technology "WebSocket"
+  }
+  speculos.server.server-scribe -> elevenlabs "Streams audio, receives speaker turns" {
+    technology "WebSocket"
+  }
+  speculos.server.server-scribe -> speculos.server.server-session "Adds speaker turns to the transcript"
+  speculos.chat-agent -> claude-api "Runs the agent loop on" {
+    technology "HTTPS"
+  }
+}

@@ -55,8 +55,11 @@ pub fn log(file: &Path, limit: usize) -> Vec<Commit> {
     let n = limit.to_string();
     let format = "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s";
     // `--follow` works for one file only.
+    // A folder includes the `speculos.yaml` it was converted from, so the
+    // history goes back past `speculos convert`.
+    let legacy = format!("../{}", crate::workspace::DEFAULT_FILE);
     let args: Vec<&str> = if file.is_dir() {
-        vec!["log", "-n", &n, format, "--", &name]
+        vec!["log", "-n", &n, format, "--", &name, &legacy]
     } else {
         vec!["log", "-n", &n, "--follow", format, "--", &name]
     };
@@ -230,6 +233,30 @@ mod tests {
         run(dir, &["init", "-q", "-b", "main"]).unwrap();
         run(dir, &["config", "user.email", "t@t"]).unwrap();
         run(dir, &["config", "user.name", "t"]).unwrap();
+    }
+
+    #[test]
+    fn folder_history_reaches_back_to_the_yaml_it_was_converted_from() {
+        let tmp = std::env::temp_dir().join(format!("speculos-git-convert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        repo(&tmp);
+        let (yaml, dir) = (tmp.join("speculos.yaml"), tmp.join("speculos"));
+        std::fs::write(&yaml, "name: old\n").unwrap();
+        run(&tmp, &["add", "."]).unwrap();
+        run(&tmp, &["commit", "-qm", "yaml"]).unwrap();
+        let first = run(&tmp, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+
+        crate::workspace::save(&dir, &speculos_core::Model::new("new")).unwrap();
+        std::fs::remove_file(&yaml).unwrap();
+        run(&tmp, &["add", "-A"]).unwrap();
+        run(&tmp, &["commit", "-qm", "convert"]).unwrap();
+
+        let subjects: Vec<_> = log(&dir, 10).into_iter().map(|c| c.subject).collect();
+        assert_eq!(subjects, ["convert", "yaml"]);
+        assert_eq!(crate::workspace::load_at(&dir, &first).unwrap().name, "old");
+        assert_eq!(crate::workspace::load_at(&dir, "HEAD").unwrap().name, "new");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

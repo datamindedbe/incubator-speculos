@@ -1,0 +1,51 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  visualization = context "Visualization" {
+    description "Laying out and drawing views so that people build a stable mental map"
+    diagram = term "Diagram" {
+      description "A view laid out and drawn: shapes by archetype, nested boundaries, orthogonal edges."
+      metadata {
+        termKind "read-model"
+      }
+    }
+    shape_ = term "Shape" {
+      description "How a node is drawn, chosen by its archetype or term kind: cylinder, pipe, browser window, sticky note."
+      metadata {
+        id "visualization.shape"
+        termKind "value-object"
+      }
+    }
+    layout = term "Layout" {
+      description "Deterministic placement of shapes and routing of edges (ELK layered), so the same model always gives the same picture."
+      metadata {
+        termKind "service"
+      }
+    }
+    boundary = term "Boundary" {
+      description "An open frame drawn around the children of an expanded element, a bounded context or an aggregate."
+      metadata {
+        termKind "value-object"
+      }
+    }
+    flow-playback = term "Flow Playback" {
+      description "Highlight the steps of a flow one by one on whatever view is open."
+      metadata {
+        termKind "policy"
+      }
+    }
+  }
+  visualization.diagram -> visualization.shape_ "contains" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  visualization.diagram -> visualization.boundary "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  visualization.diagram -[mapsTo]-> modelling.view_
+  visualization.diagram -[implementedBy]-> speculos.web.web-canvas
+  visualization.shape_ -[mapsTo]-> modelling.archetype
+  visualization.layout -[implementedBy]-> speculos.web.web-layout
+}

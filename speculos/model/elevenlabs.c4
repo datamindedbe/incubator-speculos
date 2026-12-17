@@ -1,0 +1,9 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  elevenlabs = system "ElevenLabs Scribe" {
+    description "Cloud speech to text with live speaker diarization (Scribe v3 Live)"
+    metadata {
+      external "true"
+    }
+  }
+}

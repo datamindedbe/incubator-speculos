@@ -1,0 +1,10 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  developer = person "Developer" {
+    description "Works in the codebase with a coding agent and reads the diagrams"
+  }
+  developer -> agent "Asks to document or change the architecture"
+  developer -> speculos.web.web-canvas "Reads diagrams" {
+    technology "HTTPS"
+  }
+}

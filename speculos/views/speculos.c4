@@ -1,0 +1,33 @@
+// Written by speculos. It rewrites this file on every save; put your own views in another file.
+views {
+  view index {
+    title "System landscape"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+  view speculos of speculos {
+    title "Speculos"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+  view speculos_server of speculos.server {
+    title "speculos server"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+  view speculos_core of speculos.core {
+    title "speculos-core"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+  view speculos_web of speculos.web {
+    title "Web app"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+  view speculos_voice of speculos.voice {
+    title "Voice service"
+    include *
+    exclude element.kind = context, element.kind = term
+  }
+}

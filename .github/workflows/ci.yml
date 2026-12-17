@@ -23,11 +23,10 @@ jobs:
           node-version: 22
       - name: LikeC4 accepts the folders speculos writes
         run: |
-          for f in examples/likec4-sample.yaml speculos.yaml; do
-            out="$RUNNER_TEMP/$(basename "$f" .yaml)"
-            cargo run -q -- convert -f "$f" --out "$out" --offline
-            npx -y likec4@1.61.1 validate "$out"
-          done
+          out="$RUNNER_TEMP/likec4-sample"
+          cargo run -q -- convert -f examples/likec4-sample.yaml --out "$out" --offline
+          npx -y likec4@1.61.1 validate "$out"
+          npx -y likec4@1.61.1 validate speculos
 
   web:
     runs-on: ubuntu-latest

@@ -1,0 +1,13 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  agent = system "Coding agent" {
+    description "Claude Code or another agent that follows the speculos skill"
+    metadata {
+      external "true"
+    }
+  }
+  agent -> speculos.skill "Follows"
+  agent -> speculos.cli "Reads and edits the model" {
+    technology "shell"
+  }
+}

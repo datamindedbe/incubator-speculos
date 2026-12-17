@@ -1,0 +1,9 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  ollama = system "Ollama" {
+    description "Optional local LLM runtime used to interpret free-form discussion"
+    metadata {
+      external "true"
+    }
+  }
+}

@@ -2069,12 +2069,29 @@ mod tests {
         assert_eq!(paths, ["model/shop.c4"]);
     }
 
+    /// The repo's own model folder: it reads, and writing it back changes no file.
     #[test]
-    fn repo_model_round_trips() {
-        let m = crate::format::parse_yaml(include_str!("../../../speculos.yaml")).unwrap();
-        let files = folder(&m);
-        assert!(same_model(&m, &read(&files).unwrap()));
-        assert!(write(&read(&files).unwrap(), &files).unwrap().is_empty());
+    fn repo_model_folder_writes_back_unchanged() {
+        fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    walk(root, &path, out);
+                    continue;
+                }
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                if is_source(&rel) || rel == CONFIG {
+                    out.push((rel, std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../speculos");
+        let mut files = vec![];
+        walk(&root, &root, &mut files);
+        files.sort();
+        let m = read(&files).unwrap();
+        assert!(m.elements.len() > 40, "read {} elements", m.elements.len());
+        assert!(write(&m, &files).unwrap().is_empty());
     }
 
     #[test]

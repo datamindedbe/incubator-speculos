@@ -3,8 +3,8 @@
 **A shared understanding of software architecture, built by talking, by agents and by hand.**
 
 speculos keeps a typed, C4-based architecture model **and its domain model**
-(bounded contexts, context map, ubiquitous language) in a plain
-`speculos.yaml` next to your code, and turns it into live, consistently
+(bounded contexts, context map, ubiquitous language) in a folder of plain
+[LikeC4](https://likec4.dev) files next to your code, and turns it into live, consistently
 laid-out diagrams.
 Everyone in a design session sees the same picture while it changes:
 
@@ -16,7 +16,7 @@ Everyone in a design session sees the same picture while it changes:
 
 ![Speculos documenting itself: the containers of Speculos](docs/hero.png)
 
-*The screenshots are speculos documenting itself: [`speculos.yaml`](speculos.yaml)
+*The screenshots are speculos documenting itself: [`speculos/`](speculos)
 in this repository is the architecture of speculos, built with its own CLI.*
 
 ## More structure than C4
@@ -194,7 +194,7 @@ speculos serve
 
 ### Git
 
-`speculos.yaml` is a plain file, so you version it with the rest of your code.
+The `speculos/` folder is plain text, so you version it with the rest of your code.
 The **changes** button in the top bar draws the uncommitted edits on the
 diagram, at every level: added boxes and lines are green, changed ones amber,
 removed ones stay in place in red. A box whose lower levels changed shows how
@@ -217,7 +217,7 @@ To keep the model in a remote repository instead of a local checkout:
 
 ```bash
 speculos serve --repo git@github.com:acme/architecture.git \
-  [--branch main] [--file arch/speculos.yaml] [--checkout ~/arch]
+  [--branch main] [--file arch/speculos] [--checkout ~/arch]
 ```
 
 speculos clones the repository (by default into `~/.cache/speculos/`), commits
@@ -304,7 +304,7 @@ speculos”* or *“update the model with what we decided in the meeting”*. Th
 skill teaches the metamodel and the CLI workflow. Agents read with
 `speculos show` and write atomic batches with `speculos apply`. If a server is
 running, changes appear live in every browser; otherwise the file is edited
-directly (the server also picks up direct edits to `speculos.yaml`).
+directly (the server also picks up direct edits to the `.c4` files).
 
 ### Chat
 
@@ -346,7 +346,7 @@ your Claude Code login.
 ## CLI
 
 ```text
-speculos init [--example]                    create speculos.yaml
+speculos init [--example]                    create a speculos/ folder
 speculos convert [--out DIR]                 write the model as a folder of LikeC4 files
 speculos serve [--port 4321] [--interpreter rules|llm|hybrid|off] [--auto-apply]
 speculos show                                outline of the model (ids included)
@@ -366,84 +366,18 @@ speculos import owl <file.ttl> [--context C] [--dry-run]
 speculos apply '<json ops>' | -              atomic batch (see skills/speculos/SKILL.md)
 speculos say "<sentence>" [--apply]          try the voice interpreter
 speculos transcript | suggestions | accept <id> | reject <id> | undo | redo
-speculos export yaml|json|outline|glossary|owl|mermaid|structurizr [--view V] [-o file]
+speculos export json|outline|glossary|owl|mermaid|structurizr [--view V] [-o file]
 speculos skill install|print
 ```
 
 References accept ids or names (`"order service"`, `order-service`).
 
-## The model file
+## The model folder
 
-```yaml
-name: Shop
-elements:
-- id: shop
-  kind: system
-  name: Shop
-  children:
-  - id: order-service
-    kind: container
-    name: Order Service
-    type: service
-    technology: Go
-    team: Checkout
-    description: Takes and tracks orders
-    context: sales
-  - id: orders-db
-    kind: container
-    name: Orders DB
-    type: database
-    technology: PostgreSQL
-    icon: postgresql     # optional: picked from technology anyway; or an image URL
-relationships:
-- from: order-service
-  to: orders-db
-  label: Stores orders
-  technology: SQL
-flows: []
-contexts:
-- id: sales
-  name: Sales
-  type: core
-  terms:
-  - name: Order
-    kind: aggregate
-    definition: A customer's request to buy products
-    avoid:
-    - basket
-    relations:
-    - verb: contains
-      to: sales.order-line
-      cardinality: 1..*
-    implementedBy:
-    - order-service
-  - name: Order Line
-    kind: entity
-    aggregate: sales.order
-    definition: One product and quantity in an order
-- id: payments
-  name: Payments
-  type: generic
-contextMap:
-- upstream: sales
-  downstream: payments
-  patterns:
-  - open-host-service
-```
-
-The file is nested for readability, written in a stable order, and is meant to
-be reviewed in pull requests.
-
-### As LikeC4 files
-
-The model can also live in a folder of [LikeC4](https://likec4.dev) files, so
-edits to different systems land in different files, and the LikeC4 VS Code
-extension checks names across files while you edit by hand.
-
-```text
-speculos convert [--out speculos/]   write the folder; the YAML file is left in place
-speculos serve -f speculos/          or run commands from the folder's parent
-```
+The model is a folder of [LikeC4](https://likec4.dev) files next to your code.
+Edits to different systems land in different files, every file is written in
+a stable order for review in pull requests, and the LikeC4 VS Code extension
+checks names across files while you edit by hand.
 
 ```text
 speculos/
@@ -507,6 +441,19 @@ model {
 - Logos: LikeC4 has its own icon set. A logo it does not have is kept in
   `metadata { logo }` and shown by speculos only.
 
+### Older models in `speculos.yaml`
+
+A single `speculos.yaml` file is the previous format and is deprecated.
+speculos still reads and saves it, and says so on every command. Move it over
+once:
+
+```text
+speculos convert [--out speculos/]   write the folder and check it reads back as the same model
+```
+
+Then delete `speculos.yaml`. The history in the UI still reaches back past the
+conversion: older commits are read from the YAML file.
+
 ## Development
 
 ```bash
@@ -516,7 +463,7 @@ cargo test                      # core, CLI and server
 ```
 
 Speculos is developed with speculos: when you change the architecture, update
-[`speculos.yaml`](speculos.yaml) (`speculos lint` must stay clean; CI checks it).
+the [`speculos/`](speculos) folder (`speculos lint` must stay clean; CI checks it).
 
 ## Status and roadmap
 

@@ -1,0 +1,9 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  participant = person "Meeting participant" {
+    description "Discusses the architecture out loud, from a laptop or around a room microphone"
+  }
+  participant -> speculos.web.web-voice "Speaks and reviews suggestions" {
+    technology "Browser microphone"
+  }
+}

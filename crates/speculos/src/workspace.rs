@@ -4,8 +4,10 @@ use anyhow::{bail, Context, Result};
 use speculos_core::{format, likec4, Model};
 use std::path::{Path, PathBuf};
 
+/// The deprecated single-file YAML model. Still read and written, so old
+/// models keep working until `speculos convert` moves them to a folder.
 pub const DEFAULT_FILE: &str = "speculos.yaml";
-/// A model stored as a folder of LikeC4 files.
+/// A model stored as a folder of LikeC4 files: the format for new models.
 pub const DEFAULT_DIR: &str = "speculos";
 
 /// True when `path` is a model folder rather than one file. A path that does
@@ -15,24 +17,32 @@ pub fn is_folder(path: &Path) -> bool {
 }
 
 /// `--file` if given, else the nearest `speculos/` LikeC4 folder or
-/// `speculos.yaml` in this or a parent directory, else `./speculos.yaml`.
+/// `speculos.yaml` in this or a parent directory, else `./speculos/`.
 pub fn locate(explicit: Option<&Path>) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut dir = Some(cwd.as_path());
-    while let Some(d) = dir {
-        if d.join(DEFAULT_DIR).join(likec4::CONFIG).is_file() {
-            return d.join(DEFAULT_DIR);
-        }
-        let candidate = d.join(DEFAULT_FILE);
-        if candidate.is_file() {
-            return candidate;
-        }
-        dir = d.parent();
+    cwd.ancestors().find_map(model_in).unwrap_or_else(|| cwd.join(DEFAULT_DIR))
+}
+
+/// The model in directory `d`: its `speculos/` folder, else its
+/// `speculos.yaml`, else nothing. The folder wins when both exist.
+pub fn model_in(d: &Path) -> Option<PathBuf> {
+    if d.join(DEFAULT_DIR).join(likec4::CONFIG).is_file() {
+        return Some(d.join(DEFAULT_DIR));
     }
-    cwd.join(DEFAULT_FILE)
+    Some(d.join(DEFAULT_FILE)).filter(|f| f.is_file())
+}
+
+/// A note for models still in the deprecated YAML format, or `None`.
+pub fn deprecation(path: &Path) -> Option<String> {
+    (path.is_file() && !is_folder(path)).then(|| {
+        format!(
+            "note: {} is a YAML model, which is deprecated. `speculos convert` moves it to a folder of LikeC4 files.",
+            path.display()
+        )
+    })
 }
 
 pub fn canonical(p: &Path) -> PathBuf {
@@ -116,12 +126,20 @@ pub fn snapshot_text(path: &Path) -> Option<Snapshot> {
 }
 
 /// The model at a git revision.
+///
+/// A folder that did not exist yet at `rev` falls back to the
+/// `speculos.yaml` beside it, so history from before `speculos convert`
+/// still shows.
 pub fn load_at(path: &Path, rev: &str) -> Result<Model> {
     if !is_folder(path) {
         let text = crate::git::show(path, rev)?;
         return Ok(format::parse_any(&text)?);
     }
     let files = crate::git::show_tree(path, rev)?;
+    if files.is_empty() {
+        let text = crate::git::show(&path.with_file_name(DEFAULT_FILE), rev)?;
+        return Ok(format::parse_any(&text)?);
+    }
     Ok(likec4::read(&files)?)
 }
 

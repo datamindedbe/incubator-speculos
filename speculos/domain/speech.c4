@@ -1,0 +1,81 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  speech = context "Speech Recognition" {
+    description "Local speech-to-text and telling voices apart; a solved problem we reuse (sherpa-onnx)"
+    metadata {
+      subdomain "generic"
+    }
+    audio-source = term "Audio Source" {
+      description "One stream of audio: a personal microphone (one known speaker) or a room microphone (anyone)."
+      metadata {
+        termKind "entity"
+        aliases ["Source"]
+      }
+    }
+    speech-segment = term "Speech Segment" {
+      description "A stretch of audio between silences, found by voice activity detection."
+      metadata {
+        termKind "value-object"
+      }
+    }
+    recognition = term "Recognition" {
+      description "Speech-to-text of one speech segment by a local model (Moonshine, Whisper or Parakeet)."
+      metadata {
+        termKind "service"
+      }
+    }
+    speaker = term "Speaker" {
+      description "A cluster of voice embeddings that sound like one person; named by enrollment or numbered."
+      metadata {
+        termKind "entity"
+        aliases ["Voice"]
+      }
+    }
+    voice-embedding = term "Voice Embedding" {
+      description "A vector that characterises how someone sounds, compared by cosine similarity."
+      metadata {
+        termKind "value-object"
+      }
+    }
+    enrollment = term "Enrollment" {
+      description "Learning a named speaker's voice from their personal microphone, so a room microphone recognises them later."
+      metadata {
+        termKind "command"
+      }
+    }
+    transcription = term "Transcription" {
+      description "Recognised text with its speaker and source, forwarded to the server."
+      metadata {
+        termKind "domain-event"
+      }
+    }
+  }
+  speech.audio-source -> speech.speech-segment "produces"
+  speech.audio-source -[implementedBy]-> speculos.voice.voice-ws
+  speech.speech-segment -[implementedBy]-> speculos.voice.voice-vad
+  speech.recognition -> speech.transcription "produces" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  speech.recognition -[implementedBy]-> speculos.voice.voice-asr
+  speech.speaker -> speech.voice-embedding "has" {
+    metadata {
+      cardinality "1..*"
+    }
+  }
+  speech.speaker -[mapsTo]-> conversation.participant_2
+  speech.speaker -[implementedBy]-> speculos.voice.voice-speakers
+  speech.enrollment -> speech.speaker "creates" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  speech.transcription -[mapsTo]-> conversation.utterance
+  speech.transcription -[implementedBy]-> speculos.voice.voice-forward
+  speech -[contextMap]-> conversation {
+    metadata {
+      patterns ["customer-supplier", "anticorruption-layer"]
+    }
+  }
+}

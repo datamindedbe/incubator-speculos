@@ -1,11 +1,12 @@
 ---
 name: speculos
-description: Model, document and evolve software architecture and its domain model with speculos (typed C4 plus domain-driven design: bounded contexts, context map, ubiquitous language, exportable as OWL). Use when asked to document a codebase's architecture, draw or update architecture/C4 diagrams, capture a ubiquitous language or glossary, map bounded contexts, record what was decided in a design discussion, turn a meeting transcript into architecture changes, or keep speculos.yaml in sync with the code.
+description: Model, document and evolve software architecture and its domain model with speculos (typed C4 plus domain-driven design: bounded contexts, context map, ubiquitous language, exportable as OWL). Use when asked to document a codebase's architecture, draw or update architecture/C4 diagrams, capture a ubiquitous language or glossary, map bounded contexts, record what was decided in a design discussion, turn a meeting transcript into architecture changes, or keep the speculos/ model folder in sync with the code.
 ---
 
 # speculos
 
-speculos keeps a **typed C4 architecture model** in `speculos.yaml` and renders
+speculos keeps a **typed C4 architecture model** in a `speculos/` folder of
+LikeC4 `.c4` files and renders
 it as live diagrams. You change the model with the `speculos` CLI; if a
 `speculos serve` is running, every open browser updates immediately.
 
@@ -21,12 +22,16 @@ speculos lint            # problems to fix
 speculos views           # views that exist
 ```
 
-No `speculos.yaml` yet? `speculos init --name "<System name>"`.
+No model yet? `speculos init --name "<System name>"` creates the `speculos/`
+folder.
 
-The model may instead be a `speculos/` folder of LikeC4 `.c4` files (see the
-README). Change it with the same commands; they keep each element in its
-file. If you edit `.c4` files by hand, run `speculos lint` after: it reports
-syntax speculos cannot store with the file and line.
+Change the model with the commands below; they keep each element in its file.
+If you edit `.c4` files by hand, run `speculos lint` after: it reports syntax
+speculos cannot store with the file and line.
+
+Found a `speculos.yaml` instead? That is the deprecated format. It still
+works, but `speculos convert` moves it to a folder (it checks the folder
+reads back as the same model); delete the YAML file afterwards.
 
 ## The metamodel
 

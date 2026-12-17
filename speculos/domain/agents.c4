@@ -1,0 +1,35 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  agents = context "Agent Integration" {
+    description "Letting coding agents read and write the model through the CLI and a skill"
+    agent_2 = term "Agent" {
+      description "A coding agent that documents a codebase or turns a meeting into model changes."
+      metadata {
+        id "agents.agent"
+        termKind "role"
+      }
+    }
+    skill = term "Skill" {
+      description "Instructions that teach an agent the metamodel and the CLI workflow."
+    }
+    outline = term "Outline" {
+      description "The model as compact text with ids: what an agent reads before it proposes changes."
+      metadata {
+        termKind "read-model"
+      }
+    }
+    batch = term "Batch" {
+      description "A list of operations applied atomically with speculos apply."
+      metadata {
+        termKind "command"
+        avoid ["script"]
+      }
+    }
+  }
+  agents.agent_2 -> agents.batch "issues"
+  agents.agent_2 -> agents.outline "reads"
+  agents.skill -[implementedBy]-> speculos.skill
+  agents.outline -[mapsTo]-> modelling.model
+  agents.batch -[mapsTo]-> modelling.operation
+  agents.batch -[implementedBy]-> speculos.cli
+}

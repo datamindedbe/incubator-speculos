@@ -1,0 +1,9 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  openrouter = system "OpenRouter" {
+    description "One API in front of Anthropic, OpenAI and open models; runs the LLM interpreter"
+    metadata {
+      external "true"
+    }
+  }
+}

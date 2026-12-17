@@ -14,7 +14,7 @@ use futures::{SinkExt, StreamExt};
 use notify::{RecursiveMode, Watcher};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use speculos_core::{export, format, lint, view, Lens, Model, Op, ViewKind};
+use speculos_core::{export, lint, view, Lens, Model, Op, ViewKind};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -97,7 +97,6 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     let api = Router::new()
         .route("/info", get(info))
         .route("/model", get(get_model))
-        .route("/model.yaml", get(get_yaml))
         .route("/ops", post(post_ops))
         .route("/undo", post(undo))
         .route("/redo", post(redo))
@@ -331,11 +330,6 @@ async fn get_model(State(s): State<Shared>) -> Json<Value> {
     Json(s.lock().await.model_message("api", &[]))
 }
 
-async fn get_yaml(State(s): State<Shared>) -> Response {
-    let s = s.lock().await;
-    ([(header::CONTENT_TYPE, "text/yaml; charset=utf-8")], format::to_yaml(&s.model)).into_response()
-}
-
 #[derive(Deserialize)]
 struct OpsBody {
     ops: Value,
@@ -541,7 +535,6 @@ struct ExportQuery {
 async fn get_export(State(s): State<Shared>, Query(q): Query<ExportQuery>) -> Response {
     let s = s.lock().await;
     let text = match q.format.as_str() {
-        "yaml" => format::to_yaml(&s.model),
         "json" => serde_json::to_string_pretty(&s.model).unwrap(),
         "outline" => export::outline(&s.model),
         "glossary" => export::glossary(&s.model, None),

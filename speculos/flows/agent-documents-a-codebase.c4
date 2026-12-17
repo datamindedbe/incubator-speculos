@@ -1,0 +1,16 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+views {
+  dynamic view agent-documents-a-codebase {
+    title "Agent documents a codebase"
+    description "A developer asks their coding agent to model the repository"
+    developer -> agent "Asks to document the architecture"
+    agent -> speculos.skill "Reads the workflow"
+    agent -> speculos.cli "speculos show"
+    speculos.cli -> speculos.core.core-export "Prints the outline"
+    agent -> speculos.cli "speculos apply (ops)"
+    speculos.cli -> speculos.server.server-api "Sends operations"
+    speculos.server.server-api -> speculos.server.server-session "Applies atomically"
+    speculos.server.server-session -> speculos.model-file "Saves LikeC4 files"
+    speculos.server.server-hub -> speculos.web.web-canvas "Updates every open browser"
+  }
+}

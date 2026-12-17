@@ -1,11 +1,12 @@
 ---
 name: speculos
-description: Model, document and evolve software architecture and its domain model with speculos (typed C4 plus domain-driven design: bounded contexts, context map, ubiquitous language, exportable as OWL). Use when asked to document a codebase's architecture, draw or update architecture/C4 diagrams, capture a ubiquitous language or glossary, map bounded contexts, record what was decided in a design discussion, turn a meeting transcript into architecture changes, or keep speculos.yaml in sync with the code.
+description: Model, document and evolve software architecture and its domain model with speculos (typed C4 plus domain-driven design: bounded contexts, context map, ubiquitous language, exportable as OWL). Use when asked to document a codebase's architecture, draw or update architecture/C4 diagrams, capture a ubiquitous language or glossary, map bounded contexts, record what was decided in a design discussion, turn a meeting transcript into architecture changes, or keep the speculos/ model folder in sync with the code.
 ---
 
 # speculos
 
-speculos keeps a **typed C4 architecture model** in `speculos.yaml` and renders
+speculos keeps a **typed C4 architecture model** in a `speculos/` folder of
+LikeC4 `.c4` files and renders
 it as live diagrams. You change the model with the `speculos` CLI; if a
 `speculos serve` is running, every open browser updates immediately.
 
@@ -21,7 +22,16 @@ speculos lint            # problems to fix
 speculos views           # views that exist
 ```
 
-No `speculos.yaml` yet? `speculos init --name "<System name>"`.
+No model yet? `speculos init --name "<System name>"` creates the `speculos/`
+folder.
+
+Change the model with the commands below; they keep each element in its file.
+If you edit `.c4` files by hand, run `speculos lint` after: it reports syntax
+speculos cannot store with the file and line.
+
+Found a `speculos.yaml` instead? That is the deprecated format. It still
+works, but `speculos convert` moves it to a folder (it checks the folder
+reads back as the same model); delete the YAML file afterwards.
 
 ## The metamodel
 
@@ -39,7 +49,10 @@ that matches; it drives the shape and icon.
 
 Every element can have `description` (one sentence, what it does and why),
 `technology`, `team`, `status` (`existing`, `proposed`, `deprecated`,
-`removed`) and `tags`.
+`removed`) and `tags`. Systems, containers and components show a logo picked
+from `technology` (`Python`, `PostgreSQL`, `Databricks`, ...). Set `icon`
+(CLI: `update --logo`) to a technology name or an image URL to choose another
+one; an empty value clears it.
 
 Relationships have a `label` (a verb phrase: "Places orders", "Reads
 settings from"), `technology` ("JSON/HTTPS", "SQL", "Kafka") and
@@ -117,7 +130,7 @@ speculos apply - <<'EOF'
   {"op":"add","kind":"container","name":"Orders DB","in":"shop","type":"database","technology":"PostgreSQL"},
   {"op":"relate","from":"order-service","to":"orders-db","label":"Stores orders","technology":"SQL"},
   {"op":"update","target":"order-service","set":{"team":"Checkout","status":"existing"}},
-  {"op":"flow","name":"Checkout","steps":[{"from":"customer","to":"storefront","label":"Pays"},{"from":"storefront","to":"order-service","label":"Places order"}]}
+  {"op":"flow","name":"Checkout","style":"sequence","steps":[{"from":"customer","to":"storefront","label":"Pays"},{"from":"storefront","to":"order-service","label":"Places order"}]}
 ]
 EOF
 ```
@@ -125,7 +138,10 @@ EOF
 Other operations: `remove` (`target`, cascades to children and
 relationships), `move` (`target`, `in`), `unrelate` (`from`+`to` or `id`),
 `updateRelationship` (`from`+`to` or `id`, `set`), `meta` (`name`,
-`description`), `removeFlow` (`target`). Use `--dry-run` to validate first.
+`description`), `removeFlow` (`target`). A flow's `style` is `diagram`
+(numbered arrows on the boxes, the default) or `sequence` (a sequence
+diagram); left out, a replaced flow keeps its style. Use `--dry-run` to
+validate first.
 
 Single changes have shortcuts:
 
@@ -181,7 +197,8 @@ understand a sentence; add `--apply` to apply it.
 ## Exports
 
 ```bash
-speculos export mermaid --view containers:shop   # Mermaid C4
+speculos export mermaid --view containers:shop   # Mermaid flowchart, C4 styled
+speculos export mermaid --view containers:shop --flow checkout   # a sequence flow as a sequenceDiagram
 speculos export structurizr                      # Structurizr DSL
 speculos export outline
 speculos export glossary

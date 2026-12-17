@@ -1,0 +1,102 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  conversation = context "Conversation" {
+    description "Turning what people say in a design session into reviewed changes to the model"
+    metadata {
+      subdomain "core"
+    }
+    session = term "Session" {
+      description "One live design discussion around a model: its transcript, the suggestions made from it, and undo history."
+      metadata {
+        termKind "aggregate"
+      }
+    }
+    utterance = term "Utterance" {
+      description "What one speaker said in one breath, as text."
+      metadata {
+        termKind "entity"
+        aliases ["Segment"]
+        avoid ["message"]
+      }
+    }
+    participant_2 = term "Participant" {
+      description "A person taking part in a session, by name; the speaker of utterances."
+      metadata {
+        id "conversation.participant"
+        termKind "role"
+        aliases ["Speaker"]
+      }
+    }
+    transcript = term "Transcript" {
+      description "All utterances of a session, in order, with speakers."
+      metadata {
+        termKind "read-model"
+      }
+    }
+    interpretation = term "Interpretation" {
+      description "What an utterance means for the model: operations, a navigation, or an undo. Rule-based by default, deterministic."
+    }
+    suggestion = term "Suggestion" {
+      description "An interpretation waiting for people to apply or dismiss it; already validated against the model."
+      metadata {
+        termKind "entity"
+        avoid ["proposal"]
+      }
+    }
+    interpret-utterance = term "Interpret Utterance" {
+      description "Turn a new utterance into suggestions, by rules, a local LLM, or both."
+      metadata {
+        termKind "command"
+      }
+    }
+    suggestion-applied = term "Suggestion Applied" {
+      description "A suggestion became operations on the model."
+      metadata {
+        termKind "domain-event"
+      }
+    }
+    auto-apply = term "Auto-apply" {
+      description "Whenever a suggestion is made and auto-apply is on, apply it at once."
+      metadata {
+        termKind "policy"
+      }
+    }
+    shared-view = term "Shared View" {
+      description "The view participants are looking at; gives context to what they say (\"add a cache\" here, new terms in this language)."
+      metadata {
+        termKind "value-object"
+      }
+    }
+  }
+  conversation.session -> conversation.utterance "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  conversation.session -> conversation.suggestion "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  conversation.session -[implementedBy]-> speculos.server.server-session
+  conversation.utterance -[partOf]-> conversation.session
+  conversation.utterance -> conversation.participant_2 "is placed by" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  conversation.utterance -[mapsTo]-> speech.transcription
+  conversation.utterance -[implementedBy]-> speculos.transcript
+  conversation.participant_2 -[mapsTo]-> speech.speaker
+  conversation.transcript -> conversation.utterance "contains"
+  conversation.transcript -[implementedBy]-> speculos.transcript
+  conversation.suggestion -[partOf]-> conversation.session
+  conversation.suggestion -> conversation.interpretation "holds" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  conversation.interpret-utterance -> conversation.suggestion "produces"
+  conversation.interpret-utterance -[implementedBy]-> speculos.core.core-interpret
+  conversation.interpret-utterance -[implementedBy]-> speculos.server.server-llm
+}

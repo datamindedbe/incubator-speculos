@@ -1,0 +1,28 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+specification {
+  element person {
+    style {
+      shape person
+    }
+  }
+  element system
+  element container
+  element component
+  element context {
+    notation "Bounded context"
+  }
+  element term {
+    notation "Domain term"
+  }
+  relationship async {
+    line dashed
+  }
+  relationship data {
+    line dotted
+  }
+  relationship contextMap
+  relationship isA
+  relationship partOf
+  relationship mapsTo
+  relationship implementedBy
+}

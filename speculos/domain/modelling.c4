@@ -1,0 +1,194 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  modelling = context "Architecture Modelling" {
+    description "The typed C4 model and its rules: what can be said about an architecture, how it changes, and how it is viewed and checked"
+    metadata {
+      subdomain "core"
+    }
+    model = term "Model" {
+      description "The typed description of an architecture: elements, relationships, flows and the domain language. Lives in the speculos/ folder of LikeC4 files; every change to it is an operation."
+      metadata {
+        termKind "aggregate"
+        aliases ["Architecture model"]
+        avoid ["diagram"]
+      }
+    }
+    element = term "Element" {
+      description "A person, software system, container or component of the C4 model."
+      metadata {
+        termKind "entity"
+        avoid ["box", "node"]
+      }
+    }
+    archetype = term "Archetype" {
+      description "The type of a container or component (service, database, queue, ...) that decides its shape and icon."
+      metadata {
+        termKind "value-object"
+        aliases ["Type"]
+      }
+    }
+    relationship = term "Relationship" {
+      description "A directed dependency between two elements with a label, technology and interaction style; modelled once, at the most detailed level known."
+      metadata {
+        termKind "entity"
+        avoid ["arrow", "line", "edge"]
+      }
+    }
+    status = term "Status" {
+      description "Lifecycle of an element or relationship: existing, proposed, deprecated or removed."
+      metadata {
+        termKind "value-object"
+      }
+    }
+    flow = term "Flow" {
+      description "An ordered walk over relationships that tells one use case."
+      metadata {
+        termKind "entity"
+        aliases ["Dynamic view"]
+      }
+    }
+    operation = term "Operation" {
+      description "An atomic, validated change to the model, such as add, relate or define. Agents, the CLI, the web app and voice all speak operations."
+      metadata {
+        termKind "command"
+        aliases ["Op"]
+      }
+    }
+    model-changed = term "Model Changed" {
+      description "The model now differs: published to every connected browser and written to the LikeC4 files."
+      metadata {
+        termKind "domain-event"
+      }
+    }
+    view_ = term "View" {
+      description "A query over the model (landscape, context, containers, components, context map, language) that is computed, never drawn by hand."
+      metadata {
+        id "modelling.view"
+        termKind "read-model"
+        avoid ["diagram"]
+      }
+    }
+    lens = term "Lens" {
+      description "Which lifecycle states a view shows: all, as-is or to-be."
+      metadata {
+        termKind "value-object"
+      }
+    }
+    roll-up = term "Roll-up" {
+      description "A relationship between two elements also shows between their ancestors in every higher view, merged and counted."
+      metadata {
+        termKind "policy"
+      }
+    }
+    lint-issue = term "Lint Issue" {
+      description "A problem that makes the model less trustworthy as a shared reference, such as an orphan or a word the team agreed to avoid."
+      metadata {
+        termKind "read-model"
+      }
+    }
+    bounded-context = term "Bounded Context" {
+      description "The boundary within which a model and its ubiquitous language apply consistently."
+      metadata {
+        termKind "entity"
+      }
+    }
+    term = term "Term" {
+      description "A word of the ubiquitous language of one bounded context, with its definition, aliases, words to avoid and relations."
+      metadata {
+        termKind "entity"
+        aliases ["Concept"]
+      }
+    }
+    context-map = term "Context Map" {
+      description "How bounded contexts relate: who is upstream, and which patterns (open host service, conformist, anticorruption layer, ...) govern the translation."
+      metadata {
+        termKind "read-model"
+      }
+    }
+  }
+  modelling.model -> modelling.element "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  modelling.model -> modelling.relationship "contains" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  modelling.model -> modelling.bounded-context "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  modelling.model -[mapsTo]-> agents.outline
+  modelling.model -[implementedBy]-> speculos.core.core-model
+  modelling.model -[implementedBy]-> speculos.model-file
+  modelling.element -[partOf]-> modelling.model
+  modelling.element -> modelling.archetype "has" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  modelling.element -> modelling.status "has" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  modelling.element -[implementedBy]-> speculos.core.core-model
+  modelling.archetype -[mapsTo]-> visualization.shape_
+  modelling.relationship -[partOf]-> modelling.model
+  modelling.relationship -> modelling.element "refers to" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  modelling.flow -[partOf]-> modelling.model
+  modelling.flow -> modelling.relationship "has" {
+    metadata {
+      cardinality "1..*"
+    }
+  }
+  modelling.operation -> modelling.model-changed "produces"
+  modelling.operation -[mapsTo]-> agents.batch
+  modelling.operation -[implementedBy]-> speculos.core.core-ops
+  modelling.model-changed -[implementedBy]-> speculos.server.server-hub
+  modelling.view_ -> modelling.model "is computed from" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  modelling.view_ -[mapsTo]-> visualization.diagram
+  modelling.view_ -[implementedBy]-> speculos.core.core-view
+  modelling.lint-issue -> modelling.element "refers to" {
+    metadata {
+      cardinality "1"
+    }
+  }
+  modelling.lint-issue -[implementedBy]-> speculos.core.core-lint
+  modelling.bounded-context -[partOf]-> modelling.model
+  modelling.bounded-context -> modelling.term "has" {
+    metadata {
+      cardinality "0..*"
+    }
+  }
+  modelling.bounded-context -[implementedBy]-> speculos.core.core-domain
+  modelling.term -[partOf]-> modelling.model
+  modelling.term -[implementedBy]-> speculos.core.core-domain
+  modelling.term -[implementedBy]-> speculos.core.core-owl
+  modelling -[contextMap]-> conversation {
+    metadata {
+      patterns ["open-host-service", "published-language", "conformist"]
+    }
+  }
+  modelling -[contextMap]-> visualization "Views and the model as JSON" {
+    metadata {
+      patterns ["open-host-service", "published-language"]
+    }
+  }
+  modelling -[contextMap]-> agents "JSON operations and the outline" {
+    metadata {
+      patterns ["open-host-service", "published-language", "conformist"]
+    }
+  }
+}

@@ -18,7 +18,7 @@ use speculos_core::interpret::{self, Command as VoiceCommand};
 use speculos_core::lint::Severity;
 use speculos_core::ops::{ElementPatch, Op};
 use speculos_core::{
-    export, format, lint, ops, view, ContextPattern, FlowStep, Interaction, Kind, Lens, Model, Status, SubdomainType, TermKind, ViewKind,
+    export, lint, ops, view, ContextPattern, FlowStep, Interaction, Kind, Lens, Model, Status, SubdomainType, TermKind, ViewKind,
 };
 use std::io::Read;
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct Global {
-    /// Model file (default: nearest speculos.yaml)
+    /// Model folder or deprecated YAML file (default: nearest speculos/ folder or speculos.yaml)
     #[arg(short, long, global = true, env = "SPECULOS_FILE")]
     file: Option<PathBuf>,
     /// Running speculos server to send changes to
@@ -50,7 +50,7 @@ struct Global {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Create a speculos.yaml
+    /// Create a model: a speculos/ folder of LikeC4 files
     Init {
         #[arg(long)]
         name: Option<String>,
@@ -82,7 +82,8 @@ enum Cmd {
         auto_apply: bool,
         /// Serve the model from a remote git repository: clone it, then commit
         /// and push every edit and pull remote changes. `--file` is then the
-        /// path inside the repository (default speculos.yaml).
+        /// path inside the repository (default: its speculos/ folder, or its
+        /// speculos.yaml).
         #[arg(long)]
         repo: Option<String>,
         /// Branch to clone with --repo (default: the remote's default branch)
@@ -341,7 +342,7 @@ enum Cmd {
     Undo,
     /// Redo (running server)
     Redo,
-    /// Export: yaml, json, outline, glossary, owl (Turtle), mermaid, structurizr
+    /// Export: json, outline, glossary, owl (Turtle), mermaid, structurizr
     Export {
         format: String,
         #[arg(long, default_value = "landscape")]
@@ -528,6 +529,9 @@ async fn main() {
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     let file = workspace::locate(cli.global.file.as_deref());
+    if let Some(note) = workspace::deprecation(&file) {
+        eprintln!("{note}");
+    }
     let ctx = Ctx {
         g: cli.global.clone(),
         file,
@@ -587,11 +591,11 @@ async fn run() -> Result<()> {
                     let dir = checkout.unwrap_or_else(|| git::default_checkout(url));
                     eprintln!("checking out {url} in {}", dir.display());
                     git::checkout(url, branch.as_deref(), &dir)?;
-                    let inner = ctx.g.file.clone().unwrap_or_else(|| PathBuf::from(workspace::DEFAULT_FILE));
-                    if inner.is_absolute() {
-                        bail!("with --repo, --file is a path inside the repository");
+                    match ctx.g.file.clone() {
+                        Some(f) if f.is_absolute() => bail!("with --repo, --file is a path inside the repository"),
+                        Some(f) => dir.join(f),
+                        None => workspace::model_in(&dir).unwrap_or_else(|| dir.join(workspace::DEFAULT_DIR)),
                     }
-                    dir.join(inner)
                 }
                 None => ctx.file.clone(),
             };
@@ -998,7 +1002,6 @@ async fn run() -> Result<()> {
         } => {
             let m = workspace::load(&ctx.file)?;
             let text = match f.as_str() {
-                "yaml" => format::to_yaml(&m),
                 "json" => serde_json::to_string_pretty(&m)?,
                 "outline" => export::outline(&m),
                 "glossary" => export::glossary(&m, None),
@@ -1008,7 +1011,7 @@ async fn run() -> Result<()> {
                     let kind = ViewKind::parse(&v).map_err(|e| anyhow!(e))?;
                     export::mermaid_for(&m, &kind, flow.as_deref())?
                 }
-                other => bail!("unknown format `{other}` (yaml, json, outline, glossary, owl, mermaid, structurizr)"),
+                other => bail!("unknown format `{other}` (json, outline, glossary, owl, mermaid, structurizr)"),
             };
             match output {
                 Some(p) => {

@@ -1,0 +1,21 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+views {
+  dynamic view voice-to-diagram {
+    title "Voice to diagram"
+    description "Someone says 'the web app calls the order service over HTTPS' and everyone sees the new arrow"
+    participant -> speculos.web.web-voice "Speaks"
+    speculos.web.web-voice -> speculos.voice.voice-ws "Streams audio"
+    speculos.voice.voice-ws -> speculos.voice.voice-vad "Detects an utterance"
+    speculos.voice.voice-vad -> speculos.voice.voice-asr "Transcribes it"
+    speculos.voice.voice-asr -> speculos.voice.voice-speakers "Identifies the speaker"
+    speculos.voice.voice-asr -> speculos.voice.voice-forward "Emits the segment"
+    speculos.voice.voice-forward -> speculos.server.server-api "Posts the segment"
+    speculos.server.server-api -> speculos.server.server-session "Records the transcript"
+    speculos.server.server-session -> speculos.core.core-interpret "Interprets the utterance"
+    speculos.server.server-session -> speculos.server.server-hub "Broadcasts a suggestion"
+    speculos.server.server-hub -> speculos.web.web-voice "Shows it for review"
+    speculos.web.web-voice -> speculos.web.web-inspector "Accepted"
+    speculos.web.web-inspector -> speculos.server.server-api "Applies the operations"
+    speculos.server.server-hub -> speculos.web.web-canvas "Pushes the new model"
+  }
+}

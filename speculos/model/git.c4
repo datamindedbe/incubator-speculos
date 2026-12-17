@@ -1,0 +1,10 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  git = system "Git repository" {
+    description "Versions the speculos/ model folder next to the code it describes"
+    metadata {
+      external "true"
+    }
+  }
+  git -[data]-> speculos.model-file "Versions"
+}

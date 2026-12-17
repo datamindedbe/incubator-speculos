@@ -1,0 +1,9 @@
+// Written by speculos. It rewrites the model blocks and dynamic views in this file; comments inside them are lost.
+model {
+  architect = person "Architect" {
+    description "Facilitates design sessions and curates the model"
+  }
+  architect -> speculos.web.web-canvas "Facilitates sessions and curates the model" {
+    technology "HTTPS"
+  }
+}
