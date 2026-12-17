@@ -95,6 +95,14 @@ pub enum TrackAction {
         #[serde(default)]
         level: Option<Level>,
     },
+    /// Ask the agent proxies at the table, each its own LLM call: whether they take part
+    /// (stakeholders), which decisions the stage needs (proposals), or what they think of
+    /// the open decisions (decisions). Answers arrive in the room as they come.
+    Consult {
+        gate: GateKind,
+        #[serde(default)]
+        level: Option<Level>,
+    },
     /// Link an artifact to a node.
     Artifact {
         node: String,
@@ -225,7 +233,7 @@ fn apply(
 ) -> Result<String, Box<dyn std::error::Error>> {
     let at = |l: Option<Level>| l.unwrap_or(here);
     Ok(match a {
-        TrackAction::Start { .. } => unreachable!("handled by track_act"),
+        TrackAction::Start { .. } | TrackAction::Consult { .. } => unreachable!("handled before apply"),
         TrackAction::Join { id, name, kind, role } => {
             let name = name.unwrap_or_else(|| id.clone());
             t.add_participant(&id, &name, kind, &role);
@@ -241,10 +249,15 @@ fn apply(
             let unasked = t.participants.iter().filter(|p| !p.answers.contains_key(&l)).count();
             let who = t.participants.iter().find(|p| p.id == id).map_or(id.clone(), |p| p.name.clone());
             let what = if stance == Stance::In { "takes part" } else { "is not needed" };
-            if unasked == 0 {
-                format!("{who} {what}. Everyone answered: {} take part.", t.taking_part(l).count())
+            let why = if why.trim().is_empty() {
+                String::new()
             } else {
-                format!("{who} {what}.")
+                format!(": {}", why.trim().trim_end_matches('.'))
+            };
+            if unasked == 0 {
+                format!("{who} {what}{why}. Everyone answered: {} take part.", t.taking_part(l).count())
+            } else {
+                format!("{who} {what}{why}.")
             }
         }
         TrackAction::Pass { gate, level } => {
@@ -254,7 +267,7 @@ fn apply(
         }
         TrackAction::Propose { title, by, level } => {
             let n = t.propose(at(level), &title, &by)?;
-            format!("DR-{n} proposed: {title}.")
+            format!("DR-{n} proposed: {}.", title.trim().trim_end_matches('.'))
         }
         TrackAction::Decide { record, status } => {
             t.decide(record, status)?;
@@ -354,9 +367,10 @@ pub fn next_step(t: &Track, l: Level) -> String {
         .records
         .iter()
         .filter(|r| r.level == l && r.status == RecordStatus::Proposed)
-        .map(|r| format!("DR-{} ({})", r.number, r.title))
+        .map(|r| format!("DR-{}", r.number))
         .collect();
     match GateKind::ALL.iter().find(|&&g| s.gate(g) == GateState::Active) {
+        Some(GateKind::Stakeholders) if t.participants.is_empty() => "Seat the stakeholders: people and agent proxies.".into(),
         Some(GateKind::Stakeholders) => {
             let unasked: Vec<&str> = t
                 .participants
@@ -377,4 +391,206 @@ pub fn next_step(t: &Track, l: Level) -> String {
         _ if s.passed() => "All gates passed; go to the next stage?".into(),
         _ => String::new(),
     }
+}
+
+/// What one proxy is asked, by gate, and how many tokens its answer may take.
+fn question(gate: GateKind, t: &Track, l: Level) -> String {
+    let records: String = t
+        .records
+        .iter()
+        .filter(|r| r.level <= l)
+        .map(|r| format!("- DR-{} ({} stage, {:?}): {}\n", r.number, r.level.name(), r.status, r.title))
+        .collect();
+    let brief = format!(
+        "Track {}: {}\nStage: {}\n\nWhat this stage starts from:\n{}\n\nDecision records so far:\n{}",
+        t.number,
+        t.title,
+        l.name(),
+        t.input(l),
+        if records.is_empty() { "none\n".into() } else { records }
+    );
+    let scope = match l {
+        Level::Context => "the system in its environment: which people use it and which external systems it talks to",
+        Level::Container => "the deployable parts (apps, services, stores) and how they talk to each other",
+        Level::Component => "the parts inside one container and their responsibilities",
+        Level::Code => "files, types, functions and tests",
+    };
+    let brief = format!(
+        "{brief}\nThe {} stage decides only about {scope}; details of lower levels wait for their stage.\n",
+        l.name()
+    );
+    let ask = match gate {
+        GateKind::Stakeholders => format!(
+            "Should you take part in the {} stage, from your stakeholder's point of view? Take part only when \
+             something at this stage concerns you. Answer only JSON: {{\"stance\": \"in\" or \"out\", \"why\": \"at most 20 words\"}}",
+            l.name()
+        ),
+        GateKind::Proposals => format!(
+            "Which decisions must the {} stage make, from your point of view? At most two, each at most 25 words \
+             that can be accepted or rejected; none when nothing concerns you; never repeat a record above. \
+             Answer only JSON: {{\"decisions\": [\"...\"]}}",
+            l.name()
+        ),
+        _ => "Give your view on each proposed decision of this stage. Answer only JSON: \
+              {\"opinions\": [{\"record\": 4, \"vote\": \"accept\" or \"reject\" or \"unsure\", \"why\": \"at most 15 words\"}]}"
+            .to_string(),
+    };
+    format!("{brief}\n{ask}")
+}
+
+/// The first JSON object in a model's answer.
+fn json_in(text: &str) -> Option<serde_json::Value> {
+    let (a, b) = (text.find('{')?, text.rfind('}')?);
+    serde_json::from_str(text.get(a..=b)?).ok()
+}
+
+/// Asks every agent proxy at the table, in parallel; applies and says each answer as it arrives.
+///
+/// The moderator is the room's own agent: it takes part at every stage without being asked.
+///
+/// # Errors
+///
+/// Fails when the track does not exist or no agent proxy can be asked at this gate.
+pub async fn consult(shared: crate::server::Shared, number: u32, gate: GateKind, level: Option<Level>) -> Result<String, String> {
+    let (t, defs, backend) = {
+        let s = shared.lock().await;
+        let t = s
+            .tracks
+            .iter()
+            .find(|t| t.number == number)
+            .cloned()
+            .ok_or_else(|| format!("there is no track {number}"))?;
+        let defs = crate::agents::load(&crate::agents::dir(&s.file));
+        let backend = |model: Option<String>| match &s.openrouter {
+            Some((key, default)) => crate::llm::Backend::OpenRouter {
+                key: key.clone(),
+                model: model.unwrap_or_else(|| default.clone()),
+            },
+            None => crate::llm::Backend::Ollama {
+                url: s.settings.ollama_url.clone(),
+                model: s.settings.ollama_model.clone(),
+            },
+        };
+        let backends: Vec<_> = t
+            .participants
+            .iter()
+            .map(|p| backend(defs.iter().find(|d| d.id == p.id).and_then(|d| d.model.clone())))
+            .collect();
+        (t, defs, backends)
+    };
+    let l = level.unwrap_or(t.stage);
+    if gate == GateKind::Spec {
+        return Err("the spec is written by the moderator, not by the proxies".into());
+    }
+    let proxies: Vec<(usize, &speculos_core::track::Participant)> = t
+        .participants
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.kind == ParticipantKind::Agent && p.id != "moderator")
+        .filter(|(_, p)| match gate {
+            GateKind::Stakeholders => !p.answers.contains_key(&l),
+            _ => p.answers.get(&l).is_some_and(|a| a.stance == Stance::In),
+        })
+        .collect();
+    {
+        let mut s = shared.lock().await;
+        if gate == GateKind::Stakeholders && t.participants.iter().any(|p| p.id == "moderator" && !p.answers.contains_key(&l)) {
+            let _ = s.track_act(
+                number,
+                TrackAction::Answer {
+                    id: "moderator".into(),
+                    level: Some(l),
+                    stance: Stance::In,
+                    why: "Runs the gates".into(),
+                },
+            );
+        }
+    }
+    if proxies.is_empty() {
+        return Err(match gate {
+            GateKind::Stakeholders => "every agent proxy already answered for this stage".into(),
+            _ => "no agent proxy takes part at this stage".into(),
+        });
+    }
+    let names: Vec<String> = proxies.iter().map(|(_, p)| p.name.clone()).collect();
+    let user = question(gate, &t, l);
+    for (i, p) in proxies {
+        let (shared, user, backend) = (shared.clone(), user.clone(), backend[i].clone());
+        let def = defs.iter().find(|d| d.id == p.id);
+        let system = format!(
+            "You are {}, an agent standing in for a stakeholder ({}) in a SpeculOS design room. {}\n\n{}\n\nBe brief and concrete.",
+            p.name,
+            if p.role.is_empty() {
+                def.map_or("", |d| d.role.as_str())
+            } else {
+                p.role.as_str()
+            },
+            def.map_or("", |d| d.role.as_str()),
+            def.map_or("", |d| d.instructions.as_str()),
+        );
+        let (id, name) = (p.id.clone(), p.name.clone());
+        tokio::spawn(async move {
+            let answer = crate::llm::complete(&backend, &system, &user, 600).await;
+            let mut s = shared.lock().await;
+            let Some(v) = answer.ok().as_deref().and_then(json_in) else {
+                s.say(&format!("{name} did not answer."));
+                return;
+            };
+            match gate {
+                GateKind::Stakeholders => {
+                    let stance = if v["stance"] == "in" { Stance::In } else { Stance::Out };
+                    let why = v["why"].as_str().unwrap_or("").to_string();
+                    let _ = s.track_act(
+                        number,
+                        TrackAction::Answer {
+                            id,
+                            level: Some(l),
+                            stance,
+                            why,
+                        },
+                    );
+                }
+                GateKind::Proposals => {
+                    for d in v["decisions"].as_array().into_iter().flatten().filter_map(|d| d.as_str()).take(2) {
+                        if let Err(e) = s.track_act(
+                            number,
+                            TrackAction::Propose {
+                                title: d.to_string(),
+                                by: id.clone(),
+                                level: Some(l),
+                            },
+                        ) {
+                            s.say(&format!("{name}: {e}"));
+                        }
+                    }
+                }
+                _ => {
+                    let said: Vec<String> = v["opinions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|o| {
+                            format!(
+                                "DR-{} {} ({})",
+                                o["record"],
+                                o["vote"].as_str().unwrap_or("unsure"),
+                                o["why"].as_str().unwrap_or("")
+                            )
+                        })
+                        .collect();
+                    if !said.is_empty() {
+                        s.say(&format!("{name}: {}", said.join("; ")));
+                    }
+                }
+            }
+        });
+    }
+    let what = match gate {
+        GateKind::Stakeholders => "whether they take part",
+        GateKind::Proposals => "which decisions this stage needs",
+        _ => "what they think of the open decisions",
+    };
+    let said = format!("Asking {} {what}.", names.join(", "));
+    shared.lock().await.say(&said);
+    Ok(said)
 }

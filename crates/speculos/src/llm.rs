@@ -95,6 +95,7 @@ const OPENROUTER: &str = "https://openrouter.ai/api/v1/chat/completions";
 pub const OPENROUTER_MODEL: &str = "anthropic/claude-sonnet-5.5";
 
 /// Where the interpreter's language model runs.
+#[derive(Clone)]
 pub enum Backend {
     /// A local Ollama server; URL and model come from the settings.
     Ollama { url: String, model: String },

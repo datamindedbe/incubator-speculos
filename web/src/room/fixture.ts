@@ -280,9 +280,9 @@ export const TRACK: Track = {
  * so it is real data: the context stage done, the container stage deciding.
  * Returns the new track's number. Promotes nothing, so no ADR is written.
  */
-export async function seedExample(act: (track: number, a: Record<string, unknown>) => Promise<{ track: { number: number } }>): Promise<number> {
+export async function seedExample(act: (track: number, a: Record<string, unknown>) => Promise<{ track?: { number: number } }>): Promise<number> {
   const t = TRACK;
-  const n = (await act(0, { do: 'start', title: t.title, epic: t.intake.epic, stories: [t.intake.story] })).track.number;
+  const n = (await act(0, { do: 'start', title: t.title, epic: t.intake.epic, stories: [t.intake.story] })).track!.number;
   const id = (name: string) => t.participants.find((p) => p.name === name)?.id ?? name.toLowerCase();
   for (const p of t.participants) await act(n, { do: 'join', id: p.id, name: p.name, kind: p.kind, role: p.role });
   for (const s of t.stages) await act(n, { do: 'show', level: s.key, view: s.view, nodes: s.nodes, steps: s.steps, uncertain: s.uncertain ?? [] });

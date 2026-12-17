@@ -35,7 +35,7 @@ export const api = {
   /** One track action (see crates/speculos/src/tracks.rs); `track` 0 starts one. */
   track: (track: number, action: Record<string, unknown>) =>
     fetch(track ? `/api/tracks/${track}` : '/api/tracks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(
-      json<{ track: import('./types').Track; said: string; next: string }>,
+      json<{ track?: import('./types').Track; said: string; next?: string }>,
     ),
   act: (action: Record<string, unknown>) =>
     fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(json),

@@ -63,6 +63,12 @@ fn tools() -> Vec<Tool> {
             required: &["track", "gate"],
         },
         Tool {
+            name: "track_consult",
+            about: "Ask the agent proxies at the table, each its own agent: whether they take part (gate stakeholders), which decisions the stage needs (gate proposals, they propose them), or their view on the open decisions (gate decisions). Their answers arrive in the room.",
+            args: json!({"track": track, "gate": {"type": "string", "enum": ["stakeholders", "proposals", "decisions"]}, "level": level}),
+            required: &["track", "gate"],
+        },
+        Tool {
             name: "track_propose",
             about: "Propose a decision this stage has to make (after the stakeholders gate). Returns its DR number.",
             args: json!({"track": track, "title": s("The decision, as one sentence"), "by": s("Participant id that proposes it"), "level": level}),
@@ -206,8 +212,8 @@ mod tests {
                 // The server's action names; serde rejects anything else.
                 assert!(
                     [
-                        "start", "join", "leave", "answer", "pass", "propose", "decide", "promote", "spec", "delegate", "advance",
-                        "review", "show", "artifact"
+                        "start", "join", "leave", "answer", "consult", "pass", "propose", "decide", "promote", "spec", "delegate",
+                        "advance", "review", "show", "artifact"
                     ]
                     .contains(&action),
                     "{}",

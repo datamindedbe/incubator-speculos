@@ -403,6 +403,8 @@ pub struct Session {
     pub remote: Option<String>,
     /// AG-UI endpoint of the chat agent, if one runs.
     pub agent: Option<String>,
+    /// The OpenRouter key and default model, for agents that run outside the agent layer.
+    pub openrouter: Option<(std::sync::Arc<str>, String)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -454,6 +456,7 @@ impl Session {
             saved: None,
             remote: None,
             agent: None,
+            openrouter: None,
         }
     }
 

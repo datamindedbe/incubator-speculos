@@ -94,6 +94,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     });
     let (agent_tx, agent_rx) = tokio::sync::mpsc::unbounded_channel();
     shared.lock().await.agent_tx = Some(agent_tx);
+    shared.lock().await.openrouter = openrouter.clone();
     let repo = file.parent().map(Path::to_path_buf).unwrap_or_default();
     crate::agents::spawn(shared.clone(), agent_rx, openrouter.clone(), repo);
     spawn_llm_worker(shared.clone(), openrouter, format!("http://127.0.0.1:{}", opts.port));
@@ -246,8 +247,9 @@ move main to it and `jj git push`; `speculos ship --main` does that for a build 
 (`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
 sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
 (the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
-code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. Do what the room decides \
-by voice with those tools (\"accept DR-4\" is track_decide, \"make it an ADR\" is track_promote, \"next stage\" is \
+code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. The agent proxies at the table are \
+real agents: ask them with track_consult (whether they take part, which decisions the stage needs, their view on \
+open decisions); ask the people yourself. Do what the room decides by voice with those tools (\"accept DR-4\" is track_decide, \"make it an ADR\" is track_promote, \"next stage\" is \
 track_advance) and end with the next step track_get recommends: the next decision to make or gate to pass. If nothing was asked of you, answer with \
 exactly -. If something cannot be done, say exactly why.";
 
@@ -933,6 +935,12 @@ async fn start_track(state: State<Shared>, Json(a): Json<crate::tracks::TrackAct
 
 /// One action on a track; answers the track, what SpeculOS said and the next step.
 async fn track_act(State(s): State<Shared>, AxPath(n): AxPath<u32>, Json(a): Json<crate::tracks::TrackAction>) -> Response {
+    if let crate::tracks::TrackAction::Consult { gate, level } = a {
+        return match crate::tracks::consult(s.clone(), n, gate, level).await {
+            Ok(said) => Json(json!({"said": said})).into_response(),
+            Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
+        };
+    }
     match s.lock().await.track_act(n, a) {
         Ok((t, said)) => {
             let next = crate::tracks::next_step(&t, t.stage);

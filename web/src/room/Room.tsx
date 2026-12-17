@@ -79,15 +79,16 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
   const active = (['stakeholders', 'proposals', 'decisions', 'spec'] as GateKind[]).find((g) => gate(g) === 'active');
   const actions: { label: string; run: () => void; primary?: boolean }[] = [];
   if (!here) actions.push({ label: `Review the ${level} stage`, run: () => act({ do: 'review', level }), primary: true });
-  else if (active === 'stakeholders' && unasked.length)
-    actions.push({ label: 'Ask the stakeholders', primary: true, run: () => ask(`Moderator, give every stakeholder proxy the input of the ${level} stage and record whether they take part.`) });
+  else if (active === 'stakeholders' && unasked.some((p) => p.kind === 'agent'))
+    actions.push({ label: 'Ask the agent proxies', primary: true, run: () => act({ do: 'consult', gate: 'stakeholders', level }) });
   else if (active === 'proposals' && records.length === 0)
-    actions.push({ label: 'Ask for proposals', primary: true, run: () => ask(`Moderator, ask who takes part at the ${level} stage which decisions it needs, and propose them.`) });
+    actions.push({ label: 'Ask the proxies for proposals', primary: true, run: () => act({ do: 'consult', gate: 'proposals', level }) });
   else if (active === 'spec' && !stage.spec) actions.push({ label: 'Write the spec', primary: true, run: () => ask(`Moderator, write the spec of the ${level} stage from its decisions.`) });
   else if (active && !(active === 'decisions' && open.length))
     actions.push({ label: `Pass: ${GATE_LABEL[active].toLowerCase()}`, primary: true, run: () => act({ do: 'pass', gate: active, level }) });
   if (here && !active && stage.gates.every((g) => g.state === 'passed') && track.status === 'open')
     actions.push({ label: level === 'code' ? 'Finish the track' : 'Go to the next stage', primary: true, run: () => act({ do: 'advance' }).then(() => (location.hash = `/room/${track.number}`)) });
+  if (here && active === 'decisions' && open.length) actions.push({ label: "Ask the proxies' views", run: () => act({ do: 'consult', gate: 'decisions', level }) });
   if (here && active === 'decisions' && open.length && level !== 'code') actions.push({ label: 'Too uncertain: let agents continue', run: () => act({ do: 'delegate', level }) });
 
   return (
