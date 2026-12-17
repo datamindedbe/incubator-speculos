@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS · floors prototype</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffd9; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee; --soft:#eef0f6;
+  --accent:#5b5bf6; --glow:#8b7bff55; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14; color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23d9; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36; --soft:#1d212c;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn{border:1px solid var(--line);background:var(--solid);border-radius:10px;padding:6px 11px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{background:transparent}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+header.top{height:56px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);position:relative;z-index:4}
+header.top h1{font-size:15px;margin:0;font-weight:700;letter-spacing:-.01em}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:3px;gap:2px}
+.seg button{border:0;background:transparent;padding:4px 11px;border-radius:9px;font-size:13px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--solid);color:var(--ink);box-shadow:var(--shadow);font-weight:600}
+.sp{flex:1}
+#app{height:calc(100% - 56px);position:relative}
+
+/* avatars */
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid),0 2px 6px #0002;flex:none;position:relative}
+.av.sm{width:22px;height:22px;font-size:9px}
+.av.away{filter:grayscale(.85);opacity:.45}
+.ag{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:15px;color:#fff;background:linear-gradient(135deg,#6d5efc,#a78bfa);box-shadow:0 0 0 2px var(--solid),0 0 16px 2px var(--glow);flex:none;position:relative}
+.ag.sm{width:22px;height:22px;font-size:10px;border-radius:7px}
+.ag.fac{background:linear-gradient(135deg,#334155,#64748b);box-shadow:0 0 0 2px var(--solid),0 2px 6px #0003}
+.sat{position:absolute;right:-9px;bottom:-5px;width:20px;height:20px;border-radius:7px;font-size:10px}
+.mcpb{position:absolute;left:-6px;bottom:-4px;width:16px;height:16px;border-radius:50%;background:#d97757;color:#fff;font-size:9px;font-weight:800;display:grid;place-items:center;box-shadow:0 0 0 2px var(--solid)}
+.av.sm .mcpb{width:11px;height:11px;font-size:6px;left:-4px;bottom:-3px}
+.av.sm .sat{width:13px;height:13px;right:-6px;bottom:-3px;font-size:7px;border-radius:4px}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.speaking{animation:pulse 1.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 2px var(--solid),0 0 0 2px #22c55e99}100%{box-shadow:0 0 0 2px var(--solid),0 0 0 14px #22c55e00}}
+
+/* ---------- building ---------- */
+.building{height:100%;overflow:auto;padding:22px 26px 30px}
+.bhead{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.bhead h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.bhead span{color:var(--mute)}
+.tower{display:grid;gap:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:14px 16px 16px;box-shadow:var(--shadow);position:relative}
+.flabel{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;border-top:1px solid var(--line);padding-right:6px}
+.flabel i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.flabel small{display:block;color:var(--mute);font-weight:400;font-size:11px}
+.fline{border-top:1px solid var(--line)}
+.shaft{border-radius:12px;background:var(--soft);margin-top:4px}
+.roof{padding:4px 4px 10px;min-height:76px;display:flex;flex-direction:column;gap:4px}
+.roof b{font-size:13px;line-height:1.25}
+.roof .n{font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.roof .badges{display:flex;gap:4px;flex-wrap:wrap}
+.car{margin:6px 6px;border-radius:12px;background:var(--solid);border:1.5px solid var(--fc);box-shadow:var(--shadow),0 0 0 4px color-mix(in srgb,var(--fc) 15%,transparent);display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:pointer;transition:transform .15s;position:relative;z-index:1}
+.car:hover{transform:translateY(-2px)}
+.car .ppl{display:flex;gap:5px;padding-right:6px}
+.car .go{margin-left:auto;font-size:11px;color:var(--mute)}
+.light{position:absolute;top:-5px;right:-5px;width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 2px var(--solid)}
+.light.hold{background:var(--bad);box-shadow:0 0 0 2px var(--solid),0 0 10px var(--bad)}
+.recheck{align-self:center;justify-self:center;font-size:10px;color:#b45309;background:#fef3c7;border-radius:99px;padding:0 7px;z-index:1}
+.done-dot{align-self:center;justify-self:center;width:7px;height:7px;border-radius:50%;opacity:.8}
+.archive{margin-top:14px;border-radius:18px;padding:14px 16px;background:linear-gradient(180deg,#1f2433,#151924);color:#e6e8ef}
+.archive h3{margin:0 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#a5acc0}
+.archive .row{display:flex;gap:8px;flex-wrap:wrap}
+.vchip{display:flex;gap:8px;align-items:center;background:#ffffff0d;border:1px solid #ffffff1a;border-radius:10px;padding:6px 10px;font-size:12.5px}
+.vchip .v{font-weight:700;color:#a5b4fc;font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:12px;margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- ride overlay ---------- */
+.ride{position:fixed;inset:0;z-index:50;pointer-events:none}
+.door{position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(90deg,#c9cede,#e8ebf2 60%,#c9cede);transition:transform .45s cubic-bezier(.6,0,.3,1)}
+[data-theme=dark] .door{background:linear-gradient(90deg,#1b1f2b,#2a3040 60%,#1b1f2b)}
+.door.l{left:0;transform:translateX(-100%);border-right:1px solid #0002}
+.door.r{right:0;transform:translateX(100%);border-left:1px solid #0002}
+.ride.shut .door{transform:none}
+.ride .ind{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .2s}
+.ride.shut .ind{opacity:1}
+.ind .num{font:800 64px/1 ui-monospace,monospace;color:var(--accent);text-shadow:0 0 24px var(--glow)}
+.ind .nm{font-size:18px;font-weight:600;margin-top:6px}
+.ind .ppl{display:flex;gap:6px;justify-content:center;margin-top:14px}
+
+/* ---------- room ---------- */
+.room{height:100%;display:grid;grid-template-columns:1fr 380px}
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0}
+.rbar{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rbar .title{font-weight:700;font-size:15px}
+.fpill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-weight:600;font-size:12.5px;background:color-mix(in srgb,var(--fc) 14%,var(--solid));border:1px solid color-mix(in srgb,var(--fc) 45%,transparent)}
+.mode{display:flex;border-radius:99px;padding:3px;background:var(--soft);border:1px solid var(--line)}
+.mode button{border:0;background:transparent;border-radius:99px;padding:3px 12px;font-weight:600;font-size:12.5px;color:var(--mute)}
+.mode button.on.ex{background:#f59e0b;color:#fff}.mode button.on.cv{background:#3b82f6;color:#fff}
+.roomwrap{flex:1;position:relative;overflow:hidden;transition:background .6s}
+.roomwrap.explore{background:radial-gradient(1200px 500px at 30% 0%,#f59e0b14,transparent 60%)}
+.roomwrap.converge{background:radial-gradient(1200px 500px at 30% 0%,#3b82f614,transparent 60%)}
+.wall{position:absolute;left:24px;right:24px;top:18px;height:calc(100% - 250px);min-height:230px;background:var(--solid);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.wall .wt{position:absolute;left:14px;top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.table{position:absolute;left:50%;bottom:-120px;width:min(720px,86%);height:260px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 12%,var(--solid)),color-mix(in srgb,var(--accent) 6%,var(--solid)));border:1px solid var(--line);box-shadow:inset 0 10px 30px #0000000d}
+.seat{position:absolute;transform:translate(-50%,-50%);text-align:center;transition:left .4s,top .4s}
+.seat .nm{font-size:10.5px;color:var(--mute);margin-top:5px;white-space:nowrap}
+.seat .av,.seat .ag{width:44px;height:44px;margin:auto;font-size:14px}
+.seat .ag{font-size:18px;border-radius:14px}
+.bubble{position:absolute;z-index:3;max-width:330px;background:var(--solid);border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:var(--shadow);font-size:13px;transform:translate(-50%,-100%);animation:pop .25s ease-out}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:var(--solid);border-right:1px solid var(--line);border-bottom:1px solid var(--line);transform:translateX(-50%) rotate(45deg)}
+.bubble .who{font-size:11px;color:var(--mute);font-weight:600;margin-bottom:2px}
+.bubble.fac{border-color:#64748b;border-left:4px solid #64748b}
+.bubble.proxy{border-left:4px solid #8b5cf6}
+.bubble .acts{display:flex;gap:6px;margin-top:8px}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-92%)}}
+.sticky{position:absolute;width:132px;min-height:62px;padding:7px 8px;font-size:11.5px;line-height:1.3;border-radius:6px;box-shadow:0 3px 8px #0002;color:#1b1f2a;transition:all .6s cubic-bezier(.4,0,.2,1);z-index:2}
+.sticky small{display:block;font-size:9.5px;opacity:.6;margin-top:3px}
+.explore .sticky{animation:float 6s ease-in-out infinite}
+@keyframes float{50%{translate:0 -5px}}
+.y{background:#fde68a}.p{background:#fbcfe8}.g{background:#bbf7d0}.b{background:#bfdbfe}.v{background:#ddd6fe}
+.banner{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:4;background:var(--ok);color:#fff;border-radius:99px;padding:5px 14px;font-weight:600;font-size:13px;box-shadow:var(--shadow)}
+.banner.hold{background:var(--bad)}
+
+/* board contents */
+.node{position:absolute;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--fc) 9%,var(--solid));border:1.5px solid color-mix(in srgb,var(--fc) 60%,transparent);text-align:center;min-width:110px;transform:translate(-50%,-50%)}
+.node small{display:block;font-weight:400;color:var(--mute);font-size:10.5px}
+.node.new{border-style:dashed;animation:pop2 .4s}
+.node.ext{background:var(--soft);border-color:var(--line)}
+@keyframes pop2{from{opacity:0;scale:.8}}
+.cards{position:absolute;inset:34px 14px 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;align-content:start;overflow:auto}
+.card{border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:var(--bg)}
+.card h4{margin:0 0 4px;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.card div{font-size:12.5px;margin:2px 0}
+.cmap{position:absolute;inset:32px 14px 12px}
+.cbox{position:absolute;border-radius:6px;border:1px solid var(--line);background:var(--bg);font-size:10.5px;display:grid;place-items:center;text-align:center;transition:all .5s}
+.cbox.hit{background:color-mix(in srgb,var(--accent) 18%,var(--solid));border-color:var(--accent);font-weight:600}
+.cbox.dim{opacity:.38}
+.cgrp{position:absolute;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--mute)}
+.mdot{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%}
+
+/* ---------- side panel ---------- */
+aside.side{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:transparent;padding:7px 10px;border-bottom:2px solid transparent;color:var(--mute);font-weight:600;font-size:13px;position:relative}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
+.tabs .dot{position:absolute;top:5px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.pane{flex:1;overflow:auto;padding:14px 16px 20px}
+.pane h3{margin:0;font-size:15px}
+.pane .sub{color:var(--mute);font-size:12.5px;margin:2px 0 12px}
+.sh{margin:14px 0 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:6px}
+.sh .st{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--mute)}
+.sh .st.full{background:var(--ok);border-color:var(--ok)}
+.item{font-size:13px;padding:5px 8px;border-radius:8px;margin:3px 0;background:var(--soft)}
+.item.new{background:#dcfce7;color:#14532d}
+[data-theme=dark] .item.new{background:#10b98126;color:#bbf7d0}
+.item.new::before{content:"+ ";font-weight:700}
+.item.del{background:#fee2e2;color:#7f1d1d;text-decoration:line-through}
+[data-theme=dark] .item.del{background:#ef444426;color:#fecaca}
+.item.empty{background:transparent;border:1px dashed var(--line);color:var(--mute);font-style:italic}
+.gate{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.gate .bx{width:17px;height:17px;border-radius:5px;border:1.5px solid var(--line);flex:none;display:grid;place-items:center;font-size:11px;margin-top:1px}
+.gate.ok .bx{background:var(--ok);border-color:var(--ok);color:#fff}
+.gate .by{color:var(--mute);font-size:11.5px;display:block}
+.prfl{border:1px solid var(--line);border-radius:12px;margin:10px 0;overflow:hidden}
+.prfl .ph{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--soft);font-weight:600;font-size:12.5px}
+.prfl .pb{padding:6px 10px;font:12px/1.6 ui-monospace,SFMono-Regular,monospace}
+.prfl .pb .a{color:#16a34a}.prfl .pb .d{color:#dc2626}.prfl .pb .c{color:var(--mute)}
+.task{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--solid)}
+.task .k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.task .q{font-weight:600;margin:2px 0 6px}
+.bar{height:5px;border-radius:5px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);transition:width .3s linear}
+.task .res{font-size:12.5px;margin-top:6px}
+.task table{border-collapse:collapse;width:100%;font-size:12px;margin-top:4px}
+.task td,.task th{border-bottom:1px solid var(--line);padding:3px 4px;text-align:left;vertical-align:top}
+.presets{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.presets button{text-align:left;border:1px dashed var(--line);background:transparent;border-radius:10px;padding:7px 10px;font-size:12.5px}
+.presets button:hover{border-color:var(--accent)}
+.ev{display:flex;gap:8px;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--line)}
+.ev b{min-width:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:12px;font-size:13px;z-index:60;box-shadow:var(--shadow)}
+.file{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:11.5px ui-monospace,monospace;padding:3px 6px;margin-top:4px;border-radius:6px;cursor:pointer;color:var(--accent)}
+.file:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.card.isnew{border-style:dashed;border-color:color-mix(in srgb,var(--fc) 60%,transparent)}
+.codev{position:absolute;right:14px;top:34px;bottom:14px;width:min(460px,55%);background:var(--solid);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);z-index:3;display:flex;flex-direction:column;overflow:hidden}
+.codev .ch{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+.codev .ch b{font-family:ui-monospace,monospace;font-weight:600}
+.codev .ch button{margin-left:auto}
+.codev pre{margin:0;padding:12px;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;overflow:auto;flex:1;background:var(--bg)}
+.kan{position:absolute;inset:34px 14px 14px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kcol{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px;overflow:auto}
+.kcol h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);display:flex;gap:6px;align-items:center}
+.kt{background:var(--solid);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;margin-bottom:6px;animation:pop2 .3s}
+.valid{position:absolute;inset:30px 14px 14px;background:var(--solid);z-index:2;overflow:auto;padding:4px 4px}
+.vrow{display:flex;gap:10px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.mcppop{position:fixed;top:62px;right:20px;z-index:40;width:400px;background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.mcppop .sub{color:var(--mute);font-size:12.5px}
+.mcppop pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:12px/1.5 ui-monospace,monospace;margin:0;white-space:pre-wrap}
+.mcppop .tools div{display:flex;gap:8px;font-size:12.5px;padding:3px 0}
+.mcppop .tools code{min-width:118px;color:var(--accent)}
+.mcppop .tools span{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>SpeculOS</h1>
+  <div class="seg" id="ladders"></div>
+  <span class="sp"></span>
+  <button class="btn" id="mcp" title="Connect your own Claude">🔌 MCP · 1 connected</button>
+  <span class="tag" title="Everything here is a mockup: names are real colleagues, the dialogue is invented">mockup · invented dialogue</span>
+  <button class="btn ghost" id="theme" title="Light / dark">◐</button>
+</header>
+<div id="app"></div>
+
+<script>
+// =============================================================
+// Data: three ladders (templates you pick when you start)
+// =============================================================
+const PEOPLE={JD:{name:'Jonny',c:'c1'},JV:{name:'Jan',c:'c2'},TE:{name:'Tenim64',c:'c3'},PV:{name:'Pieter',c:'c4'}};
+const I=(t,s='old')=>({t,s});
+const LADDERS={
+software:{
+  name:'Software', sub:'Knowledge Hub',
+  floors:[
+    {name:'Idea',color:'#f59e0b',expert:'Product',spec:'Brief',heads:['Problem','Who','Outcome','Issues'],gate:[['Outcome is measurable','Outcome'],['Linked to a GitHub issue','Issues']],board:'cards'},
+    {name:'Domain',color:'#ec4899',expert:'Domain expert',spec:'Rules & scenarios',heads:['Rules','Terms','Scenarios','Open questions'],gate:[['Every rule has a reason','Rules'],['New terms are in the glossary','Terms'],['There is an unhappy-path scenario','Scenarios']],board:'cards'},
+    {name:'Context',color:'#8b5cf6',expert:'Architect',spec:'Context map change',heads:['Contexts touched','Relationships','Contracts'],gate:[['Every context touched has an owner','Contexts touched'],['Contracts between contexts are named','Contracts']],board:'cards'},
+    {name:'Container',color:'#3b82f6',expert:'Architect',spec:'Plan',heads:['Containers','APIs','Data stores','Qualities'],gate:[['Every API has a contract','APIs'],['Qualities have numbers','Qualities']],board:'boxes'},
+    {name:'Component',color:'#06b6d4',expert:'Specifier',spec:'Tasks',heads:['Responsibilities','Interfaces','Tests'],gate:[['Every scenario has a test','Tests']],board:'components'},
+    {name:'Code',color:'#10b981',expert:'Implementer',spec:'Pull request',heads:['Tasks','Changes','Evidence'],gate:[['Tests are green','Evidence']],board:'code',team:['Tester','Reviewer']},
+  ],
+  features:[
+    {n:1,title:'Ping owners of incomplete assets',issue:'#81',floor:3,featured:true,
+     people:[{id:'JD',here:true},{id:'TE',here:true,mcp:true},{id:'JV',here:false,rule:'No new container without an ops owner'}],
+     seed:{4:{Responsibilities:['StaleAssetQuery finds assets with a required field empty for 14 days','ReminderJob runs daily, at most one reminder per owner a week','SlackNotifier posts; MailFallback mails owners without Slack','ReminderLog remembers who got pinged'],Interfaces:['find_stale(today) -> list[Asset]','notify(owner, assets) -> Channel'],Tests:['test_stale_after_14_days','test_one_reminder_a_week','test_falls_back_to_mail','test_left_owner_goes_to_team_lead']},
+           5:{Tasks:['Migration 0042: reminders table','StaleAssetQuery + tests','ReminderJob + daily schedule','SlackNotifier and MailFallback','Route left owners to the team lead'],Changes:[],Evidence:[]}},
+     components:[
+       {t:'AssetsRouter',s:'REST /assets',files:['api/assets/router.py']},
+       {t:'StaleAssetQuery',s:'finds stale assets',files:['api/reminders/stale.py','tests/test_stale.py'],isNew:true},
+       {t:'ReminderJob',s:'daily, 1 a week',files:['api/reminders/job.py','deploy/reminder-job.yaml'],isNew:true},
+       {t:'SlackNotifier',s:'chat.postMessage',files:['api/notify/slack.py'],isNew:true},
+       {t:'MailFallback',s:'SMTP',files:['api/notify/mail.py'],isNew:true},
+       {t:'ReminderLog',s:'Postgres table',files:['api/reminders/models.py','migrations/0042_reminders.sql'],isNew:true}],
+     code:{
+       'api/assets/router.py':'@router.get("/assets")\ndef list_assets(q: str | None = None):\n    return repo.search(q)',
+       'api/reminders/stale.py':'STALE_AFTER = timedelta(days=14)  # domain rule\n\ndef find_stale(today: date) -> list[Asset]:\n    return [a for a in repo.all()\n            if a.missing_required()\n            and today - a.incomplete_since >= STALE_AFTER]',
+       'tests/test_stale.py':'def test_stale_after_14_days():\n    a = asset(incomplete_since=today - days(14))\n    assert find_stale(today) == [a]',
+       'api/reminders/job.py':'def run(today: date):\n    for owner, assets in group_by_owner(find_stale(today)):\n        if log.pinged_this_week(owner):\n            continue  # at most one a week\n        channel = notify(owner, assets)\n        log.record(owner, channel, today)',
+       'deploy/reminder-job.yaml':'schedule: "0 7 * * *"\nimage: hub-api\ncommand: ["python", "-m", "api.reminders.job"]\nowner: jonny  # ops owner (Jan\'s rule)',
+       'api/notify/slack.py':'def post(owner, assets) -> bool:\n    user = slack.users_lookupByEmail(owner.email)\n    if not user: return False\n    slack.chat_postMessage(channel=user.id, text=render(assets))\n    return True',
+       'api/notify/mail.py':'def send(owner, assets):\n    smtp.send(to=owner.email, subject="Assets waiting for you",\n              body=render(assets))',
+       'api/reminders/models.py':'class Reminder(Base):\n    owner_id = Column(ForeignKey("people.id"))\n    channel = Column(String)  # slack | mail\n    sent_on = Column(Date)',
+       'migrations/0042_reminders.sql':'CREATE TABLE reminders (\n  owner_id int REFERENCES people(id),\n  channel  text NOT NULL,\n  sent_on  date NOT NULL\n);'},
+     spec:{0:{Problem:[I('Assets stay incomplete for months')],Who:[I('Asset owners'),I('Hub editors')],Outcome:[I('80% of assets complete within 30 days')],Issues:[I('#81')]},
+           1:{Rules:[I('An asset is stale when a required field is empty for 14 days'),I('An owner gets at most one reminder a week')],Terms:[I('Stale asset'),I('Owner')],Scenarios:[I('Given a stale asset, when the week starts, then its owner gets one reminder'),I('Given an owner who left, then the reminder goes to the team lead')],'Open questions':[]},
+           2:{'Contexts touched':[I('Catalogue'),I('Notifications')],Relationships:[I('Catalogue → Notifications: stale asset events')],Contracts:[I('StaleAssetFound event')]},
+           3:{Containers:[I('Hub web'),I('Hub API')],APIs:[I('REST /assets')],'Data stores':[I('Postgres')],Qualities:[]}},
+     boxes:[{id:'web',t:'Hub web',s:'React',x:18,y:30},{id:'api',t:'Hub API',s:'FastAPI',x:46,y:30},{id:'db',t:'Postgres',s:'assets',x:46,y:74},{id:'gh',t:'GitHub',s:'external',x:80,y:30,ext:true}],
+     edges:[['web','api'],['api','db'],['api','gh']]},
+    {n:2,title:'Filter search by type and age',issue:'#106',floor:4,people:[{id:'JD',here:true},{id:'PV',here:true}],
+     spike:'Can Postgres full-text keep up with 20k assets?',spec:{4:{Responsibilities:[I('SearchFilter parses type and age')],Interfaces:[],Tests:[]}}},
+    {n:3,title:'One page for the usage reports',issue:'#85',floor:0,people:[{id:'JV',here:true},{id:'TE',here:true}],spec:{0:{Problem:[I('Usage numbers live in three places')]}}},
+    {n:4,title:'Innovation Days in the hub',issue:'#58',floor:1,people:[{id:'JD',here:true},{id:'JV',here:true}],recheck:[2],spec:{}},
+    {n:5,title:'Who still works where',issue:'#64',floor:2,people:[{id:'JD',here:true},{id:'TE',here:true},{id:'PV',here:false,rule:'Personal data needs a privacy check first'}],
+     hold:'Pieter\'s proxy holds it: personal data needs a privacy check before it travels down',spec:{}},
+  ],
+  archive:[['v15','Slack digest of new assets'],['v14','Tag suggestions on upload'],['v13','Owner field on every asset'],['v12','GitHub issues in the hub']],
+  script:[
+    {who:'JD',k:'idea',t:'Where does the reminder run? Inside the Hub API, or as its own job?'},
+    {who:'EXP',k:'idea',t:'A daily job next to the API keeps the API simple. It only reads assets and posts a message.',note:'Daily job beside the API'},
+    {who:'TE',k:'idea',t:'Owners live in Slack. Mail reminders get ignored.',note:'Slack, not mail'},
+    {who:'JD',k:'decision',t:'Let\'s do it: a Reminder job, daily, that posts to Slack.',fills:[['Containers','Reminder job (new, daily)'],['APIs','Slack chat.postMessage']],box:{id:'job',t:'Reminder job',s:'daily',x:18,y:74,from:'job',to:'api'}},
+    {who:'proxy:JV',k:'proxy',t:'Jan\'s rule: a new container needs an ops owner before it travels down.',gate:'Ops owner named for the new container'},
+    {who:'FAC',k:'fac',t:'Tenim64, what happens to owners who are not on Slack?'},
+    {who:'TE',k:'decision',t:'They fall back to mail. And at most one reminder a week, like the domain rule says.',fills:[['APIs','Mail fallback (SMTP)'],['Qualities','At most 1 reminder per owner per week']]},
+    {who:'EXP',k:'decision',t:'Then the job needs a small table to remember who it pinged.',fills:[['Data stores','reminders table in Postgres']]},
+    {who:'FAC',k:'fac',t:'Everything on the checklist is covered except the ops owner. Who takes it?'},
+    {who:'JD',k:'decision',t:'I\'ll own it in ops.',fills:[['Qualities','Ops owner: Jonny']],resolves:true},
+  ],
+  spikes:[
+    {k:'Spike',q:'Can the Slack API find owners by email?',res:'<b>Yes.</b> <code>users.lookupByEmail</code> finds 38 of 41 current owners. 3 need the mail fallback.',note:'Spike: 38/41 owners on Slack'},
+    {k:'Compare',q:'Cron inside the Hub API, or a separate Cloud Run job?',table:[['','Cron in API','Cloud Run job'],['Deploys','with the API','on its own'],['Failure','hidden in API logs','own alerts'],['Cost','none','≈ €1/month']],note:'Compare: own job wins on alerts'},
+  ],
+},
+dataproduct:{
+  name:'Data product', sub:'Dataminded platform',
+  floors:[
+    {name:'Use case',color:'#f59e0b',expert:'Analytics lead',spec:'Brief',heads:['Question','Audience','Decision it supports','Report'],gate:[['Audience is named','Audience'],['One decision it supports','Decision it supports']],board:'cards'},
+    {name:'Data contract',color:'#ec4899',expert:'Domain expert',spec:'Contract',heads:['Fields','Rules','Freshness','Owner'],gate:[['Every rule has a reason','Rules'],['Freshness has a number','Freshness'],['An owner is named','Owner']],board:'cards'},
+    {name:'Lineage',color:'#8b5cf6',expert:'Data architect',spec:'Sources & outputs',heads:['Sources','Outputs','Portal entry'],gate:[['Every source has an owner','Sources'],['Registered in Portal','Portal entry']],board:'cards'},
+    {name:'Pipeline',color:'#3b82f6',expert:'Data engineer',spec:'Pipeline plan',heads:['Conveyor jobs','BigQuery datasets','Schedule','Quality checks'],gate:[['Schedule meets the freshness','Schedule'],['Every contract rule has a check','Quality checks']],board:'boxes'},
+    {name:'Code',color:'#10b981',expert:'Implementer',spec:'Pull request',heads:['Tasks','Changes','Evidence'],gate:[['Tests and checks are green','Evidence']],board:'evidence'},
+  ],
+  features:[
+    {n:11,title:'Billable hours per client',issue:'',floor:3,featured:true,
+     people:[{id:'JV',here:true},{id:'JD',here:true},{id:'PV',here:false,rule:'Closed months may not change in reports'}],
+     spec:{0:{Question:[I('How many billable hours per client each month?')],Audience:[I('Finance'),I('Account leads')],'Decision it supports':[I('Monthly invoicing check')],Report:[I('Looker Studio: Billable hours')]},
+           1:{Fields:[I('client'),I('person'),I('month'),I('hours'),I('billable')],Rules:[I('Billable = hours on a client project, not internal')],Freshness:[I('Ready by 07:00 every day')],Owner:[I('Jan')]},
+           2:{Sources:[I('Harvest API (owner: ops)')],Outputs:[I('marts.billable_hours'),I('Looker Studio report')],'Portal entry':[I('billable-hours, owner Jan')]},
+           3:{'Conveyor jobs':[],'BigQuery datasets':[I('raw.harvest')],Schedule:[],'Quality checks':[]}},
+     boxes:[{id:'h',t:'Harvest API',s:'source',x:12,y:30,ext:true},{id:'raw',t:'raw.harvest',s:'BigQuery',x:40,y:30},{id:'ls',t:'Looker Studio',s:'Billable hours',x:86,y:74,ext:true}],
+     edges:[['h','raw']]},
+    {n:12,title:'Knowledge Hub usage in BigQuery',floor:2,people:[{id:'TE',here:true},{id:'JD',here:true}],spec:{}},
+    {n:13,title:'Staffing forecast',floor:0,people:[{id:'JV',here:true},{id:'PV',here:true}],spike:'Can two years of history predict bench weeks?',spec:{}},
+    {n:14,title:'Training budget per person',floor:1,people:[{id:'JD',here:true},{id:'PV',here:false,rule:'Personal data needs a privacy review'}],hold:'Pieter\'s proxy holds it: personal data needs a privacy review',spec:{}},
+  ],
+  archive:[['v8','Client list from HubSpot'],['v7','Harvest hours, raw'],['v6','Looker Studio on BigQuery']],
+  script:[
+    {who:'JV',k:'idea',t:'Harvest gives us hours per entry. Land it raw first, or transform on the way in?'},
+    {who:'EXP',k:'idea',t:'Land raw in BigQuery, then a dbt job in Conveyor builds the mart. Replays stay cheap.',note:'Raw first, dbt after'},
+    {who:'JD',k:'idea',t:'The contract says ready by 07:00. A full Harvest load is slow.',note:'Incremental load?'},
+    {who:'EXP',k:'decision',t:'Incremental on updated_since, nightly at 05:00 in Conveyor.',fills:[['Conveyor jobs','ingest_harvest (incremental, 05:00)'],['Schedule','Daily 05:00, ready by 07:00']],box:{id:'ing',t:'ingest_harvest',s:'Conveyor',x:26,y:74,from:'ing',to:'raw'}},
+    {who:'FAC',k:'fac',t:'Pieter isn\'t here. Does finance trust a number that changes when people fix last month\'s hours?'},
+    {who:'proxy:PV',k:'proxy',t:'Pieter\'s rule: closed months may not change in reports.',gate:'Closed months are frozen'},
+    {who:'JV',k:'decision',t:'Then the mart takes a snapshot when a month closes.',fills:[['BigQuery datasets','marts.billable_hours (monthly snapshot)'],['Quality checks','Closed months unchanged']],box:{id:'mart',t:'marts.billable_hours',s:'BigQuery',x:62,y:30,from:'raw',to:'mart'},resolves:true},
+    {who:'EXP',k:'decision',t:'One more check from the contract: every entry has a client.',fills:[['Quality checks','Every entry has a client'],['Conveyor jobs','dbt_billable_hours (after ingest)']],box:{id:'dbt',t:'dbt_billable_hours',s:'Conveyor',x:62,y:74,from:'dbt',to:'mart',to2:['mart','ls']}},
+  ],
+  spikes:[
+    {k:'Spike',q:'Does the Harvest API support updated_since?',res:'<b>Yes</b>, on <code>/time_entries</code>. A nightly incremental load takes about 40 seconds; a full load 4 minutes.',note:'Spike: incremental = 40 s'},
+    {k:'Compare',q:'dbt snapshot or a partitioned table for closed months?',table:[['','dbt snapshot','Partitioned table'],['Freezing','built in','by convention'],['Query cost','higher','lower'],['Fits Conveyor','yes','yes']],note:'Compare: snapshot is safer'},
+  ],
+},
+platform:{
+  name:'Data platform', sub:'capability map',
+  floors:[
+    {name:'Need',color:'#f59e0b',expert:'Platform PM',spec:'Brief',heads:['Who','Pain','Outcome'],gate:[['Outcome is measurable','Outcome']],board:'cards'},
+    {name:'Capabilities',color:'#8b5cf6',expert:'Platform architect',spec:'Capability change',heads:['Capabilities touched','Gaps','Decisions'],gate:[['Every gap has a decision','Decisions'],['Capabilities are marked on the map','Capabilities touched']],board:'map'},
+    {name:'Components',color:'#3b82f6',expert:'Platform engineer',spec:'Component plan',heads:['Tools','Interfaces','Ownership'],gate:[['Every tool has an owner','Ownership']],board:'cards'},
+    {name:'Infra',color:'#06b6d4',expert:'Cloud engineer',spec:'Infra plan',heads:['GCP projects','IAM','Networking','Cost'],gate:[['Cost has a number','Cost']],board:'cards'},
+    {name:'Code',color:'#10b981',expert:'Implementer',spec:'Pull request',heads:['Tasks','Changes','Evidence'],gate:[['Terraform plan reviewed','Evidence']],board:'evidence'},
+  ],
+  features:[
+    {n:21,title:'Self-serve data access',floor:1,featured:true,
+     people:[{id:'JD',here:true},{id:'TE',here:true},{id:'JV',here:false,rule:'No access without an owner approving it'}],
+     spec:{0:{Who:[I('Analysts'),I('Consultants on internal projects')],Pain:[I('Access to a BigQuery dataset takes days')],Outcome:[I('Access in under 1 hour, approved by the owner')]},
+           1:{'Capabilities touched':[],Gaps:[],Decisions:[]}},
+     hits:[]},
+    {n:22,title:'Data product health page',floor:2,people:[{id:'TE',here:true},{id:'PV',here:true}],spec:{}},
+    {n:23,title:'AI agents query BigQuery safely',floor:0,people:[{id:'JD',here:true},{id:'JV',here:true}],spike:'Compare: BigQuery MCP vs Looker Studio API',spec:{}},
+    {n:24,title:'Retire unused datasets',floor:3,people:[{id:'PV',here:true},{id:'JD',here:false,rule:'Nothing is deleted without a 30-day warning'}],spec:{}},
+  ],
+  archive:[['v9','Promote dev → prd in Conveyor'],['v8','Portal sign-in with Google'],['v7','Looker Studio on BigQuery']],
+  script:[
+    {who:'JD',k:'idea',t:'People wait days for BigQuery access. Which boxes does self-serve touch?'},
+    {who:'EXP',k:'idea',t:'Access and Discover on top. Govern and Share in the middle. Identity and Security in the core.',note:'Access · Discover · Govern · Share',hits:['Access','Discover','Govern','Share','Identity','Security']},
+    {who:'TE',k:'idea',t:'Portal already lists the data products. The gap is the request flow.',note:'Request flow in Portal'},
+    {who:'EXP',k:'decision',t:'So: Access, Discover, Govern, Share, Identity and Security.',fills:[['Capabilities touched','Access, Discover, Govern, Share'],['Capabilities touched','Identity, Security (core)']]},
+    {who:'FAC',k:'fac',t:'Govern is red on the map. Is this feature fixing that gap, or only using it?'},
+    {who:'proxy:JV',k:'proxy',t:'Jan\'s rule: no access without the owner approving it.',gate:'Owner approves every access'},
+    {who:'JD',k:'decision',t:'We fix it: the owner approves in Portal, and every approval is logged.',fills:[['Gaps','Govern: no approval flow → in scope'],['Decisions','Owner approves in Portal, logged']],resolves:true},
+    {who:'TE',k:'decision',t:'Identity stays Google groups. Portal adds people to the group of the product.',fills:[['Decisions','Access = a Google group per data product']]},
+  ],
+  spikes:[
+    {k:'Spike',q:'Can Portal add people to Google groups?',res:'<b>Yes</b>, with the Admin SDK and a service account. Needs domain-wide delegation, so a security review.',note:'Spike: needs security review'},
+    {k:'Compare',q:'Approvals in Portal, or in a Slack workflow?',table:[['','Portal','Slack workflow'],['Audit log','built in','extra work'],['Where owners are','sometimes','always'],['Effort','2 weeks','1 week']],note:'Compare: Portal for the audit log'},
+  ],
+}};
+
+// capability map (layout only; maturity is made up for the demo)
+const CAP={Consume:['Access','Analyse','Discover','Predict','Report'],AI:['Connect','Evaluate','Deploy','Guard','Monitor'],'Get data in':['Ingest','Store','Stream'],Transform:['Experiment','Orchestrate','Process','Train'],Trust:['Document','Govern','Observe'],Ship:['Archive','Promote','Release','Share','Update'],Core:['Compute','Identity','Networking','Security','Storage']};
+const MAT={Ingest:2,Store:2,Stream:0,Experiment:1,Orchestrate:2,Process:2,Train:1,Document:1,Govern:0,Observe:1,Archive:0,Promote:2,Release:2,Share:1,Update:1,Access:1,Analyse:2,Discover:1,Predict:0,Report:2,Connect:0,Evaluate:0,Deploy:1,Guard:0,Monitor:0,Compute:2,Identity:2,Networking:2,Security:1,Storage:2};
+
+// =============================================================
+// State
+// =============================================================
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const root=document.documentElement;
+root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
+
+const S={ladder:'software',view:'building',feat:null,mode:'explore',tab:'spec',step:0,playing:false,timer:null,
+  stickies:[],gates:[],spikes:[],bubble:null,waiting:null,ready:false,dot:{}};
+const L=()=>LADDERS[S.ladder];
+const F=()=>L().features.find(f=>f.n===S.feat);
+const app=document.getElementById('app');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad=n=>String(n).padStart(4,'0');
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+
+function avatar(p,sm){
+  const pp=PEOPLE[p.id];const cls=sm?' sm':'';
+  if(p.here) return `<div class="av ${pp.c}${cls}" title="${pp.name}${p.mcp?' · joined with their own Claude over MCP':''}">${p.id}${p.mcp?'<span class="mcpb">C</span>':''}</div>`;
+  return `<div class="av ${pp.c} away${cls}" title="${pp.name} is away; their proxy follows: ${esc(p.rule||'')}">${p.id}<div class="ag sat">✦</div></div>`;
+}
+
+// =============================================================
+// Ladder switcher
+// =============================================================
+function renderLadders(){
+  document.getElementById('ladders').innerHTML=Object.entries(LADDERS).map(([k,l])=>`<button data-l="${k}" aria-pressed="${S.ladder===k}" title="Template: ${l.name}">${l.name} <span style="opacity:.6;font-weight:400">· ${l.sub}</span></button>`).join('');
+  document.querySelectorAll('#ladders button').forEach(b=>b.onclick=()=>{stop();S.ladder=b.dataset.l;S.view='building';render()});
+}
+
+// =============================================================
+// Building
+// =============================================================
+function renderBuilding(){
+  const l=L(), fl=l.floors, fs=l.features;
+  const cols=`170px repeat(${fs.length},minmax(170px,1fr))`;
+  let h=`<div class="building"><div class="bhead"><h2>The building</h2><span>${l.name} · ${l.sub} — every open feature is an elevator. Click a car to open its doors.</span></div>`;
+  h+=`<div class="tower" style="grid-template-columns:${cols};grid-template-rows:auto repeat(${fl.length},74px)">`;
+  // roofs
+  h+=`<div style="grid-row:1;grid-column:1"></div>`;
+  fs.forEach((f,i)=>{
+    const badges=[f.issue?`<span class="tag">${f.issue}</span>`:'',f.hold?`<span class="tag" style="color:var(--bad)" title="${esc(f.hold)}">● held</span>`:'',f.spike?`<span class="tag" title="${esc(f.spike)}">⧗ spike</span>`:''].join('');
+    h+=`<div class="roof" style="grid-row:1;grid-column:${i+2}"><span class="n">${pad(f.n)}</span><b>${esc(f.title)}</b><div class="badges">${badges}</div></div>`;
+    h+=`<div class="shaft" style="grid-row:2/${fl.length+2};grid-column:${i+2}"></div>`;
+  });
+  fl.forEach((x,r)=>{
+    h+=`<div class="flabel" style="grid-row:${r+2};grid-column:1"><i style="background:${x.color}"></i><div>${x.name}<small>${x.expert} · ${x.spec}</small></div></div>`;
+    h+=`<div class="fline" style="grid-row:${r+2};grid-column:2/${fs.length+2}"></div>`;
+  });
+  fs.forEach((f,i)=>{
+    fl.forEach((x,r)=>{
+      if(f.validated&&f.validated.has(r)) h+=`<div class="recheck" style="grid-row:${r+2};grid-column:${i+2};background:#dcfce7;color:#166534">✓ validated</div>`;
+      else if(r<f.floor) h+=`<div class="done-dot" title="${x.name} decided" style="grid-row:${r+2};grid-column:${i+2};background:${x.color}"></div>`;
+      if(f.recheck&&f.recheck.includes(r)) h+=`<div class="recheck" style="grid-row:${r+2};grid-column:${i+2}">recheck</div>`;
+    });
+    const x=fl[f.floor];
+    h+=`<div class="car" data-n="${f.n}" style="--fc:${x.color};grid-row:${f.floor+2};grid-column:${i+2}" title="Open the doors">
+      ${f.hold?'<span class="light hold"></span>':''}
+      <div class="ppl">${f.people.map(p=>avatar(p,true)).join('')}</div>
+      <div class="ag sm" title="${x.expert} (expert)">✦</div><div class="ag sm fac" title="Facilitator">◎</div>
+      <span class="go">⇄</span></div>`;
+  });
+  h+=`</div>`;
+  h+=`<div class="archive"><h3>Archive · every merged feature is a version</h3><div class="row">${l.archive.map(([v,t])=>`<div class="vchip" title="Merged. Ride it back up to refine."><span class="v">${v}</span>${esc(t)}</div>`).join('')}</div></div>`;
+  h+=`<div class="legend"><span>${avatar({id:'JD',here:true},true)} person in the room</span><span>${avatar({id:'JV',here:false},true)} away · their proxy agent sits in</span><span><span class="ag sm">✦</span> floor expert</span><span><span class="ag sm fac">◎</span> facilitator</span><span><span class="light hold" style="position:static;display:inline-block"></span> a proxy holds it</span><span><span class="recheck">recheck</span> rode back up; floor needs a look</span></div></div>`;
+  app.innerHTML=h;
+  app.querySelectorAll('.car').forEach(c=>c.onclick=()=>enter(+c.dataset.n));
+}
+
+// =============================================================
+// Ride
+// =============================================================
+function ride(from,to,people,after){
+  const l=L();const r=document.createElement('div');r.className='ride';
+  r.innerHTML=`<div class="door l"></div><div class="door r"></div><div class="ind"><div class="num">${from==null?'·':from+1}</div><div class="nm"></div><div class="ppl">${people}</div></div>`;
+  document.body.appendChild(r);
+  const num=r.querySelector('.num'),nm=r.querySelector('.nm');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>r.classList.add('shut')));
+  let cur=from==null?to:from;const step=to>cur?1:-1;
+  const tick=()=>{num.textContent=(l.floors.length-cur);nm.textContent=(to>(from??to)?'▼ ':to<(from??to)?'▲ ':'')+l.floors[cur].name;
+    if(cur===to){setTimeout(()=>{after();r.classList.remove('shut');setTimeout(()=>r.remove(),500)},380);return}cur+=step;setTimeout(tick,260)};
+  setTimeout(tick,450);
+}
+
+function enter(n){
+  const f=L().features.find(x=>x.n===n);
+  S.feat=n;resetRoom();
+  ride(null,f.floor,f.people.map(p=>avatar(p)).join(''),()=>{S.view='room';render()});
+}
+function resetRoom(){stop();Object.assign(S,{mode:'explore',tab:'spec',step:0,stickies:[],gates:[],spikes:[],bubble:null,waiting:null,ready:false,dot:{}});S.hits=[]}
+
+// =============================================================
+// Room
+// =============================================================
+function specOf(f,floor){f.spec[floor]=f.spec[floor]||{};const s=f.spec[floor];L().floors[floor].heads.forEach(h=>s[h]=s[h]||[]);return s}
+function gateList(f){
+  const x=L().floors[f.floor], s=specOf(f,f.floor);
+  const base=x.gate.map(([t,h])=>({t,ok:s[h].length>0,by:'floor checklist'}));
+  return base.concat(S.gates.map(g=>({t:g.t,ok:g.ok,by:g.by})));
+}
+function seats(f){
+  const x=L().floors[f.floor];
+  const list=f.people.map(p=>({key:p.here?p.id:'proxy:'+p.id,html:avatar(p),nm:PEOPLE[p.id].name+(p.here?'':' · proxy')}));
+  list.splice(Math.ceil(list.length/2),0,{key:'EXP',html:`<div class="ag">✦</div>`,nm:x.expert});
+  (x.team||[]).forEach((t,i)=>list.splice(Math.ceil(list.length/2)+1+i,0,{key:'T'+i,html:`<div class="ag" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)">✦</div>`,nm:t}));
+  list.push({key:'FAC',html:`<div class="ag fac">◎</div>`,nm:'Facilitator'});
+  return list;
+}
+function seatPos(i,n,W,H){
+  const a=Math.PI*(0.12+0.76*(n===1?.5:i/(n-1)));
+  return [W/2-Math.cos(a)*Math.min(W*.36,330), H-46-Math.sin(a)*96];
+}
+function nameOf(key,f){
+  if(key==='EXP')return L().floors[f.floor].expert;
+  if(key==='FAC')return 'Facilitator';
+  if(/^T\d$/.test(key))return L().floors[f.floor].team[+key[1]];
+  if(key.startsWith('proxy:'))return PEOPLE[key.slice(6)].name+'\'s proxy';
+  return PEOPLE[key].name;
+}
+
+function renderRoom(){
+  const f=F(), l=L(), x=l.floors[f.floor];
+  const canDown=f.floor<l.floors.length-1, canUp=f.floor>0;
+  const gates=gateList(f), gateOk=gates.every(g=>g.ok)&&!f.hold;
+  const hasScript=f.featured&&S.step<l.script.length;
+  app.innerHTML=`<div class="room" style="--fc:${x.color}">
+  <div class="stage">
+    <div class="rbar">
+      <button class="btn ghost" id="back" title="Back to the building">← Building</button>
+      <span class="title">${pad(f.n)} · ${esc(f.title)}</span>
+      <span class="fpill"><span style="width:8px;height:8px;border-radius:3px;background:${x.color}"></span>${x.name} floor</span>
+      <span class="sp"></span>
+      <div class="mode"><button class="ex ${S.mode==='explore'?'on':''}" data-m="explore">Explore</button><button class="cv ${S.mode==='converge'?'on':''}" data-m="converge">Converge</button></div>
+      <button class="btn" id="play" ${f.featured?'':'disabled title="Only the featured feature has a demo session"'}>${S.playing?'❚❚ Pause':S.step>0&&!hasScript?'↺ Replay':'▶ Simulate session'}</button>
+      ${x.board==='code'&&!f.implemented?`<button class="btn primary" id="impl" ${S.impl?'disabled':''}>⚙ ${S.impl?'Team at work…':'Start implementation'}</button>`:''}
+      ${x.board==='code'&&f.implemented&&!f.validated?`<button class="btn primary" id="val">▲ Validate upward</button>`:''}
+      ${f.validated&&f.floor===0&&!S.validating?`<button class="btn primary" id="merge">Merge → v${nextV()}</button>`:''}
+      <button class="btn" id="voice" title="The facilitator speaks out loud">${S.voice?'🔊':'🔈'} voice</button>
+      <button class="btn" id="up" ${canUp?'':'disabled'} title="Ride up to refine">▲</button>
+      <button class="btn ${gateOk&&canDown?'primary':''}" id="down" ${canDown?'':'disabled'} title="${gateOk?'Leave this floor; the spec travels down':'The checklist is not green yet'}">▼ ${canDown?l.floors[f.floor+1].name:''}</button>
+    </div>
+    <div class="roomwrap ${S.mode}" id="rw">
+      <div class="wall" id="wall"></div>
+      <div class="table"></div>
+      <div id="seats"></div>
+      ${f.hold?`<div class="banner hold">● ${esc(f.hold)}</div>`:S.ready?`<div class="banner">✓ Floor ready: the ${x.spec.toLowerCase()} can travel down to ${canDown?l.floors[f.floor+1].name:'the archive'}</div>`:''}
+    </div>
+  </div>
+  <aside class="side">
+    <div class="tabs" role="tablist">${[['spec','Spec'],['gate','Checklist'],['pr','Changes'],['async','Async']].map(([k,t])=>`<button role="tab" data-t="${k}" aria-selected="${S.tab===k}">${t}${S.dot[k]&&S.tab!==k?'<span class="dot"></span>':''}</button>`).join('')}</div>
+    <div class="pane" id="pane"></div>
+  </aside></div>`;
+  document.getElementById('back').onclick=()=>{stop();S.view='building';render()};
+  document.querySelectorAll('.mode button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;renderRoom()});
+  document.getElementById('play').onclick=()=>{if(S.playing)stop();else{if(!hasScript){resetFeatured();}play()}renderRoom()};
+  document.getElementById('voice').onclick=()=>{S.voice=!S.voice;if(!S.voice&&window.speechSynthesis)speechSynthesis.cancel();renderRoom()};
+  document.getElementById('up').onclick=()=>move(-1);
+  const bi=document.getElementById('impl');if(bi)bi.onclick=implement;
+  const bv=document.getElementById('val');if(bv)bv.onclick=validateUp;
+  const bm=document.getElementById('merge');if(bm)bm.onclick=merge;
+  document.getElementById('down').onclick=()=>{if(!gateOk){S.tab='gate';renderRoom();toast(f.hold?'A proxy holds this feature':'The checklist for this floor is not green yet');return}move(1)};
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.dot[S.tab]=false;renderRoom()});
+  renderWall(f,x);renderSeats(f);renderPane(f,x,gates);
+}
+function resetFeatured(){
+  // rebuild the featured feature's spec from the original data
+  const fresh=JSON.parse(ORIG[S.ladder]);const f=F();const o=fresh.features.find(z=>z.n===f.n);
+  f.spec=o.spec;f.boxes=o.boxes;f.edges=o.edges;f.floor=o.floor;Object.assign(S,{step:0,stickies:[],gates:[],bubble:null,waiting:null,ready:false,hits:[]});
+}
+
+function renderWall(f,x){
+  const w=document.getElementById('wall');
+  let h=`<div class="wt">${x.name} · ${x.board==='map'?'capability map':x.board==='boxes'?'diagram':x.board==='evidence'?'evidence travels up':x.spec}</div>`;
+  if(x.board==='boxes'&&f.boxes){
+    h+=`<svg style="position:absolute;inset:0" width="100%" height="100%" id="edges"></svg>`;
+    h+=f.boxes.map(b=>`<div class="node ${b.ext?'ext':''} ${b.isNew?'new':''}" data-id="${b.id}" style="left:${b.x}%;top:${b.y}%">${esc(b.t)}<small>${esc(b.s)}</small></div>`).join('');
+  }else if(x.board==='components'&&f.components){
+    h+=`<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">`+f.components.map((c,i)=>`<div class="card comp ${c.isNew?'isnew':''}" data-c="${i}"><h4 style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">${esc(c.t)} ${c.isNew?(f.implemented?'<span class="tag" style="color:var(--ok)">built</span>':'<span class="tag" style="color:#b45309">to be</span>'):''}</h4><div style="color:var(--mute);font-size:11.5px">${esc(c.s)}</div>${c.files.map(fl=>`<div class="file" data-f="${esc(fl)}">‹/› ${esc(fl)}</div>`).join('')}</div>`).join('')+`</div>`;
+    if(S.file){const src=f.code&&f.code[S.file];const there=!f.components.find(c=>c.files.includes(S.file)).isNew||f.implemented;
+      h+=`<div class="codev"><div class="ch"><b>${esc(S.file)}</b><span class="tag">${there?'in the code':'not in the code yet'}</span><button class="btn ghost" id="closecode">✕</button></div>${there?`<pre>${esc(src||'')}</pre>`:`<div style="padding:14px;color:var(--mute)">This is part of the target architecture. The implementer team builds it on the Code floor.</div>`}</div>`}
+  }else if(x.board==='code'){
+    const t=f.spec[f.floor]?.Tasks||[];const st=S.impl||{done:f.implemented?t.length:0,doing:-1};
+    const col=(nm,items)=>`<div class="kcol"><h4>${nm} <span class="tag">${items.length}</span></h4>${items.map(it=>`<div class="kt">${esc(it.t)}</div>`).join('')}</div>`;
+    h+=`<div class="kan">${col('To do',t.filter((_,i)=>i>=st.done&&i!==st.doing))}${col('Doing',t.filter((_,i)=>i===st.doing))}${col('Done',t.filter((_,i)=>i<st.done))}<div class="kcol"><h4>Evidence ↑</h4>${(f.spec[f.floor]?.Evidence||[]).map(e=>`<div class="kt" style="border-color:var(--ok)">✓ ${esc(e.t)}</div>`).join('')||'<div style="color:var(--mute);font-size:12px">tests appear here</div>'}</div></div>`;
+  }else if(x.board==='map'){
+    h+=`<div class="cmap" id="cmap"></div>`;
+  }else if(x.board==='evidence'){
+    h+=`<div class="cards">`+L().floors.slice(0,f.floor).map((fl,i)=>{const s=f.spec[i]||{};const items=Object.values(s).flat().slice(0,4);
+      return `<div class="card"><h4 style="color:${fl.color}">${fl.name} ↑</h4>${items.length?items.map((it,j)=>`<div>${j%4===3?'◌':'✓'} ${esc(it.t)}</div>`).join(''):'<div style="color:var(--mute)">nothing to check</div>'}</div>`}).join('')+`</div>`;
+  }else{
+    const s=specOf(f,f.floor);
+    h+=`<div class="cards">`+x.heads.map(hd=>`<div class="card"><h4>${hd}</h4>${s[hd].length?s[hd].map(it=>`<div>${esc(it.t)}</div>`).join(''):'<div style="color:var(--mute)">—</div>'}</div>`).join('')+`</div>`;
+  }
+  if(f.validated&&f.validated.has(f.floor)){
+    const s=f.spec[f.floor]||{};
+    h+=`<div class="valid"><div class="wt" style="position:static;margin-bottom:8px">Validation · does the code match the ${x.spec.toLowerCase()}?</div>`+Object.entries(s).flatMap(([hd,its])=>its.map(it=>{const later=/within 30 days/.test(it.t);return `<div class="vrow"><b style="color:${later?'var(--warn)':'var(--ok)'}">${later?'◌':'✓'}</b><span><span style="color:var(--mute)">${esc(hd)}:</span> ${esc(it.t)}</span><span class="tag" style="margin-left:auto">${later?'measured after release':ev(it.t)}</span></div>`})).join('')+`</div>`;
+  }
+  // stickies
+  const cols=['y','p','g','b','v'];
+  h+=S.stickies.map((st,i)=>{
+    const pos=S.mode==='explore'?`left:${st.x}%;top:${st.y}%;rotate:${st.r}deg`:`right:12px;top:${34+i*26}px;width:170px;min-height:0;height:22px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;rotate:0deg;padding:3px 8px;opacity:.92`;
+    return `<div class="sticky ${st.c||cols[i%5]}" style="${pos};animation-delay:-${i*1.3}s">${esc(st.t)}${S.mode==='explore'?`<small>${esc(st.by)}</small>`:''}</div>`}).join('');
+  w.innerHTML=h;
+  w.querySelectorAll('.file').forEach(el=>el.onclick=()=>{S.file=el.dataset.f;renderWall(f,x)});
+  const cc=document.getElementById('closecode');if(cc)cc.onclick=()=>{S.file=null;renderWall(f,x)};
+  if(x.board==='boxes'&&f.boxes) requestAnimationFrame(()=>drawEdges(f));
+  if(x.board==='map') drawMap(f);
+}
+function drawEdges(f){
+  const svg=document.getElementById('edges');if(!svg)return;const w=document.getElementById('wall').getBoundingClientRect();
+  const c=id=>{const e=document.querySelector(`.node[data-id="${id}"]`);if(!e)return null;const r=e.getBoundingClientRect();return[r.left-w.left+r.width/2,r.top-w.top+r.height/2]};
+  svg.innerHTML=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--mute)"/></marker></defs>`+
+  (f.edges||[]).map(([a,b])=>{const p=c(a),q=c(b);if(!p||!q)return'';return `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]+(p[0]-q[0])*.28}" y2="${q[1]+(p[1]-q[1])*.28}" stroke="var(--mute)" stroke-width="1.4" marker-end="url(#ah)" opacity=".7"/>`}).join('');
+}
+function drawMap(f){
+  const el=document.getElementById('cmap');if(!el)return;const W=el.clientWidth,H=el.clientHeight;const hits=new Set(S.hits||[]);const any=hits.size>0;
+  let h='';const cell=(n,x,y,w,hh)=>{const m=MAT[n];h+=`<div class="cbox ${any?(hits.has(n)?'hit':'dim'):''}" style="left:${x}px;top:${y}px;width:${w}px;height:${hh}px">${n}<span class="mdot" style="background:${['#ef4444','#f59e0b','#10b981'][m]}"></span></div>`};
+  const g=(t,x,y)=>h+=`<div class="cgrp" style="left:${x}px;top:${y}px">${t}</div>`;
+  const half=(W-10)/2, r1=H*.16, w5=(half-8)/5;
+  g('CONSUME',0,0);g('AI & AGENTS',half+10,0);
+  CAP.Consume.forEach((n,i)=>cell(n,i*(w5+2),14,w5,r1));CAP.AI.forEach((n,i)=>cell(n,half+10+i*(w5+2),14,w5,r1));
+  const top2=14+r1+14, hh2=H*.5, cw=(W-18)/4;
+  ['Get data in','Transform','Trust','Ship'].forEach((c,ci)=>{const x=ci*(cw+6);g(c.toUpperCase(),x,top2);const it=CAP[c],ih=(hh2-(it.length-1)*3)/it.length;it.forEach((n,i)=>cell(n,x,top2+14+i*(ih+3),cw,ih))});
+  const top3=top2+14+hh2+12, w5c=(W-8)/5;g('PLATFORM CORE',0,top3);CAP.Core.forEach((n,i)=>cell(n,i*(w5c+2),top3+14,w5c,H-top3-14));
+  h+=`<div style="position:absolute;right:0;top:-20px;font-size:10.5px;color:var(--mute);display:flex;gap:8px"><span><span class="mdot" style="position:static;display:inline-block;background:#10b981"></span> have</span><span><span class="mdot" style="position:static;display:inline-block;background:#f59e0b"></span> partial</span><span><span class="mdot" style="position:static;display:inline-block;background:#ef4444"></span> missing</span></div>`;
+  el.innerHTML=h;
+}
+function renderSeats(f){
+  const rw=document.getElementById('rw'),box=document.getElementById('seats');const W=rw.clientWidth,H=rw.clientHeight;
+  const ss=seats(f);
+  box.innerHTML=ss.map((s,i)=>{const[x,y]=seatPos(i,ss.length,W,H);const sp=S.bubble&&S.bubble.key===s.key;
+    return `<div class="seat" data-k="${s.key}" style="left:${x}px;top:${y}px"><div class="${sp?'speaking-wrap':''}">${s.html}</div><div class="nm">${esc(s.nm)}</div></div>`}).join('');
+  if(S.bubble){
+    const el=box.querySelector(`.seat[data-k="${CSS.escape(S.bubble.key)}"]`);
+    if(el){const inner=el.querySelector('.av,.ag');inner&&inner.classList.add('speaking');const sat=el.querySelector('.sat');if(sat)sat.classList.add('speaking');
+      const x=Math.max(180,Math.min(W-180,parseFloat(el.style.left))),y=parseFloat(el.style.top)-34;
+      const b=document.createElement('div');b.className='bubble '+(S.bubble.k==='fac'?'fac':S.bubble.k==='proxy'?'proxy':'');b.style.left=x+'px';b.style.top=y+'px';
+      b.innerHTML=`<div class="who">${esc(nameOf(S.bubble.key,f))}${S.bubble.k==='fac'&&S.voice?' · 🔊':''}${S.bubble.k==='proxy'?' · follows their rules':''}</div>${esc(S.bubble.t)}${S.bubble.acts||''}`;
+      box.appendChild(b);
+      b.querySelectorAll('[data-a]').forEach(btn=>btn.onclick=()=>answerNudge(btn.dataset.a));
+    }
+  }
+}
+function renderPane(f,x,gates){
+  const p=document.getElementById('pane');const l=L();
+  if(S.tab==='spec'){
+    const s=specOf(f,f.floor);
+    p.innerHTML=`<h3>${x.spec}</h3><div class="sub">What the ${x.name} floor hands to ${f.floor<l.floors.length-1?'the '+l.floors[f.floor+1].name+' floor':'the archive'}. Fills up as decisions are taken.</div>`+
+      x.heads.map(hd=>`<div class="sh"><span class="st ${s[hd].length?'full':''}"></span>${hd}</div>${s[hd].length?s[hd].map(it=>`<div class="item ${it.s==='new'?'new':''}">${esc(it.t)}</div>`).join(''):`<div class="item empty">nothing yet</div>`}`).join('')+
+      `<div class="sh" style="margin-top:22px">Upstairs</div>`+l.floors.slice(0,f.floor).map((fl,i)=>`<div class="item" style="display:flex;gap:6px;align-items:center"><span style="width:8px;height:8px;border-radius:3px;background:${fl.color}"></span>${fl.name}: ${fl.spec} <span class="tag" style="margin-left:auto">${Object.values(f.spec[i]||{}).flat().length} items</span></div>`).join('');
+  }else if(S.tab==='gate'){
+    p.innerHTML=`<h3>Before the doors open downwards</h3><div class="sub">The checklist depends on the floor. Proxies can add their own conditions.</div>`+
+      gates.map(g=>`<div class="gate ${g.ok?'ok':''}"><span class="bx">${g.ok?'✓':''}</span><div>${esc(g.t)}<span class="by">${esc(g.by)}</span></div></div>`).join('')+
+      (f.hold?`<div class="gate"><span class="bx" style="border-color:var(--bad);color:var(--bad)">●</span><div>${esc(f.hold)}<span class="by">proxy hold — only the human can release it</span><button class="btn" style="margin-top:6px" id="release">Release as ${esc(PEOPLE[f.people.find(z=>!z.here).id].name)}</button></div></div>`:'');
+    const r=document.getElementById('release');if(r)r.onclick=()=>{f.hold=null;toast('Hold released');renderRoom()};
+  }else if(S.tab==='pr'){
+    p.innerHTML=`<h3>One pull request, refined on every floor</h3><div class="sub">Each floor adds its own commit to the feature's PR. This is what each floor changed.</div>`+
+      l.floors.slice(0,f.floor+1).map((fl,i)=>{const s=f.spec[i]||{};const lines=Object.entries(s).flatMap(([hd,its])=>its.map(it=>({hd,it})));
+        const nw=lines.filter(z=>z.it.s==='new');const old=lines.filter(z=>z.it.s!=='new');
+        return `<div class="prfl"><div class="ph"><span style="width:8px;height:8px;border-radius:3px;background:${fl.color}"></span>${String(i+1).padStart(2,'0')}-${fl.name.toLowerCase().replace(/ /g,'-')}.md<span class="tag" style="margin-left:auto">${i===f.floor?'this floor':'committed'}</span></div><div class="pb">${
+          (i===f.floor?nw:old).map(z=>`<div class="a">+ ${esc(z.hd)}: ${esc(z.it.t)}</div>`).join('')||`<div class="c">  no changes yet</div>`}</div></div>`}).join('')+
+      `<div class="sub" style="margin-top:12px">On the Code floor the PR also holds the code. Its tests are the evidence that travels back up and is checked against every floor's spec.</div>`;
+  }else{
+    p.innerHTML=`<h3>Async work</h3><div class="sub">Send a question out of the room. An agent (or a person) works on it while you go on; the answer lands on the table.</div>`+
+      S.spikes.map(s=>`<div class="task"><div class="k" style="color:${s.k==='Spike'?'#f59e0b':'#3b82f6'}">${s.k} · ${esc(L().floors[f.floor].expert)} agent</div><div class="q">${esc(s.q)}</div>${s.done?(s.table?`<table>${s.table.map((r,i)=>`<tr>${r.map(c=>i?`<td>${esc(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>`:`<div class="res">${s.res}</div>`):`<div class="bar"><i style="width:${s.pct}%"></i></div><div class="res" style="color:var(--mute)">working… ${s.pct}%</div>`}</div>`).join('')+
+      `<div class="sh">Start one</div><div class="presets">${l.spikes.map((s,i)=>`<button data-i="${i}" ${S.spikes.some(z=>z.q===s.q)?'disabled':''}>${s.k==='Spike'?'⚗︎ Spike':'⇆ Compare'}: ${esc(s.q)}</button>`).join('')}<button disabled title="Not in the mockup">＋ Ask your own question…</button></div>`;
+    p.querySelectorAll('.presets [data-i]').forEach(b=>b.onclick=()=>startSpike(l.spikes[+b.dataset.i]));
+  }
+}
+
+// =============================================================
+// Async spikes
+// =============================================================
+function startSpike(def){
+  const s={...def,pct:0,done:false};S.spikes.push(s);renderRoom();
+  const iv=setInterval(()=>{s.pct=Math.min(100,s.pct+Math.round(6+Math.random()*10));
+    if(s.pct>=100){clearInterval(iv);s.done=true;S.stickies.push({t:def.note,by:'async '+def.k.toLowerCase(),c:'v',x:8+Math.random()*60,y:20+Math.random()*45,r:(Math.random()*6-3).toFixed(1)});
+      if(S.tab!=='async')S.dot.async=true;toast(`${def.k} finished: ${def.note}`)}
+    if(S.view==='room'){if(S.tab==='async'){const keep=document.getElementById('pane').scrollTop;renderPane(F(),L().floors[F().floor],gateList(F()));document.getElementById('pane').scrollTop=keep}if(s.done)renderRoom()}
+  },500);
+}
+
+// =============================================================
+// Session script
+// =============================================================
+function play(){S.playing=true;S.ready=false;next()}
+function stop(){S.playing=false;clearTimeout(S.timer);if(window.speechSynthesis)speechSynthesis.cancel()}
+function say(text){if(!S.voice||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(text);u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function next(){
+  const l=L(),f=F();
+  if(!S.playing||S.view!=='room')return;
+  if(S.step>=l.script.length){S.playing=false;S.bubble=null;S.ready=gateList(f).every(g=>g.ok);renderRoom();return}
+  const line=l.script[S.step];
+  if(line.k==='decision'&&S.mode==='explore'){
+    S.waiting=line;
+    S.bubble={key:'FAC',k:'fac',t:'That sounds like a decision. Shall we switch to Converge?',acts:`<div class="acts"><button class="btn primary" data-a="cv">Switch to Converge</button><button class="btn" data-a="ex">Keep exploring</button></div>`};
+    say('That sounds like a decision. Shall we switch to converge?');
+    renderRoom();return;
+  }
+  apply(line);S.step++;renderRoom();
+  S.timer=setTimeout(next,line.k==='fac'?4600:3700);
+}
+function answerNudge(a){
+  const line=S.waiting;S.waiting=null;
+  if(a==='cv'){S.mode='converge';apply(line)}else{apply({...line,k:'idea',note:line.t.slice(0,40)})}
+  S.step++;renderRoom();S.timer=setTimeout(next,2600);
+}
+function apply(line){
+  const f=F();const fl=f.floor;
+  S.bubble={key:line.who,k:line.k,t:line.t};
+  if(line.k==='fac'||line.k==='proxy')say(line.t);
+  if(line.hits)S.hits=line.hits;
+  if(line.k==='idea'&&line.note)S.stickies.push({t:line.note,by:nameOf(line.who,f),x:6+((S.stickies.length*23)%62),y:22+((S.stickies.length*29)%46),r:(Math.random()*6-3).toFixed(1)});
+  if(line.k==='idea'&&!line.note&&line.t)S.stickies.push({t:line.t.length>60?line.t.slice(0,58)+'…':line.t,by:nameOf(line.who,f),x:8+((S.stickies.length*23)%60),y:24+((S.stickies.length*29)%44),r:(Math.random()*6-3).toFixed(1)});
+  if(line.k==='decision'){
+    const s=specOf(f,fl);(line.fills||[]).forEach(([h,t])=>s[h].push(I(t,'new')));
+    if(line.box&&f.boxes){f.boxes.push({...line.box,isNew:true});f.edges.push([line.box.from,line.box.to]);if(line.box.to2)f.edges.push(line.box.to2)}
+    if(line.resolves)S.gates.forEach(g=>g.ok=true);
+    if(S.tab!=='spec')S.dot.spec=true;S.dot.pr=true;
+  }
+  if(line.k==='proxy'){S.gates.push({t:line.gate,ok:false,by:nameOf(line.who,f)+' · '+line.t.replace(/^.*rule: /,'')});S.dot.gate=true}
+}
+
+// =============================================================
+// Moving between floors
+// =============================================================
+function move(d){
+  const f=F(),l=L();stop();const from=f.floor,to=f.floor+d;
+  if(d<0){f.recheck=[...new Set([...(f.recheck||[]),from])];}
+  else{const s=f.spec[from]||{};Object.values(s).flat().forEach(it=>it.s='old');f.recheck=(f.recheck||[]).filter(r=>r!==to)}
+  Object.assign(S,{stickies:[],gates:[],bubble:null,waiting:null,ready:false,mode:'explore',hits:[]});
+  S.file=null;
+  ride(from,to,f.people.map(p=>avatar(p)).join(''),()=>{f.floor=to;S.step=l.script.length;
+    if(d>0&&f.seed&&f.seed[to]&&!Object.values(f.spec[to]||{}).flat().length){f.spec[to]={};Object.entries(f.seed[to]).forEach(([h,its])=>f.spec[to][h]=its.map(t=>I(t,'new')));setTimeout(()=>toast(`The ${l.floors[to].expert} agent drafted the ${l.floors[to].spec.toLowerCase()} from the spec upstairs`),2800)}
+    render();toast(d>0?`The ${l.floors[from].spec.toLowerCase()} travelled down to ${l.floors[to].name}`:`Back up on ${l.floors[to].name}: lower floors are marked to recheck`)});
+}
+
+// =============================================================
+// Code floor: the implementer team, then validation upward
+// =============================================================
+const ev=t=>{const m={'14 days':'test_stale_after_14_days','one reminder':'test_one_reminder_a_week','1 reminder':'test_one_reminder_a_week','Slack':'test_falls_back_to_mail','mail':'test_falls_back_to_mail','left':'test_left_owner_goes_to_team_lead','Reminder job':'deploy/reminder-job.yaml','reminders table':'migration 0042','Ops owner':'deploy/reminder-job.yaml','Stale':'tests/test_stale.py','event':'api/reminders/job.py'};for(const k in m)if(t.includes(k))return m[k];return 'reviewed'};
+function implement(){
+  const f=F();const tasks=f.spec[f.floor].Tasks;S.impl={done:0,doing:0};S.mode='converge';
+  const who=['EXP','T0','EXP','T0','T1'];
+  const lines=['Migration 0042 adds the reminders table.','StaleAssetQuery is in, with the 14-day rule as a constant.','ReminderJob runs daily and skips owners already pinged this week.','Slack first; owners without Slack get a mail.','Left owners now go to their team lead. All 4 tests pass.'];
+  const step=()=>{
+    if(S.view!=='room'||F()!==f)return;
+    const i=S.impl.done;
+    if(i>=tasks.length){S.impl=null;f.implemented=true;S.bubble={key:'T1',k:'idea',t:'Reviewed against every floor\'s spec. Ready to validate upward.'};
+      const s=f.spec[f.floor];s.Changes=[I('+9 files, +164 −3 lines','new')];s.Evidence=['test_stale_after_14_days','test_one_reminder_a_week','test_falls_back_to_mail','test_left_owner_goes_to_team_lead'].map(t=>I(t,'new'));
+      renderRoom();return}
+    S.bubble={key:who[i%who.length],k:'idea',t:lines[i]||tasks[i].t};S.impl.doing=i;renderRoom();
+    setTimeout(()=>{S.impl.done=i+1;S.impl.doing=i+1<tasks.length?i+1:-1;renderRoom();setTimeout(step,700)},1500);
+  };
+  renderRoom();setTimeout(step,500);
+}
+function validateUp(){
+  const f=F();f.validated=new Set([f.floor]);S.validating=true;
+  const up=()=>{
+    if(f.floor===0){S.validating=false;S.bubble={key:'FAC',k:'fac',t:'Every floor checked against the code. One outcome can only be measured after release. Merge?'};say(S.bubble.t);renderRoom();return}
+    const from=f.floor,to=from-1;S.bubble=null;S.file=null;
+    ride(from,to,f.people.map(p=>avatar(p)).join(''),()=>{f.floor=to;f.validated.add(to);S.mode='converge';render();setTimeout(up,1900)});
+  };
+  toast('The code travels up: every floor checks it against its spec');setTimeout(up,900);
+}
+function nextV(){return +L().archive[0][0].slice(1)+1}
+function merge(){
+  const f=F(),l=L();const v='v'+nextV();l.archive.unshift([v,f.title]);l.features=l.features.filter(z=>z!==f);stop();S.view='building';S.feat=null;render();toast(`Merged: ${f.title} is ${v} and leaves the building`);
+}
+
+// =============================================================
+// MCP: your own Claude in the room
+// =============================================================
+function mcpPop(){
+  let el=document.getElementById('mcppop');if(el){el.remove();return}
+  el=document.createElement('div');el.id='mcppop';el.className='mcppop';
+  el.innerHTML=`<b>Bring your own Claude</b><div class="sub" style="margin:2px 0 8px">SpeculOS is an MCP server. Your Claude acts in your name: it reads specs, joins rooms, proposes decisions and picks up spikes.</div>
+  <pre>claude mcp add --transport http speculos \\\n  http://127.0.0.1:4399/mcp</pre>
+  <div class="sh">Tools it gets</div>
+  <div class="tools">${[['list_features','the building: features, floors, holds'],['read_spec','a floor\'s spec, the PR diff'],['join_room','sit at the table as you (or your proxy)'],['say','speak in the room, in your name'],['propose_decision','goes to the room; the room decides'],['take_spike','pick up async work and report back'],['set_rules','edit your proxy\'s rules']].map(([t,d])=>`<div><code>${t}</code><span>${d}</span></div>`).join('')}</div>
+  <div class="sh">Connected now</div><div style="display:flex;gap:8px;align-items:center">${avatar({id:'TE',here:true,mcp:true})}<span>Tenim64's Claude · in the Ping owners room</span></div>`;
+  document.body.appendChild(el);
+}
+
+// =============================================================
+function render(){renderLadders();if(S.view==='room'&&F())renderRoom();else renderBuilding()}
+const ORIG={};Object.keys(LADDERS).forEach(k=>ORIG[k]=JSON.stringify(LADDERS[k]));
+document.getElementById('mcp').onclick=mcpPop;
+addEventListener('resize',()=>{if(S.view==='room')renderRoom()});
+render();
+</script>
+</body>
+</html>
