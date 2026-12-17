@@ -300,19 +300,57 @@ commands (“zoom into …”) move every connected screen.
 With Scribe, speakers start as “Speaker 1”, “Speaker 2”; once someone
 introduces themselves, their earlier turns are relabelled with the name.
 
-### Decisions
+### Features, levels and decisions
 
-When the room decides something (picks an option, agrees on an approach),
-the LLM interpreter drafts a decision next to the model changes that carry it
-out. Accepting or rejecting it, out loud or in the Voice tab, writes an
-architecture decision record to `speculos/decisions/0002-title.md`: MADR
-Markdown with YAML front matter (status, date, deciders, the elements it
-changes), the reasons, the model changes and the quoted conversation.
+A session specs one feature at a time, from its why down to code, by voice or
+chat. Say *"new feature: decision notifications, because people who miss the
+meeting do not know what was decided"* and SpeculOS records it in
+`speculos/features/0001-decision-notifications.md`.
 
-The **Decisions** tab lists them. After a decision the room either goes one
-level down to work out the decided elements, or hands the lower levels to
-agents (status `implementing`). Agents move a decision along with
-`PUT /api/decisions/{number}` and `{"status": "implemented"}`.
+The room works top down through the C4 levels: context, container, component,
+code. At each level the LLM interpreter drafts a decision when people decide
+something. When they agree in the same breath (*"akkoord"*, *"decided"*) it is
+recorded at once; otherwise it waits as a suggestion to accept or reject, out
+loud or in the Session tab. An accepted decision becomes a MADR record in
+`speculos/decisions/0002-title.md`, with its feature, level, session, the
+people and agents present, the elements it changes and the quoted
+conversation. At the code level a decision is a spec per component: the files,
+types, functions and tests.
+
+Steering, spoken or typed:
+
+| Say | Or run |
+| --- | --- |
+| "new feature: … because …" | `speculos feature "…" --why "…"` |
+| "go down" / "een niveau dieper" | `speculos down [element]` |
+| "go up" | `speculos up` |
+| "let's look at decision 3 again" | `speculos review 3` |
+| "the agents can do the code level" | `speculos delegate code` (`--back` undoes it) |
+| "add the security reviewer" | `speculos participants --add security` |
+| "new session" | `speculos session "…"` |
+
+"Go down" and "go up" act at once; the rest goes through the interpreter. A
+decision made while reviewing another one replaces it (`supersedes`).
+
+Each level has its participants, people and agents, shown in the Session tab
+where you can add or remove them. A delegated level is worked out by the
+Specifier agent without waiting for people: its decisions are accepted as they
+come, and it continues with the next delegated level. Sessions are kept in
+`speculos/sessions/`: when they ran and who took part.
+
+### Agents in the room
+
+Agents are Markdown files in `speculos/agents/`: front matter says when they
+run (`conversation`, `level.delegated`, `decision.accepted`,
+`decision.implementing`, `decision.implemented`, `manual`), at which levels,
+on which runtime and model; the body is their instructions. `llm` agents speak
+in the transcript and propose changes like anyone else. `claude` agents run
+headless Claude Code with the tools their file allows, in the repository or in
+a jj workspace per decision; they never push. Seven come with the model: a
+security reviewer, a domain expert, a devil's advocate and an operations
+engineer (the last two off), the Specifier, an implementer (off) and a tracer
+that compares the model with the code. `speculos agents` lists them,
+`speculos agents run tracer` starts one.
 
 ### Agents
 

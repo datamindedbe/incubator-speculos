@@ -7,6 +7,42 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A level of the C4 model, top to bottom. Decisions are made at a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// The system in its environment (landscape and system context views).
+    Context,
+    Container,
+    Component,
+    /// Files, types, functions and tests of one component.
+    Code,
+}
+
+impl Level {
+    pub const ALL: [Level; 4] = [Level::Context, Level::Container, Level::Component, Level::Code];
+
+    /// The level a view key shows: `landscape`, `context:x`, `containers:x`, `components:x`, `code:x`.
+    pub fn of_view(view: &str) -> Option<Level> {
+        match view.split(':').next()? {
+            "landscape" | "context" => Some(Level::Context),
+            "containers" => Some(Level::Container),
+            "components" => Some(Level::Component),
+            "code" => Some(Level::Code),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Context => "context",
+            Level::Container => "container",
+            Level::Component => "component",
+            Level::Code => "code",
+        }
+    }
+}
+
 /// Where a decision stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -34,6 +70,19 @@ pub struct Decision {
     /// Ids of the elements the decision adds or changes.
     #[serde(default)]
     pub elements: Vec<String>,
+    /// The feature it belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<Level>,
+    /// Earlier decisions this one replaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supersedes: Vec<u32>,
+    /// The session it was made in, and who took part in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<String>,
     /// Markdown after the title.
     pub body: String,
 }
@@ -48,6 +97,12 @@ pub struct Draft {
     pub decision: String,
     #[serde(default)]
     pub consequences: String,
+    /// Elements it is about, when it changes none (a code spec names its component).
+    #[serde(default)]
+    pub elements: Vec<String>,
+    /// Earlier decisions it replaces.
+    #[serde(default)]
+    pub supersedes: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,6 +113,16 @@ struct Front {
     deciders: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     elements: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    feature: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<Level>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    supersedes: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    participants: Vec<String>,
 }
 
 impl Decision {
@@ -89,7 +154,12 @@ impl Decision {
             status,
             date: date.to_string(),
             deciders,
-            elements: vec![],
+            elements: draft.elements.clone(),
+            feature: None,
+            level: None,
+            supersedes: draft.supersedes.clone(),
+            session: None,
+            participants: vec![],
             body,
         }
     }
@@ -101,6 +171,11 @@ impl Decision {
             date: self.date.clone(),
             deciders: self.deciders.clone(),
             elements: self.elements.clone(),
+            feature: self.feature,
+            level: self.level,
+            supersedes: self.supersedes.clone(),
+            session: self.session,
+            participants: self.participants.clone(),
         };
         let yaml = serde_yaml::to_string(&front).unwrap_or_default();
         format!("---\n{yaml}---\n\n# {}\n{}", self.title, self.body)
@@ -135,6 +210,11 @@ impl Decision {
             date: front.date,
             deciders: front.deciders,
             elements: front.elements,
+            feature: front.feature,
+            level: front.level,
+            supersedes: front.supersedes,
+            session: front.session,
+            participants: front.participants,
             body: body.to_string(),
         })
     }
@@ -151,6 +231,8 @@ mod tests {
             context: "One key for many models.".into(),
             decision: "The chat agent runs on OpenRouter, behind a setting.".into(),
             consequences: String::new(),
+            elements: vec![],
+            supersedes: vec![],
         };
         let said = [
             ("Jan".to_string(), "Gebruik OpenRouter.".to_string()),
@@ -165,6 +247,10 @@ mod tests {
             &said,
         );
         d.elements = vec!["chat-agent".into()];
+        d.feature = Some(2);
+        d.level = Some(Level::Container);
+        d.session = Some(4);
+        d.participants = vec!["Jan".into(), "security".into()];
         assert_eq!(d.file, "0007-openrouter-for-the-chat-agent.md");
         assert_eq!(d.deciders, ["Ana", "Jan"]);
         let text = d.render();

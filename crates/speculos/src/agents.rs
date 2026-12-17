@@ -1,0 +1,565 @@
+//! The agent layer: every agent, whatever it runs on, is started the same way
+//! and talks back the same way.
+//!
+//! An agent is a Markdown file in the model's `agents/` folder: YAML front
+//! matter says when it runs and on what, the body is its instructions. Adding
+//! an agent is adding a file; edits apply at the next trigger.
+//!
+//! Triggers: a pause in the conversation (people only, not agents), a
+//! decision accepted, handed to agents (`implementing`) or implemented, and a
+//! manual run (UI, `speculos agents run`, the chat agent).
+//!
+//! Runtimes:
+//! - `llm`: one chat completion. The agent may say something (a turn in the
+//!   transcript), propose model changes and draft a decision; both go into the
+//!   suggestion queue like anyone else's.
+//! - `claude`: headless Claude Code with the agent's tool list, in the
+//!   repository or in a jj workspace of its own per decision. Its final message
+//!   becomes its turn in the transcript.
+
+use crate::llm::{self, Backend};
+use crate::server::Shared;
+use crate::state::{Segment, SuggestionStatus};
+use anyhow::{anyhow, Context as _, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use speculos_core::decision::Draft;
+use speculos_core::decision::Level;
+use speculos_core::export;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::mpsc;
+
+/// When an agent runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Trigger {
+    /// People paused after saying something new.
+    #[serde(rename = "conversation")]
+    Conversation,
+    #[serde(rename = "decision.accepted")]
+    DecisionAccepted,
+    /// The room handed the decision to agents.
+    #[serde(rename = "decision.implementing")]
+    DecisionImplementing,
+    #[serde(rename = "decision.implemented")]
+    DecisionImplemented,
+    #[serde(rename = "manual")]
+    Manual,
+    /// The room handed a level to agents and it is that level's turn.
+    #[serde(rename = "level.delegated")]
+    LevelDelegated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Runtime {
+    Llm,
+    Claude,
+}
+
+/// Where a `claude` agent works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Workspace {
+    /// The repository itself; for agents that only read.
+    #[default]
+    Repo,
+    /// A jj workspace of its own per decision, next to the repository.
+    Decision,
+}
+
+/// An agent definition, from `agents/<id>.md`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Def {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+    pub runtime: Runtime,
+    #[serde(default)]
+    pub on: Vec<Trigger>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Model name; the server's default when empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// For `claude`: the tools it may use, as Claude Code permission rules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    #[serde(default)]
+    pub workspace: Workspace,
+    /// The C4 levels it takes part in; every level when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<Level>,
+    #[serde(skip)]
+    pub instructions: String,
+}
+
+impl Def {
+    pub fn for_level(&self, level: Level) -> bool {
+        self.levels.is_empty() || self.levels.contains(&level)
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Something that may start agents.
+#[derive(Debug, Clone)]
+pub struct Event {
+    pub trigger: Trigger,
+    pub decision: Option<u32>,
+    /// For a manual run: the one agent to start.
+    pub agent: Option<String>,
+    /// The level to work on, for a delegated level.
+    pub level: Option<Level>,
+    /// What people just said, for the conversation trigger.
+    pub said: Vec<Segment>,
+}
+
+/// What an agent is doing, for the UI.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Run {
+    pub status: RunStatus,
+    /// Recent lines of what it did.
+    pub log: Vec<String>,
+    pub at: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunStatus {
+    #[default]
+    Idle,
+    Running,
+    Done,
+    Failed,
+}
+
+/// The agents folder: inside a model folder, or next to a YAML file.
+pub fn dir(model: &Path) -> PathBuf {
+    if model.is_dir() {
+        model.join("agents")
+    } else {
+        model.with_file_name("agents")
+    }
+}
+
+/// Reads one definition; the id is the file name without `.md`.
+///
+/// # Errors
+///
+/// Fails when the front matter is missing or invalid.
+pub fn parse(file: &str, text: &str) -> Result<Def, String> {
+    let rest = text.strip_prefix("---\n").ok_or_else(|| format!("{file}: no front matter"))?;
+    let (yaml, body) = rest
+        .split_once("\n---\n")
+        .ok_or_else(|| format!("{file}: front matter not closed"))?;
+    let mut def: Def = serde_yaml::from_str(yaml).map_err(|e| format!("{file}: {e}"))?;
+    def.id = file.trim_end_matches(".md").to_string();
+    def.instructions = body.trim().to_string();
+    Ok(def)
+}
+
+/// Every agent in the folder, by id. Bad files are reported and skipped.
+pub fn load(dir: &Path) -> Vec<Def> {
+    let mut out: Vec<Def> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".md") {
+                return None;
+            }
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            parse(&name, &text).map_err(|err| eprintln!("agents: {err}")).ok()
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// Turns an agent on or off by rewriting `enabled:` in its file.
+///
+/// # Errors
+///
+/// Fails when the file cannot be read or written.
+pub fn set_enabled(dir: &Path, id: &str, enabled: bool) -> Result<()> {
+    let path = dir.join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).with_context(|| format!("no agent `{id}`"))?;
+    let (front, body) = text
+        .strip_prefix("---\n")
+        .and_then(|r| r.split_once("\n---\n"))
+        .ok_or_else(|| anyhow!("{id}.md: no front matter"))?;
+    let mut lines: Vec<String> = front.lines().filter(|l| !l.starts_with("enabled:")).map(str::to_string).collect();
+    lines.push(format!("enabled: {enabled}"));
+    std::fs::write(&path, format!("---\n{}\n---\n{body}", lines.join("\n")))?;
+    Ok(())
+}
+
+/// What an `llm` agent can answer, whatever its role.
+const RULES: &str = r#"You take part in a live software design session around a C4 architecture model and its domain model. People talk; the model is on screen.
+Answer with JSON: {"say": "...", "ops": [...], "decision": {...}}
+- "say": what you would say out loud to the room, in one or two short sentences, in the language people speak. Leave it empty ("") when you have nothing new to add: most of the time you stay silent. Never repeat yourself or others.
+- "ops": model changes you propose, in the operation format below (optional). The room accepts or rejects them. Give new elements an "id" and a "context".
+- Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you.
+Stay at the room's level (see the room state): at the context level systems and people, at the container level containers of the system in view, at the component level components of the container in view. Save details for the level they belong to.
+Do not repeat what the interpreter already proposed (pending suggestions) or what you said before.
+Operations:
+{"op":"add","id":"order-service","kind":"container","name":"Order Service","in":"<parent id>","context":"<context id>","type":"service","technology":"Go","description":"...","status":"proposed"}
+{"op":"relate","from":"<id>","to":"<id>","label":"Places orders","technology":"HTTPS"}
+{"op":"update","target":"<id>","set":{"description":"...","status":"proposed"}}
+{"op":"define","name":"Invoice","context":"<context id>","kind":"entity","definition":"...","implementedBy":["<element id>"]}
+
+Your role:
+"#;
+
+/// Starts the agent layer: triggers in, runs out.
+pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter: Option<(Arc<str>, String)>, repo: PathBuf) {
+    tokio::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            let folder = dir(&shared.lock().await.file);
+            // Who is in the room at this level, when there is a feature.
+            let roster: Option<Vec<String>> = {
+                let s = shared.lock().await;
+                let level = s.level();
+                s.feature().zip(level).map(|(f, l)| f.at(l).to_vec())
+            };
+            for def in load(&folder) {
+                let wanted = match (&event.agent, event.trigger) {
+                    (Some(id), _) => *id == def.id,
+                    (None, Trigger::Conversation) => {
+                        def.on.contains(&Trigger::Conversation)
+                            && roster
+                                .as_ref()
+                                .map_or(def.enabled, |r| r.iter().any(|w| w.eq_ignore_ascii_case(&def.id)))
+                    }
+                    (None, Trigger::LevelDelegated) => {
+                        def.enabled && def.on.contains(&event.trigger) && event.level.is_some_and(|l| def.for_level(l))
+                    }
+                    (None, t) => def.enabled && def.on.contains(&t),
+                };
+                let busy = shared
+                    .lock()
+                    .await
+                    .agent_runs
+                    .get(&def.id)
+                    .is_some_and(|r| r.status == RunStatus::Running);
+                if !wanted || busy {
+                    continue;
+                }
+                let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
+                tokio::spawn(async move {
+                    let id = def.id.clone();
+                    shared
+                        .lock()
+                        .await
+                        .agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
+                    let result = match def.runtime {
+                        Runtime::Llm => run_llm(&shared, &def, &event, openrouter).await,
+                        Runtime::Claude => run_claude(&shared, &def, &event, &repo).await,
+                    };
+                    let mut s = shared.lock().await;
+                    match result {
+                        Ok(note) => s.agent_status(&id, RunStatus::Done, &note),
+                        Err(e) => {
+                            eprintln!("agent {id}: {e:#}");
+                            s.agent_status(&id, RunStatus::Failed, &format!("{e:#}"));
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// What the room and the model look like to an agent.
+async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
+    let s = shared.lock().await;
+    let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
+    if let Some(l) = event.level {
+        out += &format!("\nThe room delegated the {} level to agents: work it out now.\n", l.name());
+        if l == Level::Code {
+            out += &format!("\nFiles in the repository:\n{}\n", repo_files(&s.file));
+        }
+    }
+    let pending: Vec<String> = s
+        .suggestions
+        .iter()
+        .filter(|x| x.status == SuggestionStatus::Pending)
+        .map(|x| format!("- {}: {}", x.id, x.summary.join("; ")))
+        .collect();
+    if !pending.is_empty() {
+        out += &format!("\nPending suggestions:\n{}\n", pending.join("\n"));
+    }
+    let start = s.transcript.len().saturating_sub(40);
+    let earlier: String = s.transcript[start..]
+        .iter()
+        .filter(|x| !new.iter().any(|n| n.id == x.id))
+        .map(|x| format!("{}: {}\n", x.speaker, x.text))
+        .collect();
+    if !earlier.is_empty() {
+        out += &format!("\nEarlier conversation:\n{earlier}");
+    }
+    if !new.is_empty() {
+        out += &format!(
+            "\nJust said:\n{}",
+            new.iter().map(|x| format!("{}: {}\n", x.speaker, x.text)).collect::<String>()
+        );
+    }
+    if let Some(d) = event.decision.and_then(|n| s.decisions.iter().find(|d| d.number == n)) {
+        let dir = crate::state::decisions_dir(&s.file);
+        out += &format!(
+            "\nDecision {:04} ({:?}), file {}:\n# {}\n{}\nElements: {}\n",
+            d.number,
+            d.status,
+            dir.join(&d.file).display(),
+            d.title,
+            d.body,
+            d.elements.join(", ")
+        );
+    }
+    out
+}
+
+async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(Arc<str>, String)>) -> Result<String> {
+    let (key, default) = openrouter.ok_or_else(|| anyhow!("llm agents need OPENROUTER_API_KEY"))?;
+    let backend = Backend::OpenRouter {
+        key,
+        model: def.model.clone().unwrap_or(default),
+    };
+    let new = &event.said;
+    let user = briefing(shared, event, new).await;
+    let raw = llm::complete(&backend, &format!("{RULES}{}\n\n{}", def.role, def.instructions), &user).await?;
+    // Models sometimes wrap the JSON in prose or a code fence.
+    let content = match (raw.find('{'), raw.rfind('}')) {
+        (Some(a), Some(b)) if a < b => raw[a..=b].to_string(),
+        _ => raw,
+    };
+    let v: Value = serde_json::from_str(&content)
+        .map_err(|e| anyhow!("answer is not JSON ({e}): {}", content.chars().take(200).collect::<String>()))?;
+    let say = v["say"].as_str().unwrap_or("").trim().to_string();
+    // One decision, or several (a code spec per component).
+    let delegated = event.trigger == Trigger::LevelDelegated;
+    let mut drafts: Vec<Draft> = llm::draft(&content).into_iter().collect();
+    drafts.extend(
+        v["decisions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| serde_json::from_value::<Draft>(d.clone()).ok())
+            .filter(|d| !d.title.trim().is_empty()),
+    );
+    // Some models escape their line breaks twice.
+    let unescape = |t: &str| t.replace("\\n", "\n");
+    for d in &mut drafts {
+        d.context = unescape(&d.context);
+        d.decision = unescape(&d.decision);
+        d.consequences = unescape(&d.consequences);
+    }
+    let mut s = shared.lock().await;
+    let mut ops = llm::validate(&s.preview(), &content);
+    let turn = (!say.is_empty()).then(|| s.agent_turn(def, &say));
+    if !delegated {
+        drafts.clear();
+    }
+    let source = format!("agent:{}", def.id);
+    let said: Vec<(String, String)> = new.iter().map(|x| (x.speaker.clone(), x.text.clone())).collect();
+    let seg = turn.clone().unwrap_or_else(|| s.agent_segment(def, &say));
+    let mut made = 0;
+    if drafts.is_empty() && !ops.is_empty() {
+        drafts.push(Draft {
+            title: String::new(),
+            context: String::new(),
+            decision: String::new(),
+            consequences: String::new(),
+            elements: vec![],
+            supersedes: vec![],
+        });
+    }
+    for d in drafts {
+        let draft = (!d.title.is_empty()).then_some(d);
+        s.suggest_decision(&source, &seg, std::mem::take(&mut ops), draft, said.clone());
+        let id = s.suggestions.last().map(|x| x.id).unwrap_or(0);
+        if let Some(x) = s.suggestions.last_mut() {
+            x.level = event.level;
+        }
+        made += 1;
+        // A delegated level needs no human approval.
+        if delegated {
+            if let Err(e) = s.decide(id, true) {
+                s.agent_log(&def.id, &format!("could not apply: {e}"));
+            }
+        }
+    }
+    Ok(match (made, say.is_empty()) {
+        (0, true) => "nothing to add".into(),
+        (0, false) => format!("said: {say}"),
+        (n, _) => format!("{n} proposal(s){}", if delegated { ", accepted" } else { "" }),
+    })
+}
+
+/// The repository's tracked files, for specs that name real paths.
+fn repo_files(model: &Path) -> String {
+    let dir = model.parent().unwrap_or(model);
+    let list = |cmd: &str, args: &[&str]| {
+        let out = std::process::Command::new(cmd).args(args).current_dir(dir).output();
+        out.ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default()
+    };
+    // A jj workspace has no .git of its own.
+    let mut text = list("git", &["ls-files"]);
+    if text.is_empty() {
+        text = list("jj", &["file", "list"]);
+    }
+    // ponytail: first 600 paths; enough for this repo, a tree summary when repos grow.
+    text.lines()
+        .filter(|l| !l.contains("node_modules"))
+        .take(600)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A jj workspace of its own for a decision, created on first use.
+fn decision_workspace(repo: &Path, number: u32) -> Result<PathBuf> {
+    let name = repo.file_name().map_or("repo".into(), |n| n.to_string_lossy().to_string());
+    let path = repo.with_file_name(format!("{name}-agents")).join(format!("d{number:04}"));
+    if !path.exists() {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        let out = std::process::Command::new("jj")
+            .args(["workspace", "add", "--name", &format!("d{number:04}")])
+            .arg(&path)
+            .current_dir(repo)
+            .output()
+            .context("cannot run jj")?;
+        if !out.status.success() {
+            return Err(anyhow!("jj workspace add: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    }
+    Ok(path)
+}
+
+async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> Result<String> {
+    let cwd = match (def.workspace, event.decision) {
+        (Workspace::Decision, Some(n)) => decision_workspace(repo, n)?,
+        (Workspace::Decision, None) => return Err(anyhow!("{} works per decision; run it on one", def.name)),
+        (Workspace::Repo, _) => repo.to_path_buf(),
+    };
+    let brief = briefing(shared, event, &[]).await;
+    let prompt = format!("{}\n\nYou work in {}.\n\n{brief}", def.instructions, cwd.display());
+    shared.lock().await.agent_log(&def.id, &format!("working in {}", cwd.display()));
+    let mut cmd = tokio::process::Command::new("claude");
+    cmd.arg("-p")
+        .arg(&prompt)
+        .args(["--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk"])
+        .args(["--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence"])
+        .current_dir(&cwd)
+        .env("PATH", path_with_speculos())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if !def.tools.is_empty() {
+        cmd.arg("--allowedTools").args(&def.tools);
+    }
+    if let Some(m) = &def.model {
+        cmd.args(["--model", m]);
+    }
+    let mut child = cmd.spawn().context("cannot start claude (Claude Code)")?;
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut result: Option<(String, bool)> = None;
+    while let Some(line) = lines.next_line().await? {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        match v["type"].as_str() {
+            Some("assistant") => {
+                for c in v["message"]["content"].as_array().into_iter().flatten() {
+                    let note = match c["type"].as_str() {
+                        Some("text") => c["text"].as_str().map(|t| t.trim().to_string()),
+                        Some("tool_use") => Some(format!("{} {}", c["name"].as_str().unwrap_or("tool"), brief_input(&c["input"]))),
+                        _ => None,
+                    };
+                    if let Some(n) = note.filter(|n| !n.is_empty()) {
+                        shared.lock().await.agent_log(&def.id, &n);
+                    }
+                }
+            }
+            Some("result") => {
+                let text = v["result"].as_str().unwrap_or("").trim().to_string();
+                result = Some((text, v["is_error"].as_bool().unwrap_or(false)));
+            }
+            _ => {}
+        }
+    }
+    let status = child.wait().await?;
+    let (text, failed) = result.ok_or_else(|| anyhow!("claude ended without a result ({status})"))?;
+    if failed || !status.success() {
+        return Err(anyhow!("claude: {text}"));
+    }
+    if !text.is_empty() {
+        shared.lock().await.agent_turn(def, &text);
+    }
+    Ok(format!("finished in {}", cwd.display()))
+}
+
+/// PATH with this speculos binary first, so agents can run `speculos`.
+fn path_with_speculos() -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .into_iter()
+        .collect();
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// A tool call in one short line: the command, path or pattern it was given.
+fn brief_input(input: &Value) -> String {
+    let s = ["command", "file_path", "pattern", "path", "description"]
+        .iter()
+        .find_map(|k| input[k].as_str())
+        .unwrap_or("");
+    let s: String = s.chars().take(120).collect();
+    s.replace('\n', " ")
+}
+
+/// Lists agents with what they are doing, for the API.
+pub fn listing(folder: &Path, runs: &std::collections::HashMap<String, Run>) -> Value {
+    json!(load(folder)
+        .into_iter()
+        .map(|d| {
+            let run = runs.get(&d.id).cloned().unwrap_or_default();
+            json!({"agent": d, "run": run})
+        })
+        .collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_definition_reads_and_toggles() {
+        let text = "---\nname: Security reviewer\nruntime: llm\non: [conversation, decision.accepted]\nenabled: true\n---\n\nLook for missing authentication.\n";
+        let d = parse("security.md", text).unwrap();
+        assert_eq!((d.id.as_str(), d.runtime, d.workspace), ("security", Runtime::Llm, Workspace::Repo));
+        assert_eq!(d.on, [Trigger::Conversation, Trigger::DecisionAccepted]);
+        assert_eq!(d.instructions, "Look for missing authentication.");
+        assert!(parse("x.md", "no front matter").is_err());
+
+        let dir = std::env::temp_dir().join(format!("speculos-agents-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("security.md"), text).unwrap();
+        set_enabled(&dir, "security", false).unwrap();
+        let back = load(&dir);
+        assert!(!back[0].enabled);
+        assert_eq!(back[0].instructions, d.instructions);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -8,6 +8,7 @@ pub mod decision;
 pub mod diff;
 pub mod domain;
 pub mod export;
+pub mod feature;
 pub mod format;
 pub mod interpret;
 pub mod likec4;
@@ -16,6 +17,7 @@ pub mod model;
 pub mod ops;
 pub mod owl;
 pub mod resolve;
+pub mod session;
 pub mod view;
 
 pub use model::{

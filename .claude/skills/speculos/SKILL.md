@@ -194,6 +194,35 @@ proposed what when you report back.
 `speculos say "<sentence>"` shows how the deterministic interpreter would
 understand a sentence; add `--apply` to apply it.
 
+## Running a design session
+
+People spec one feature at a time, top down through the C4 levels: context,
+container, component, code. Voice turns go through the same steps; these
+commands are how chat drives them. Each one needs the running server.
+
+```
+speculos feature "Decision notifications" --why "People who miss the meeting do not know what was decided"
+speculos decide "Slack for decision notifications" --decision "SpeculOS posts accepted decisions to the team channel" --context "..." --consequences "..." [--ops '[...]'] [--elements server-notifier] [--supersedes 3]
+speculos suggestions                # pending suggestions, by id
+speculos accept 12 / speculos reject 12   # accepting a decision suggestion writes the ADR
+speculos down [element-id]          # one level down, into what the decisions are about
+speculos up
+speculos decisions                  # list ADRs; `speculos decisions 7 superseded` sets a status
+speculos review 3                   # reopen decision 3; the next decision on it supersedes it
+speculos delegate component code    # agents work these levels out; `--back` takes them back
+speculos participants --add security --remove Ana [--level component]
+speculos agents                     # who exists and what they are doing; `speculos agents run tracer`
+speculos session "Design review"    # end the session, start a new one
+```
+
+- A feature needs a why. Ask for it when the person gives none.
+- `decide` creates a suggestion: the person accepts it (in the app, by voice or
+  with `speculos accept`). Never accept on someone's behalf unless they say so.
+- At the code level, decide per component: files to add or change, main types
+  and functions with signatures, and the tests, with `--elements <component id>`.
+- While reviewing decision N, a new decision on it takes `--supersedes N`.
+- Each command prints what SpeculOS said back; repeat it to the person.
+
 ## Exports
 
 ```bash

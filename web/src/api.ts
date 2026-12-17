@@ -32,6 +32,9 @@ export const api = {
     }).then(json),
   setDecisionStatus: (number: number, status: import('./types').DecisionStatus) =>
     fetch(`/api/decisions/${number}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) }).then(json),
+  act: (action: Record<string, unknown>) =>
+    fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(json),
+  agents: () => fetch('/api/agents').then(json<import('./types').AgentInfo[]>),
   nameSpeaker: (source: string, speakerId: string, name: string) =>
     fetch('/api/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, speakerId, name }) }).then(json),
   exportText: (format: string, view?: string, flow?: string) =>
@@ -69,11 +72,17 @@ export interface Diff {
 }
 
 export type ServerMessage =
-  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string; decisions?: import('./types').Decision[] }
+  | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string; decisions?: import('./types').Decision[]; features?: import('./types').Feature[]; sessions?: import('./types').Session[]; reviewing?: number | null }
   | ModelMessage
   | { type: 'segment'; segment: import('./types').Segment }
   | { type: 'transcript'; transcript: import('./types').Segment[] }
   | { type: 'decisions'; decisions: import('./types').Decision[] }
+  | { type: 'features'; features: import('./types').Feature[] }
+  | { type: 'sessions'; sessions: import('./types').Session[] }
+  | { type: 'agents' }
+  | { type: 'agentRuns'; runs: Record<string, import('./types').AgentInfo['run']> }
+  | { type: 'thinking'; on: boolean }
+  | { type: 'reviewing'; reviewing: number }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }
   | { type: 'navigate'; view: string; speaker?: string }
   | { type: 'settings'; settings: Settings }

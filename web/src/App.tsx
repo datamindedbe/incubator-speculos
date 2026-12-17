@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DecisionsPanel } from './decisions';
+import { CodeSpecs, FeatureBar } from './feature';
+import type { AgentInfo, Feature, Session } from './types';
 import { api, connect, report, type Diff, type ServerMessage } from './api';
 import { Sequence } from './Sequence';
 import { Canvas, type CanvasHandle } from './Canvas';
@@ -72,8 +74,8 @@ export default function App() {
   const [focus, setFocus] = useState<{ id: string; view: string; n: number } | null>(null);
 
   const [viewKey, setViewKey] = useState(viewFromHash);
-  const [lens, setLens] = useState<Lens>('all');
-  const [colorBy, setColorBy] = useState<ColorBy>(() => (localStorage.getItem('speculos.colorBy') as ColorBy) ?? 'context');
+  // Proposed elements show dashed and changes glow, so every view shows all of them.
+  const lens: Lens = 'all';
   const [theme, setTheme] = useState(() => localStorage.getItem('speculos.theme') ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -85,8 +87,19 @@ export default function App() {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat'>('inspect');
+  const [tab, setTab] = useState<'inspect' | 'language' | 'voice' | 'decisions' | 'issues' | 'history' | 'chat'>('voice');
   const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [features, setFeatures] = useState<Feature[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [agents, setAgents] = useState<AgentInfo[]>([]);
+  const [thinking, setThinking] = useState(false);
+  const [reviewing, setReviewing] = useState<number | null>(null);
+  // The code level shows its component selected.
+  useEffect(() => {
+    if (viewKey.startsWith('code:')) setSelected(viewKey.slice(5));
+  }, [viewKey]);
+  const loadAgents = useCallback(() => void api.agents().then(setAgents).catch(() => undefined), []);
+  useEffect(loadAgents, [loadAgents]);
   const [flowId, setFlowId] = useState<string>('');
   const [flowStep, setFlowStep] = useState(0);
 
@@ -131,6 +144,27 @@ export default function App() {
           setSuggestions(m.suggestions);
           setTranscript(m.transcript);
           setDecisions(m.decisions ?? []);
+          setFeatures(m.features ?? []);
+          setSessions(m.sessions ?? []);
+          setReviewing(m.reviewing ?? null);
+          break;
+        case 'features':
+          setFeatures(m.features);
+          break;
+        case 'sessions':
+          setSessions(m.sessions);
+          break;
+        case 'agents':
+          loadAgents();
+          break;
+        case 'agentRuns':
+          setAgents((as) => as.map((a) => (m.runs[a.agent.id] ? { ...a, run: m.runs[a.agent.id] } : a)));
+          break;
+        case 'thinking':
+          setThinking(m.on);
+          break;
+        case 'reviewing':
+          setReviewing(m.reviewing);
           break;
         case 'decisions':
           setDecisions(m.decisions);
@@ -169,7 +203,7 @@ export default function App() {
     };
     hub.current = connect(onMessage, setConnected);
     return () => hub.current?.close();
-  }, [flash, navigate]);
+  }, [flash, navigate, loadAgents]);
 
   useEffect(() => {
     api
@@ -231,7 +265,6 @@ export default function App() {
       .catch(() => setPendingDiff(null));
   }, [version, gitTick]);
 
-  useEffect(() => localStorage.setItem('speculos.colorBy', colorBy), [colorBy]);
   useEffect(() => localStorage.setItem('speculos.group', group ? 'context' : ''), [group]);
 
   // Keyboard shortcuts.
@@ -265,7 +298,8 @@ export default function App() {
   const views = useMemo(() => (model ? availableViews(model) : []), [model]);
   const dviews = useMemo(() => (model ? domainViews(model) : []), [model]);
   const hasContexts = (model?.contexts ?? []).length > 0;
-  const effectiveColorBy: ColorBy = colorBy === 'context' && !hasContexts ? 'level' : colorBy;
+  // Colour shows the bounded context; the level when there are none.
+  const effectiveColorBy: ColorBy = hasContexts ? 'context' : 'level';
   const paint = useMemo(() => makePaint(model, effectiveColorBy), [model, effectiveColorBy]);
   const domainView = viewKey === 'contextmap' || viewKey.startsWith('domain:');
   const flow = model?.flows.find((f) => f.id === flowId);
@@ -378,20 +412,6 @@ export default function App() {
           ))}
         </nav>
         <div className="spacer" />
-        <div className="seg-control" title="Lifecycle lens">
-          {(['current', 'all', 'target'] as Lens[]).map((l) => (
-            <button key={l} aria-pressed={lens === l} className={lens === l ? 'on' : ''} onClick={() => setLens(l)}>
-              {l === 'current' ? 'As-is' : l === 'target' ? 'To-be' : 'All'}
-            </button>
-          ))}
-        </div>
-        <div className="seg-control" title="Colour by">
-          {((hasContexts ? ['context', 'level', 'team', 'status'] : ['level', 'team', 'status']) as ColorBy[]).map((c) => (
-            <button key={c} aria-pressed={effectiveColorBy === c} className={effectiveColorBy === c ? 'on' : ''} onClick={() => setColorBy(c)}>
-              {c}
-            </button>
-          ))}
-        </div>
         {hasContexts && !domainView && (
           <button aria-pressed={group} className={`toggle${group ? ' on' : ''}`} title="Group elements by bounded context" aria-label="Group elements by bounded context" onClick={() => setGroup((g) => !g)}>
             <svg width="14" height="14" viewBox="0 0 24 24">
@@ -485,6 +505,7 @@ export default function App() {
         )}
         <Canvas ref={canvas} layout={layout} layoutKey={view?.key} viewKey={viewKey} paint={paint} selected={selected} flow={view?.flow} flowStep={flowStep} diff={view?.diff} onSelect={setSelected} onZoom={navigate} focus={focus} />
         <Elevator viewKey={viewKey} selected={selected} model={model} diff={rev ? null : pendingDiff} onNavigate={navigate} />
+        {viewKey.startsWith('code:') && <CodeSpecs component={viewKey.slice(5)} decisions={decisions} model={model} />}
         {view && (
           <div className="view-title">
             <h1>{view.title}</h1>
@@ -660,8 +681,8 @@ export default function App() {
           <button role="tab" aria-selected={tab === 'decisions'} className={tab === 'decisions' ? 'on' : ''} onClick={() => setTab('decisions')}>
             Decisions
           </button>
-          <button role="tab" aria-selected={tab === 'voice'} className={`icon-tab${tab === 'voice' ? ' on' : ''}`} title="Voice" aria-label="Voice" onClick={() => setTab('voice')}>
-            <Icon name="mic" size={15} />
+          <button role="tab" aria-selected={tab === 'voice'} className={tab === 'voice' ? 'on' : ''} title="The feature, the conversation and its suggestions" onClick={() => setTab('voice')}>
+            Session
             {pendingCount > 0 && <span className="badge">{pendingCount}</span>}
           </button>
           <button role="tab" aria-selected={tab === 'issues'} className={`icon-tab${tab === 'issues' ? ' on' : ''}`} title="Issues" aria-label="Issues" onClick={() => setTab('issues')}>
@@ -679,7 +700,15 @@ export default function App() {
           {tab === 'language' && model && (
             <LanguagePanel model={model} paint={paint} view={viewKey} selected={selected} onSelect={(id) => (setSelected(id), toInspect())} onNavigate={navigate} />
           )}
-          {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions} />}
+          {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions} header={<FeatureBar
+            feature={[...features].reverse().find((f) => f.status === 'open') ?? null}
+            viewKey={viewKey}
+            decisions={decisions}
+            agents={agents}
+            thinking={thinking}
+            reviewing={reviewing}
+            session={sessions.filter((x) => !x.ended).at(-1) ?? null}
+          />} />}
           {tab === 'decisions' && <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />}
           {tab === 'issues' && <Issues issues={lint} onSelect={(id) => (setSelected(id), toInspect())} />}
           </fieldset>

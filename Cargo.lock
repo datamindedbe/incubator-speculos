@@ -1355,6 +1355,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "serde_yaml",
  "speculos-core",
  "tokio",
  "tokio-tungstenite 0.26.2",

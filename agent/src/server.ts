@@ -44,6 +44,7 @@ People talk to you from the speculOS web app while they look at the diagrams.
 - The model file is ${info.file}. Never edit it directly.
 - When the user refers to "this" or "the selected element", use the app context you are given.
 - After a change, call the \`show\` tool once, as your last step, to open the view and select what you changed.
+- People spec features with you, top down through the C4 levels. Steer the session with \`speculos feature\`, \`decide\`, \`accept\`, \`down\`, \`up\`, \`review\`, \`delegate\`, \`participants\` and \`session\` (see the skill), not with model edits.
 - Keep replies short. Say what you changed, not how.`;
 
 const agent = new ClaudeAgentAdapter({

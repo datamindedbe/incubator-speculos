@@ -52,8 +52,22 @@ Respond with JSON: {"ops": [...]} where each op is one of
 {"op":"update","target":"<element id>","set":{"context":"<context id>"}}
 When the room makes an architecture decision (picks an option, agrees on an approach, drops an alternative), also draft a decision record next to the ops that carry it out:
 "decision": {"title": "OpenRouter for the chat agent", "context": "why this came up, the options and forces", "decision": "what was decided", "consequences": "what follows, good and bad"}
+When the people in the new conversation explicitly agree on it ("agreed", "decided", "akkoord", "afgesproken", "let's do that"), also set "accepted": true next to "decision": it is recorded at once, with its ops, and nobody has to accept it again.
 Title it as the choice made, not as a question. Only one decision per answer, and only when people actually decided; ideas still being explored are plain ops.
 Decisions on pending suggestions go next to the ops: {"ops": [...], "decide": [{"id": 12, "accept": true}]}
+
+The room works on one feature at a time, top down through the C4 levels: context, container, component, code. The room state below says which feature, why, the level and the decisions so far. Keep proposals at the room's level: at the context level systems, people and their relations; at the container level the containers of the system in view; at the component level the components of the container in view. At the code level, propose no elements: draft a decision per component that specifies the code: the files or modules to add or change, the main types and functions with their signatures, and the tests that prove it, in "decision"; list the component id in "elements".
+A decision may replace an earlier one: put their numbers in "supersedes" (the decision draft takes "elements": [...] and "supersedes": [...] too).
+People steer the session out loud. When they ask for one of these, add it to "do" (any language):
+{"do":"feature","title":"Decision notifications","why":"the problem and who has it"}  (a new feature request; ask for the why in "say" if they gave none)
+{"do":"down"}  or {"do":"down","into":"<element id>"}  ("let's go a level deeper", "open the notifier", "naar de componenten")
+{"do":"up"}
+{"do":"session","title":"..."}  ("let's start a new session", "nieuwe sessie"; ends the current one)
+{"do":"review","decision":3}  ("let's look at decision 3 again")
+{"do":"delegate","levels":["code"]}  ("let the agents do the code level", "agents mogen de componenten doen")
+{"do":"takeback","levels":["code"]}
+{"do":"participants","level":"component","add":["security"],"remove":["Ana"]}  (people and agent ids; level defaults to the current one)
+Only when someone asks: discussing a level is not asking to go there.
 Use {"ops": []} when nothing should change."#;
 
 /// What the language model made of the conversation.
@@ -63,6 +77,10 @@ pub struct Answer {
     pub decide: Vec<(u64, bool)>,
     /// A decision the room made, to be recorded as an ADR once accepted.
     pub decision: Option<speculos_core::decision::Draft>,
+    /// What the room asked SpeculOS to do: start a feature, change level, review.
+    pub actions: Vec<crate::state::Action>,
+    /// The room agreed on the decision while making it.
+    pub accepted: bool,
 }
 
 /// OpenRouter's OpenAI-compatible chat endpoint.
@@ -88,13 +106,14 @@ pub enum Backend {
 pub async fn interpret(
     backend: &Backend,
     model: &Model,
+    room: &str,
     earlier: &[Segment],
     new: &[Segment],
     pending: &[(u64, Vec<String>)],
     rejected: &[String],
 ) -> Result<Answer> {
     let lines = |segs: &[Segment]| segs.iter().map(|s| format!("{}: {}\n", s.speaker, s.text)).collect::<String>();
-    let mut user = format!("Current model:\n{}\n", export::outline(model));
+    let mut user = format!("Current model:\n{}\n{room}\n", export::outline(model));
     if !rejected.is_empty() {
         user += &format!(
             "Rejected changes:\n{}\n",
@@ -112,19 +131,40 @@ pub async fn interpret(
         user += &format!("Earlier conversation (context only):\n{}\n", lines(earlier));
     }
     user += &format!("New conversation:\n{}", lines(new));
-    let content = match backend {
-        Backend::Ollama { url, model } => ollama(url, model, &user).await?,
-        Backend::OpenRouter { key, model } => openrouter(key, model, &user).await?,
-    };
+    let content = complete(backend, SYSTEM, &user).await?;
+    if std::env::var_os("SPECULOS_LLM_LOG").is_some() {
+        eprintln!(
+            "llm <<< {}\nllm >>> {content}",
+            user.lines().rev().take(6).collect::<Vec<_>>().join(" | ")
+        );
+    }
     Ok(Answer {
         ops: validate(model, &content),
         decide: decisions(&content, pending),
         decision: draft(&content),
+        actions: actions(&content),
+        accepted: serde_json::from_str::<serde_json::Value>(&content)
+            .is_ok_and(|v| v["accepted"] == true || v["decision"]["accepted"] == true),
     })
 }
 
+/// The steering actions in an answer; unknown ones are dropped.
+fn actions(content: &str) -> Vec<crate::state::Action> {
+    let v: serde_json::Value = serde_json::from_str(content).unwrap_or_default();
+    v["do"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            serde_json::from_value(a.clone())
+                .map_err(|e| eprintln!("llm: dropped action {a}: {e}"))
+                .ok()
+        })
+        .collect()
+}
+
 /// The decision record the answer drafts, if it has a title.
-fn draft(content: &str) -> Option<speculos_core::decision::Draft> {
+pub fn draft(content: &str) -> Option<speculos_core::decision::Draft> {
     let v: serde_json::Value = serde_json::from_str(content).ok()?;
     let d: speculos_core::decision::Draft = serde_json::from_value(v.get("decision")?.clone()).ok()?;
     (!d.title.trim().is_empty()).then_some(d)
@@ -142,12 +182,25 @@ fn decisions(content: &str, pending: &[(u64, Vec<String>)]) -> Vec<(u64, bool)> 
         .collect()
 }
 
-async fn openrouter(key: &str, model_name: &str, user: &str) -> Result<String> {
+/// One chat completion that answers with a JSON object.
+///
+/// # Errors
+///
+/// Fails when the backend cannot be reached or does not answer with a message.
+pub async fn complete(backend: &Backend, system: &str, user: &str) -> Result<String> {
+    match backend {
+        Backend::Ollama { url, model } => ollama(url, model, system, user).await,
+        Backend::OpenRouter { key, model } => openrouter(key, model, system, user).await,
+    }
+}
+
+async fn openrouter(key: &str, model_name: &str, system: &str, user: &str) -> Result<String> {
     let body = json!({
         "model": model_name,
         "temperature": 0,
+        "max_tokens": 12000,
         "response_format": {"type": "json_object"},
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
     let resp = client
@@ -177,13 +230,13 @@ async fn openrouter(key: &str, model_name: &str, user: &str) -> Result<String> {
         .to_string())
 }
 
-async fn ollama(url: &str, model_name: &str, user: &str) -> Result<String> {
+async fn ollama(url: &str, model_name: &str, system: &str, user: &str) -> Result<String> {
     let body = json!({
         "model": model_name,
         "stream": false,
         "format": "json",
         "options": {"temperature": 0},
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
     let resp: serde_json::Value = client

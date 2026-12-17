@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, report } from './api';
 import { Icon } from './icons';
 import { LOGO_NAMES, LogoMark, logoFor } from './logos';
@@ -413,7 +413,8 @@ export function Issues({ issues, onSelect }: { issues: Issue[]; onSelect: (id: s
 
 /* ------------------------------------------------------------------ voice */
 
-export function VoicePanel({ model, settings, transcript, suggestions }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[] }) {
+export function VoicePanel({ model, settings, transcript, suggestions, header }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[]; header?: ReactNode }) {
+  const [showSettings, setShowSettings] = useState(false);
   const lex = useMemo(() => lexicon(model), [model]);
   const [name, setName] = useState(() => localStorage.getItem('speculos.name') ?? '');
   const [mode, setMode] = useState<VoiceMode>('room');
@@ -424,11 +425,13 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
   const [naming, setNaming] = useState<{ seg: number; name: string } | null>(null);
   const session = useRef<VoiceSession | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  // Only the latest turns; older ones on request.
+  const [shown, setShown] = useState(12);
 
   useEffect(() => localStorage.setItem('speculos.name', name), [name]);
   useEffect(() => () => session.current?.stop(), []);
   useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' });
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [transcript.length]);
 
   const toggle = async () => {
@@ -460,11 +463,15 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
   };
 
   const pending = suggestions.filter((s) => s.status === 'pending' || s.status === 'failed');
-  const recent = suggestions.filter((s) => s.status === 'applied' || s.status === 'rejected').slice(-4).reverse();
+  // Folded cards show one line; the whole list folds too.
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const [listOpen, setListOpen] = useState(true);
+  const flip = (id: number) => setOpen((o) => (o.has(id) ? (o.delete(id), new Set(o)) : new Set(o.add(id))));
   const live = session.current && status === 'live';
 
   return (
     <div className="voice">
+      {header}
       <div className="voice-join">
         <select value={mode} onChange={(e) => setMode(e.target.value as VoiceMode)} disabled={!!session.current} title="Room: one microphone, many voices, speakers are told apart automatically. Personal: this microphone is you.">
           <option value="room">Room microphone</option>
@@ -475,10 +482,13 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
           <span className="meter" style={{ transform: `scaleY(${Math.min(1, level * 8)})` }} />
           {session.current ? 'Leave' : 'Join'}
         </button>
+        <button className="btn gear" aria-expanded={showSettings} title="Voice and interpreter settings" onClick={() => setShowSettings(!showSettings)}>⚙</button>
       </div>
-      <div className="voice-status muted small">{status === 'idle' ? (settings?.voiceUrl.includes('/api/voice') ? 'Voice is sent to ElevenLabs Scribe for transcription.' : 'Voice is processed locally by the speculOS voice service.') : status}</div>
+      {(status !== 'idle' || showSettings) && (
+        <div className="voice-status muted small">{status === 'idle' ? (settings?.voiceUrl.includes('/api/voice') ? 'Voice is sent to ElevenLabs Scribe for transcription.' : 'Voice is processed locally by the speculOS voice service.') : status}</div>
+      )}
 
-      {settings && (
+      {settings && showSettings && (
         <div className="voice-settings">
           {settings.offers?.scribeVoiceUrl && (
             <label>
@@ -513,38 +523,16 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
         </div>
       )}
 
-      {pending.length > 0 && <div className="section-title">Suggestions</div>}
-      <div className="suggestions">
-        {pending.map((s) => (
-          <div key={s.id} className={`suggestion ${s.status}`}>
-            <div className="sg-head">
-              <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span>
-              <span className="sg-src">{s.source}</span>
-            </div>
-            <div className="sg-quote">“{s.text}”</div>
-            {s.decision && <div className="sg-decision">Decision: {s.decision.title}</div>}
-            {s.summary.map((l, i) => (
-              <div key={i} className="sg-op">{l}</div>
-            ))}
-            {s.error && <div className="sg-error">{s.error}</div>}
-            <div className="sg-actions">
-              <button className="btn small primary" onClick={() => api.decide(s.id, true).catch(report)}>Apply</button>
-              <button className="btn small" onClick={() => api.decide(s.id, false).catch(report)}>Dismiss</button>
-            </div>
-          </div>
-        ))}
-        {recent.map((s) => (
-          <div key={s.id} className={`suggestion done ${s.status}`}>
-            <span className="sg-done">{s.status === 'applied' ? '✓' : '–'}</span> {s.summary.join(' · ')}
-          </div>
-        ))}
-      </div>
-
-      <div className="section-title">Transcript</div>
+      <div className="section-title">Conversation</div>
       <div className="transcript" ref={logRef}>
         {transcript.length === 0 && <div className="empty-hint">Join with a microphone, or type below. Try “add a queue called order events in speculos”.</div>}
-        {transcript.map((s) => (
-          <div key={s.id} className="seg">
+        {transcript.length > shown && (
+          <button className="btn earlier" onClick={() => setShown((n) => n + 30)}>
+            Show {Math.min(30, transcript.length - shown)} earlier
+          </button>
+        )}
+        {transcript.slice(-shown).map((s) => (
+          <div key={s.id} className={`seg${s.source.startsWith('agent:') ? ' agent' : s.source === 'speculos' ? ' speculos' : ''}`}>
             {naming?.seg === s.id ? (
               <input
                 className="speaker-name"
@@ -576,6 +564,40 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
         <input placeholder="Say something (typed)…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
         <button className="btn" onClick={send}>Send</button>
       </div>
+
+      {pending.length > 0 && (
+        <button className="section-title fold" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
+          {listOpen ? '▾' : '▸'} Suggestions ({pending.length})
+        </button>
+      )}
+      {listOpen && (
+        <div className="suggestions">
+          {pending.map((s) => (
+            <div key={s.id} className={`suggestion ${s.status}${open.has(s.id) ? ' open' : ''}`}>
+              <button className="sg-head" aria-expanded={open.has(s.id)} onClick={() => flip(s.id)}>
+                <span className="sg-caret">{open.has(s.id) ? '▾' : '▸'}</span>
+                <span className="sg-line">{s.decision ? `Decision: ${s.decision.title}` : s.summary[0]}{!s.decision && s.summary.length > 1 ? ` (+${s.summary.length - 1})` : ''}</span>
+                <span className="sg-src">{s.source.replace('agent:', '')}</span>
+              </button>
+              {open.has(s.id) && (
+                <>
+                  <div className="sg-quote">
+                    <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span> “{s.text}”
+                  </div>
+                  {s.summary.map((l, i) => (
+                    <div key={i} className="sg-op">{l}</div>
+                  ))}
+                </>
+              )}
+              {s.error && <div className="sg-error">{s.error}</div>}
+              <div className="sg-actions">
+                <button className="btn small primary" onClick={() => api.decide(s.id, true).catch(report)}>Apply</button>
+                <button className="btn small" onClick={() => api.decide(s.id, false).catch(report)}>Dismiss</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

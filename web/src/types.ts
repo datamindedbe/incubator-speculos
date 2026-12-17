@@ -223,7 +223,42 @@ export interface Decision {
   date: string;
   deciders: string[];
   elements: string[];
+  feature?: number;
+  level?: Level;
+  supersedes?: number[];
+  session?: number;
+  participants?: string[];
   body: string;
+}
+
+export type Level = 'context' | 'container' | 'component' | 'code';
+export const LEVELS: Level[] = ['context', 'container', 'component', 'code'];
+
+/** A feature request the room specs out, top down; in speculos/features/. */
+export interface Feature {
+  number: number;
+  file: string;
+  title: string;
+  status: 'open' | 'done';
+  level: Level;
+  participants: Partial<Record<Level, string[]>>;
+  delegated: Level[];
+  why: string;
+}
+
+/** One meeting: who took part, which features it worked on. */
+export interface Session {
+  number: number;
+  title: string;
+  started: string;
+  ended?: string;
+  participants: string[];
+  features: number[];
+}
+
+export interface AgentInfo {
+  agent: { id: string; name: string; role: string; runtime: 'llm' | 'claude'; on: string[]; enabled: boolean; levels?: Level[] };
+  run: { status: 'idle' | 'running' | 'done' | 'failed'; log: string[]; at: number };
 }
 
 export interface Settings {

@@ -1,0 +1,148 @@
+import { useState } from 'react';
+import { api } from './api';
+import { Body } from './decisions';
+import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Session } from './types';
+import './feature.css';
+
+/** The C4 level a view key shows. */
+export function levelOf(viewKey: string): Level | null {
+  const k = viewKey.split(':')[0];
+  if (k === 'landscape' || k === 'context') return 'context';
+  if (k === 'containers') return 'container';
+  if (k === 'components') return 'component';
+  if (k === 'code') return 'code';
+  return null;
+}
+
+const act = (a: Record<string, unknown>) => api.act(a).catch(() => undefined);
+
+/** The feature the room works on: why, level, who takes part, what agents do. */
+export function FeatureBar({ feature, viewKey, decisions, agents, thinking, reviewing, session }: {
+  feature: Feature | null;
+  viewKey: string;
+  decisions: Decision[];
+  agents: AgentInfo[];
+  thinking: boolean;
+  reviewing: number | null;
+  session: Session | null;
+}) {
+  const meeting = session && (
+    <span className="fb-session" title={`Started ${session.started} UTC. Taking part: ${session.participants.join(', ') || 'nobody yet'}`}>
+      Session {session.number} · {session.participants.length} taking part
+      <button className="deleg" title="End this session and start a new one" onClick={() => act({ do: 'session' })}>New session</button>
+    </span>
+  );
+  const [draft, setDraft] = useState({ title: '', why: '' });
+  const [adding, setAdding] = useState('');
+  const [starting, setStarting] = useState(false);
+  const level = levelOf(viewKey) ?? feature?.level ?? 'context';
+  if (!feature || starting) {
+    return (
+      <div className="feature-bar empty">
+        <span className="fb-hint">Say “new feature: … because …”, or type it here:</span>
+        <input placeholder="Feature" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        <input className="why" placeholder="Why: the problem and who has it" value={draft.why} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
+        <button
+          className="btn primary"
+          disabled={!draft.title.trim() || !draft.why.trim()}
+          onClick={() => {
+            act({ do: 'feature', ...draft });
+            setDraft({ title: '', why: '' });
+            setStarting(false);
+          }}
+        >
+          Start feature
+        </button>
+        {starting && <button className="btn" onClick={() => setStarting(false)}>Cancel</button>}
+        {meeting}
+        {thinking && <span className="thinking">thinking…</span>}
+      </div>
+    );
+  }
+  const mine = decisions.filter((d) => d.feature === feature.number);
+  const at = (l: Level) => mine.filter((d) => d.level === l && d.status === 'accepted').length;
+  const who = feature.participants[level] ?? [];
+  const agentName = new Map(agents.map((a) => [a.agent.id, a]));
+  const running = new Set(agents.filter((a) => a.run.status === 'running').map((a) => a.agent.id));
+  const candidates = agents.filter((a) => !who.includes(a.agent.id) && a.agent.runtime === 'llm' && a.agent.on.includes('conversation'));
+  return (
+    <div className="feature-bar">
+      <button className="btn small fb-new" title="Start another feature; this one is closed" onClick={() => setStarting(true)}>New feature</button>
+      <div className="fb-title" title={feature.why}>
+        <b>Feature {feature.number}: {feature.title}</b>
+        <span className="fb-why">Why: {feature.why}</span>
+      </div>
+      <div className="fb-steps">
+      <button className="btn small" onClick={() => act({ do: 'up' })} disabled={level === 'context'} title="One level up (say “go up”)">↑</button>
+      <ol className="fb-levels" aria-label="C4 levels">
+        {LEVELS.map((l) => {
+          const delegated = feature.delegated.includes(l);
+          return (
+            <li key={l} className={`${l === level ? 'here' : ''}${delegated ? ' agents' : ''}`} aria-current={l === level ? 'step' : undefined}>
+              <span className="lv">
+                {l}
+                {at(l) > 0 && <span className="n" title={`${at(l)} accepted decision(s)`}>{at(l)}</span>}
+              </span>
+              <button
+                className="deleg"
+                title={delegated ? 'Agents work this level out. Click to take it back.' : 'Hand this level to agents'}
+                onClick={() => act({ do: delegated ? 'takeback' : 'delegate', levels: [l] })}
+              >
+                {delegated ? 'agents' : 'people'}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <button className="btn small" onClick={() => act({ do: 'down' })} disabled={level === 'code'} title="One level down (say “go down”)">↓</button>
+      </div>
+      <div className="fb-who" aria-label={`Taking part at the ${level} level`}>
+        {who.map((w) => {
+          const a = agentName.get(w);
+          return (
+            <span key={w} className={`chip${a ? ' agent' : ''}${running.has(w) ? ' busy' : ''}`} title={a?.agent.role ?? 'person'}>
+              {a?.agent.name ?? w}
+              <button aria-label={`Remove ${w}`} onClick={() => act({ do: 'participants', level, remove: [w] })}>×</button>
+            </span>
+          );
+        })}
+        <select
+          value={adding}
+          aria-label="Add a participant at this level"
+          onChange={(e) => {
+            if (e.target.value) act({ do: 'participants', level, add: [e.target.value] });
+            setAdding('');
+          }}
+        >
+          <option value="">+ agent</option>
+          {candidates.map((a) => (
+            <option key={a.agent.id} value={a.agent.id}>{a.agent.name}</option>
+          ))}
+        </select>
+      </div>
+      {meeting}
+      {reviewing && <span className="fb-review">Reviewing {String(reviewing).padStart(4, '0')}</span>}
+      {thinking && <span className="thinking">thinking…</span>}
+    </div>
+  );
+}
+
+/** The code level of a component: its code specs. */
+export function CodeSpecs({ component, decisions, model }: { component: string; decisions: Decision[]; model: Model | null }) {
+  const specs = decisions.filter((d) => d.level === 'code' && d.elements.includes(component) && d.status !== 'rejected');
+  const name = model?.elements.find((e) => e.id === component)?.name ?? component;
+  return (
+    <div className="code-specs">
+      <div className="cs-head">Code level of <b>{name}</b></div>
+      {specs.length === 0 && <div className="empty-hint">No code spec yet. Talk it through, or hand the code level to agents.</div>}
+      {specs.map((d) => (
+        <article key={d.number} className={`cs-spec ${d.status}`}>
+          <h4>
+            {String(d.number).padStart(4, '0')} {d.title} <span className="status">{d.status}</span>
+          </h4>
+          <Body text={d.body.split('\n## Conversation')[0]} />
+        </article>
+      ))}
+    </div>
+  );
+}

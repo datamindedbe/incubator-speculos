@@ -39,7 +39,7 @@ export function targets(viewKey: string, selected: string | null, model: Model):
     if (!e) return {};
     if (e.kind === 'system') return { system: e.id };
     if (e.kind === 'container') return { system: e.parent, container: e.id };
-    if (e.kind === 'component') return { system: e.parent ? byId.get(e.parent)?.parent : undefined, container: e.parent };
+    if (e.kind === 'component') return { system: e.parent ? byId.get(e.parent)?.parent : undefined, container: e.parent, component: e.id };
     return {};
   };
   const path = here === 'landscape' ? {} : scope(arg);
@@ -52,6 +52,7 @@ export function targets(viewKey: string, selected: string | null, model: Model):
   const ctx = pick('context').system;
   const sys = pick('containers').system;
   const con = pick('components').container;
+  const comp = pick('code').component;
   return {
     landscape: { view: 'landscape' },
     context: ctx ? { view: `context:${ctx}` } : { why: 'Select a system first' },
@@ -65,7 +66,7 @@ export function targets(viewKey: string, selected: string | null, model: Model):
       : hasKids(con, 'component')
         ? { view: `components:${con}` }
         : { why: `${name(con)} has no components yet` },
-    code: { why: 'There is no code view yet' },
+    code: comp ? { view: `code:${comp}` } : { why: 'Select a component first' },
   };
 }
 

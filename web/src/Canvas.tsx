@@ -476,7 +476,7 @@ function EdgeShape({ e, state, step }: { e: PlacedEdge; state: 'normal' | 'hi' |
   const anchor = l ? { x: l.x + l.w / 2, y: l.y + l.h / 2 } : midpoint(e.points);
   return (
     <g className={`edge ${state}`}>
-      <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
+      <path className="hit" d={d} fill="none" stroke="transparent" strokeWidth={14} />
       {state === 'flow-current' && <path d={d} fill="none" stroke={FLOW} strokeOpacity={0.25} strokeWidth={9} strokeLinecap="round" />}
       <path
         className={ed.interaction === 'async' ? 'flowing' : undefined}

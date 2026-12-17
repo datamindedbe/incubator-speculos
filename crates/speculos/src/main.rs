@@ -4,6 +4,7 @@
 //! on the same model file the operations are sent to it (so every open
 //! browser updates live); otherwise the file is edited directly.
 
+mod agents;
 mod git;
 mod llm;
 mod scribe;
@@ -338,6 +339,77 @@ enum Cmd {
     Accept { id: u64 },
     /// Reject a voice suggestion
     Reject { id: u64 },
+    /// Propose a decision (an ADR); it waits as a suggestion until the room accepts it
+    Decide {
+        /// The choice made, e.g. "OpenRouter for the chat agent"
+        title: String,
+        /// What was decided
+        #[arg(long)]
+        decision: String,
+        /// Why it came up: the problem, options and forces
+        #[arg(long, default_value = "")]
+        context: String,
+        /// What follows from it
+        #[arg(long, default_value = "")]
+        consequences: String,
+        /// Model changes that carry it out, as a JSON array of operations
+        #[arg(long)]
+        ops: Option<String>,
+        /// Element ids it is about, e.g. the component a code spec is for
+        #[arg(long, value_delimiter = ',')]
+        elements: Vec<String>,
+        /// Numbers of earlier decisions it replaces
+        #[arg(long, value_delimiter = ',')]
+        supersedes: Vec<u32>,
+    },
+    /// Start a feature request: `speculos feature "Decision notifications" --why "..."`
+    Feature {
+        title: String,
+        /// The problem and who has it
+        #[arg(long)]
+        why: String,
+    },
+    /// One C4 level down, into an element or the one the last decisions are about
+    Down { into: Option<String> },
+    /// One C4 level up
+    Up,
+    /// End the session and start a new one
+    Session { title: Option<String> },
+    /// Reopen an earlier decision; the next decision on it supersedes it
+    Review { decision: u32 },
+    /// Hand levels to agents: `speculos delegate component code` (`--back` takes them back)
+    Delegate {
+        /// context, container, component or code
+        levels: Vec<String>,
+        #[arg(long)]
+        back: bool,
+    },
+    /// Add or remove people and agents at a level: `speculos participants --add security --remove Ana`
+    Participants {
+        /// context, container, component or code; the current level when left out
+        #[arg(long)]
+        level: Option<String>,
+        #[arg(long)]
+        add: Vec<String>,
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// List decisions, or set one's status: `speculos decisions 7 implemented`
+    Decisions {
+        number: Option<u32>,
+        /// accepted, rejected, implementing, implemented or superseded
+        status: Option<String>,
+    },
+    /// List agents, or start one: `speculos agents run implementer --decision 7`
+    Agents {
+        /// `run`
+        action: Option<String>,
+        /// The agent to run
+        id: Option<String>,
+        /// Run it on this decision
+        #[arg(long)]
+        decision: Option<u32>,
+    },
     /// Undo the last change (running server)
     Undo,
     /// Redo (running server)
@@ -848,6 +920,106 @@ async fn run() -> Result<()> {
         }
         Cmd::Accept { id } => decide(&ctx, id, "accept").await?,
         Cmd::Reject { id } => decide(&ctx, id, "reject").await?,
+        Cmd::Decide {
+            title,
+            decision,
+            context,
+            consequences,
+            ops,
+            elements,
+            supersedes,
+        } => {
+            let base = ctx.require_server().await?;
+            let ops: Value = match ops {
+                Some(o) => serde_json::from_str(&o).context("--ops is not a JSON array of operations")?,
+                None => json!([]),
+            };
+            let body = json!({"title": title, "decision": decision, "context": context, "consequences": consequences, "ops": ops, "elements": elements, "supersedes": supersedes});
+            let v: Value = ctx
+                .http
+                .post(format!("{base}/api/decisions"))
+                .json(&body)
+                .send()
+                .await?
+                .json()
+                .await?;
+            match v["suggestion"].as_u64() {
+                Some(id) => println!("decision proposed as suggestion #{id}; accept it to record the ADR"),
+                None => bail!("{}", describe_error(&v)),
+            }
+        }
+        Cmd::Feature { title, why } => act(&ctx, json!({"do": "feature", "title": title, "why": why})).await?,
+        Cmd::Down { into } => act(&ctx, json!({"do": "down", "into": into})).await?,
+        Cmd::Up => act(&ctx, json!({"do": "up"})).await?,
+        Cmd::Session { title } => act(&ctx, json!({"do": "session", "title": title})).await?,
+        Cmd::Review { decision } => act(&ctx, json!({"do": "review", "decision": decision})).await?,
+        Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
+        Cmd::Participants { level, add, remove } => {
+            act(&ctx, json!({"do": "participants", "level": level, "add": add, "remove": remove})).await?
+        }
+        Cmd::Decisions { number, status } => {
+            let base = ctx.require_server().await?;
+            if let (Some(n), Some(st)) = (number, status) {
+                let resp = ctx
+                    .http
+                    .put(format!("{base}/api/decisions/{n}"))
+                    .json(&json!({"status": st}))
+                    .send()
+                    .await?;
+                let ok = resp.status().is_success();
+                let v: Value = resp.json().await.unwrap_or(json!({}));
+                if !ok {
+                    bail!("{}", describe_error(&v));
+                }
+                println!("decision {n:04}: {st}");
+            } else {
+                let v: Value = ctx.http.get(format!("{base}/api/decisions")).send().await?.json().await?;
+                for d in v.as_array().into_iter().flatten() {
+                    println!(
+                        "{:04} [{}] {}  ({})",
+                        d["number"].as_u64().unwrap_or(0),
+                        d["status"].as_str().unwrap_or(""),
+                        d["title"].as_str().unwrap_or(""),
+                        d["file"].as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
+        Cmd::Agents { action, id, decision } => {
+            let base = ctx.require_server().await?;
+            match (action.as_deref(), id) {
+                (Some("run"), Some(id)) => {
+                    ctx.http
+                        .post(format!("{base}/api/agents/{id}/run"))
+                        .json(&json!({"decision": decision}))
+                        .send()
+                        .await?;
+                    println!("started {id}; follow it in the Agents tab or the transcript");
+                }
+                (None, _) => {
+                    let v: Value = ctx.http.get(format!("{base}/api/agents")).send().await?.json().await?;
+                    for a in v.as_array().into_iter().flatten() {
+                        let d = &a["agent"];
+                        println!(
+                            "{} [{}{}] {} ({}): on {}",
+                            d["id"].as_str().unwrap_or(""),
+                            a["run"]["status"].as_str().unwrap_or(""),
+                            if d["enabled"] == true { "" } else { ", off" },
+                            d["name"].as_str().unwrap_or(""),
+                            d["runtime"].as_str().unwrap_or(""),
+                            d["on"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|t| t.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                    }
+                }
+                _ => bail!("usage: speculos agents [run <id> [--decision N]]"),
+            }
+        }
         Cmd::Undo | Cmd::Redo => {
             let base = ctx.require_server().await?;
             let which = if matches!(cli.cmd, Cmd::Undo) { "undo" } else { "redo" };
@@ -1031,6 +1203,22 @@ async fn run() -> Result<()> {
             }
             SkillCmd::Print => print!("{SKILL}"),
         },
+    }
+    Ok(())
+}
+
+/// Steers the running session, and prints what SpeculOS said about it.
+async fn act(ctx: &Ctx, body: Value) -> Result<()> {
+    let base = ctx.require_server().await?;
+    let resp = ctx.http.post(format!("{base}/api/act")).json(&body).send().await?;
+    let ok = resp.status().is_success();
+    let v: Value = resp.json().await.unwrap_or(json!({}));
+    if !ok {
+        bail!("{}", describe_error(&v));
+    }
+    let t: Value = ctx.http.get(format!("{base}/api/transcript?limit=1")).send().await?.json().await?;
+    if let Some(last) = t.as_array().and_then(|a| a.last()).filter(|l| l["source"] == "speculos") {
+        println!("{}", last["text"].as_str().unwrap_or(""));
     }
     Ok(())
 }

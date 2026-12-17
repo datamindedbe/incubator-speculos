@@ -92,6 +92,10 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         eprintln!("interpreter: LLM on OpenRouter ({model})");
         (Arc::<str>::from(key), model)
     });
+    let (agent_tx, agent_rx) = tokio::sync::mpsc::unbounded_channel();
+    shared.lock().await.agent_tx = Some(agent_tx);
+    let repo = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    crate::agents::spawn(shared.clone(), agent_rx, openrouter.clone(), repo);
     spawn_llm_worker(shared.clone(), openrouter);
 
     let api = Router::new()
@@ -108,7 +112,11 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/interpret", post(post_interpret))
         .route("/transcript", get(get_transcript).post(post_transcript))
         .route("/speaker", post(post_speaker))
-        .route("/decisions", get(get_decisions))
+        .route("/decisions", get(get_decisions).post(post_decision))
+        .route("/agents", get(get_agents))
+        .route("/act", post(post_act))
+        .route("/agents/{id}", axum::routing::put(put_agent))
+        .route("/agents/{id}/run", post(run_agent))
         .route("/decisions/{number}", axum::routing::put(put_decision))
         .route("/suggestions", get(get_suggestions))
         .route("/suggestions/{id}/{decision}", post(decide))
@@ -231,7 +239,7 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
         let mut context: Vec<Segment> = vec![];
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let (batch, model, backend, pending, rejected) = {
+            let (batch, model, backend, pending, rejected, room) = {
                 let mut s = shared.lock().await;
                 let quiet = s
                     .llm_pending
@@ -271,11 +279,25 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     .map(|x| (x.id, x.summary.clone()))
                     .collect();
                 // The model as it will be once pending suggestions are accepted.
-                (std::mem::take(&mut s.llm_pending), s.preview(), backend, pending, rejected)
+                s.interpreting = true;
+                s.send(json!({"type": "thinking", "on": true}));
+                (
+                    std::mem::take(&mut s.llm_pending),
+                    s.preview(),
+                    backend,
+                    pending,
+                    rejected,
+                    s.room(),
+                )
             };
             let keep = context.len().saturating_sub(30);
             context.drain(..keep);
-            let result = llm::interpret(&backend, &model, &context, &batch, &pending, &rejected).await;
+            let result = llm::interpret(&backend, &model, &room, &context, &batch, &pending, &rejected).await;
+            {
+                let mut s = shared.lock().await;
+                s.interpreting = false;
+                s.send(json!({"type": "thinking", "on": false}));
+            }
             context.extend(batch.iter().cloned());
             match result {
                 Ok(answer) => {
@@ -284,6 +306,11 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                         // Decided in the UI meanwhile, or failed to apply: the suggestion shows why.
                         let _ = s.decide(id, accept);
                     }
+                    for a in answer.actions {
+                        if let Err(e) = s.act(a) {
+                            s.say(&e);
+                        }
+                    }
                     if !answer.ops.is_empty() || answer.decision.is_some() {
                         let last = batch.last().cloned().unwrap();
                         let joined = Segment {
@@ -291,8 +318,21 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                             ..last
                         };
                         let said = batch.iter().map(|s| (s.speaker.clone(), s.text.clone())).collect();
+                        let agreed = answer.accepted && answer.decision.is_some();
                         s.suggest_decision("llm", &joined, answer.ops, answer.decision, said);
+                        if agreed {
+                            let id = s.suggestions.last().map(|x| x.id).unwrap_or(0);
+                            let _ = s.decide(id, true);
+                        }
                     }
+                    // The agents in the room hear it after the interpreter, so they see its proposals.
+                    s.start_agents(crate::agents::Event {
+                        trigger: crate::agents::Trigger::Conversation,
+                        decision: None,
+                        agent: None,
+                        level: None,
+                        said: batch.clone(),
+                    });
                 }
                 Err(e) => {
                     eprintln!("llm: {e:#}");
@@ -466,7 +506,16 @@ async fn get_view(State(s): State<Shared>, Query(q): Query<ViewQuery>) -> Respon
         Ok(m) => m,
         Err(r) => return r,
     };
-    let kind = match ViewKind::parse(q.view.as_deref().unwrap_or("landscape")) {
+    // The code level of a component is drawn on its components view.
+    let raw = q.view.clone().unwrap_or_else(|| "landscape".into());
+    let raw = match raw.strip_prefix("code:") {
+        Some(c) => model
+            .element(c)
+            .and_then(|e| e.parent.clone())
+            .map_or(raw.clone(), |p| format!("components:{p}")),
+        None => raw,
+    };
+    let kind = match ViewKind::parse(&raw) {
         Ok(k) => k,
         Err(e) => return bad(StatusCode::BAD_REQUEST, json!({"error": e})),
     };
@@ -682,6 +731,91 @@ async fn post_speaker(State(s): State<Shared>, Json(b): Json<SpeakerBody>) -> Js
     Json(json!({"ok": true}))
 }
 
+/// Steers the session: a feature, a level, a review, delegation, participants.
+async fn post_act(State(s): State<Shared>, Json(a): Json<crate::state::Action>) -> Response {
+    match s.lock().await.act(a) {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
+    }
+}
+
+async fn get_agents(State(s): State<Shared>) -> Json<Value> {
+    let s = s.lock().await;
+    Json(crate::agents::listing(&crate::agents::dir(&s.file), &s.agent_runs))
+}
+
+#[derive(Deserialize)]
+struct AgentBody {
+    enabled: bool,
+}
+
+async fn put_agent(State(s): State<Shared>, AxPath(id): AxPath<String>, Json(b): Json<AgentBody>) -> Response {
+    let s = s.lock().await;
+    match crate::agents::set_enabled(&crate::agents::dir(&s.file), &id, b.enabled) {
+        Ok(()) => {
+            s.send(json!({"type": "agents"}));
+            Json(json!({"ok": true})).into_response()
+        }
+        Err(e) => bad(StatusCode::NOT_FOUND, json!({"error": format!("{e:#}")})),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct RunBody {
+    #[serde(default)]
+    decision: Option<u32>,
+}
+
+/// Starts one agent now, optionally on a decision.
+async fn run_agent(State(s): State<Shared>, AxPath(id): AxPath<String>, body: Option<Json<RunBody>>) -> Json<Value> {
+    let decision = body.and_then(|b| b.0.decision);
+    s.lock().await.start_agents(crate::agents::Event {
+        trigger: crate::agents::Trigger::Manual,
+        decision,
+        agent: Some(id),
+        level: None,
+        said: vec![],
+    });
+    Json(json!({"started": true}))
+}
+
+#[derive(Deserialize)]
+struct NewDecision {
+    #[serde(flatten)]
+    draft: speculos_core::decision::Draft,
+    #[serde(default)]
+    ops: Vec<Op>,
+    #[serde(default = "chat")]
+    speaker: String,
+}
+
+fn chat() -> String {
+    "Chat".into()
+}
+
+/// Proposes a decision, from the chat agent or the CLI: it waits in the
+/// suggestion queue like one drafted from the conversation.
+async fn post_decision(State(s): State<Shared>, Json(b): Json<NewDecision>) -> Response {
+    if b.draft.title.trim().is_empty() {
+        return bad(StatusCode::BAD_REQUEST, json!({"error": "a decision needs a title"}));
+    }
+    let mut s = s.lock().await;
+    let seg = Segment {
+        id: 0,
+        source: "chat".into(),
+        speaker: b.speaker.clone(),
+        text: b.draft.decision.clone(),
+        start: None,
+        end: None,
+        at: 0,
+        speaker_id: None,
+    };
+    let said = vec![(b.speaker.clone(), b.draft.decision.clone())];
+    s.suggest_decision("chat", &seg, b.ops, Some(b.draft), said);
+    let id = s.suggestions.last().map(|x| x.id);
+    Json(json!({"suggestion": id})).into_response()
+}
+
 async fn get_decisions(State(s): State<Shared>) -> Json<Value> {
     Json(json!(s.lock().await.decisions))
 }
@@ -757,7 +891,7 @@ async fn client(socket: WebSocket, shared: Shared) {
                 // Clients report the view they look at; it is the context for voice commands.
                 if v["type"] == "view" {
                     if let Some(view) = v["view"].as_str() {
-                        shared.lock().await.shared_view = Some(view.to_string());
+                        shared.lock().await.set_view(view);
                     }
                 }
             }

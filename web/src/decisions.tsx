@@ -16,7 +16,7 @@ function Inline({ text }: { text: string }) {
 }
 
 /** Light Markdown: headings, quotes and list items; the rest as paragraphs. */
-function Body({ text }: { text: string }) {
+export function Body({ text }: { text: string }) {
   return (
     <div className="adr-body">
       {text
@@ -65,7 +65,10 @@ export function DecisionsPanel({ decisions, model, onOpen, onSelect }: { decisio
               <>
                 <div className="muted small">
                   {d.date}
-                  {d.deciders.length > 0 && ` · ${d.deciders.join(', ')}`} · {d.file}
+                  {d.deciders.length > 0 && ` · ${d.deciders.join(', ')}`}
+                  {d.session ? ` · session ${String(d.session).padStart(4, '0')}` : ''}
+                  {d.level ? ` · ${d.level} level` : ''} · {d.file}
+                  {d.participants?.length ? <div className="dc-who">Present: {d.participants.join(', ')}</div> : null}
                 </div>
                 {d.elements.length > 0 && (
                   <div className="adr-elements">

@@ -4,8 +4,10 @@
 use crate::workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use speculos_core::decision::{Decision, Draft, Status};
+use speculos_core::decision::{Decision, Draft, Level, Status};
+use speculos_core::feature::{self, Feature};
 use speculos_core::interpret::{self, Command, Context};
+use speculos_core::session::Session as Meeting;
 use speculos_core::{lint, ops, Model, Op, ViewKind};
 use std::collections::HashMap;
 use std::io::Write;
@@ -37,6 +39,34 @@ pub struct Segment {
     pub speaker_id: Option<String>,
 }
 
+/// A records folder (`features`, `agents`): inside a model folder, or next to a YAML file.
+pub fn records_dir(model: &std::path::Path, name: &str) -> PathBuf {
+    if model.is_dir() {
+        model.join(name)
+    } else {
+        model.with_file_name(name)
+    }
+}
+
+/// Every numbered Markdown record in a folder, in order.
+fn load_md<T, F: Fn(&str, &str) -> Result<T, String>>(dir: &std::path::Path, parse: F) -> Vec<T> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    names.sort();
+    names
+        .iter()
+        .filter_map(|n| {
+            let text = std::fs::read_to_string(dir.join(n)).ok()?;
+            parse(n, &text).map_err(|e| eprintln!("{e}")).ok()
+        })
+        .collect()
+}
+
 /// The decisions folder: inside a model folder, or next to a YAML file.
 pub fn decisions_dir(model: &std::path::Path) -> PathBuf {
     if model.is_dir() {
@@ -64,6 +94,44 @@ fn load_decisions(dir: &std::path::Path) -> Vec<Decision> {
 }
 
 /// Today as `YYYY-MM-DD` (UTC), from days since 1970 (Howard Hinnant's civil_from_days).
+/// A short spoken or typed steering phrase, in English or Dutch.
+fn steer(text: &str) -> Option<Action> {
+    let t: String = text
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    if t.split_whitespace().count() > 7 {
+        return None;
+    }
+    let has = |ws: &[&str]| ws.iter().any(|w| t.contains(w));
+    if has(&[
+        "go down",
+        "level down",
+        "level deeper",
+        "one level lower",
+        "dieper",
+        "niveau lager",
+        "naar beneden",
+        "zoom in",
+    ]) {
+        return Some(Action::Down { into: None });
+    }
+    if has(&["go up", "level up", "level higher", "niveau hoger", "naar boven", "zoom out"]) {
+        return Some(Action::Up);
+    }
+    None
+}
+
+/// Silence that ends a session.
+const SESSION_GAP: u64 = 30 * 60 * 1000;
+
+/// `YYYY-MM-DD HH:MM`, UTC.
+fn now_stamp() -> String {
+    let mins = now_ms() / 60_000 % (24 * 60);
+    format!("{} {:02}:{:02}", today(), mins / 60, mins % 60)
+}
+
 fn today() -> String {
     let days = (now_ms() / 86_400_000) as i64 + 719_468;
     let era = days.div_euclid(146_097);
@@ -76,6 +144,59 @@ fn today() -> String {
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}")
 }
+
+/// Something the room asks SpeculOS to do, by voice, chat or the CLI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Action {
+    /// Start working on a feature request.
+    Feature {
+        title: String,
+        why: String,
+    },
+    /// One level down, into an element (or the one the last decisions are about).
+    Down {
+        #[serde(default)]
+        into: Option<String>,
+    },
+    Up,
+    /// Reopen an earlier decision.
+    Review {
+        decision: u32,
+    },
+    /// End the session and start a new one.
+    Session {
+        #[serde(default)]
+        title: Option<String>,
+    },
+    /// Hand levels to agents.
+    Delegate {
+        levels: Vec<Level>,
+    },
+    #[serde(rename = "takeback")]
+    TakeBack {
+        levels: Vec<Level>,
+    },
+    /// Add or remove people and agents at a level (the current one when not given).
+    Participants {
+        #[serde(default)]
+        level: Option<Level>,
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        remove: Vec<String>,
+    },
+}
+
+/// The Decision section of an ADR body, shortened.
+fn decision_text(body: &str) -> String {
+    let after = body.split("## Decision\n").nth(1).unwrap_or("");
+    let text = after.split("\n## ").next().unwrap_or("").trim().replace('\n', " ");
+    text.chars().take(300).collect()
+}
+
+/// The source of what SpeculOS itself says.
+pub const SPECULOS: &str = "speculos";
 
 fn unknown() -> String {
     "Unknown".into()
@@ -110,6 +231,9 @@ pub struct Suggestion {
     /// The turns it came from, quoted in the ADR.
     #[serde(skip)]
     pub said: Vec<(String, String)>,
+    /// The level it was proposed at; the room's level when not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<Level>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -192,6 +316,20 @@ pub struct Session {
     speaker_names: HashMap<(String, String), (String, bool)>,
     /// The decision records, by number.
     pub decisions: Vec<Decision>,
+    /// Feature requests, by number; the last open one is the one the room works on.
+    pub features: Vec<Feature>,
+    /// Meetings, by number; the last one is open while people keep talking.
+    pub sessions: Vec<Meeting>,
+    /// When the open session started and last heard someone, in ms.
+    session_clock: Option<(u64, u64)>,
+    /// A decision the room reopened to look at again.
+    pub reviewing: Option<u32>,
+    /// True while the LLM interpreter is reading the conversation.
+    pub interpreting: bool,
+    /// What each agent is doing, by agent id.
+    pub agent_runs: HashMap<String, crate::agents::Run>,
+    /// Triggers for the agent layer, once it runs.
+    pub agent_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::agents::Event>>,
     next_id: u64,
     pub tx: broadcast::Sender<String>,
     /// In remote mode: receives the change summaries of every save, to commit.
@@ -220,6 +358,8 @@ impl Session {
         let transcript = load_transcript(&file);
         let next_id = transcript.iter().map(|s| s.id).max().unwrap_or(0) + 1;
         let decisions = load_decisions(&decisions_dir(&file));
+        let features = load_md(&records_dir(&file, "features"), Feature::parse);
+        let sessions = load_md(&records_dir(&file, "sessions"), Meeting::parse);
         Session {
             file,
             model,
@@ -234,6 +374,13 @@ impl Session {
             llm_pending: vec![],
             speaker_names: HashMap::new(),
             decisions,
+            features,
+            sessions,
+            session_clock: None,
+            reviewing: None,
+            interpreting: false,
+            agent_runs: HashMap::new(),
+            agent_tx: None,
             next_id,
             tx,
             saved: None,
@@ -275,6 +422,9 @@ impl Session {
             "transcript": &self.transcript[start..],
             "sharedView": self.shared_view,
             "decisions": self.decisions,
+            "features": self.features,
+            "sessions": self.sessions,
+            "reviewing": self.reviewing,
         })
     }
 
@@ -388,6 +538,7 @@ impl Session {
             at: now_ms(),
             decision,
             said,
+            level: None,
         };
         if self.settings.auto_apply {
             match self.apply(&s.ops, &format!("voice:{}", seg.speaker)) {
@@ -429,22 +580,49 @@ impl Session {
         } else {
             self.suggestions[idx].status = SuggestionStatus::Rejected;
         }
-        if let Some(draft) = self.suggestions[idx].decision.clone() {
+        if let Some(mut draft) = self.suggestions[idx].decision.clone() {
+            // A decision made while reviewing another one replaces it.
+            if let Some(r) = self.reviewing.filter(|_| accept && draft.supersedes.is_empty()) {
+                draft.supersedes.push(r);
+            }
             let s = &self.suggestions[idx];
             let status = if accept { Status::Accepted } else { Status::Rejected };
             let number = self.decisions.iter().map(|d| d.number).max().unwrap_or(0) + 1;
+            // The room's level; a replacement made without one takes the replaced decision's.
+            let replaced = draft
+                .supersedes
+                .first()
+                .and_then(|n| self.decisions.iter().find(|d| d.number == *n))
+                .and_then(|d| d.level);
+            let level = s.level.or_else(|| self.level()).or(replaced);
             let mut d = Decision::new(number, status, &today(), &draft, &s.summary, &s.said);
             let diff = speculos_core::diff::diff(&before, &self.model);
-            d.elements = diff
-                .elements
-                .added
-                .iter()
-                .chain(&diff.elements.changed)
-                .map(|e| e.id.clone())
-                .collect();
+            for e in diff.elements.added.iter().chain(&diff.elements.changed) {
+                if !d.elements.contains(&e.id) {
+                    d.elements.push(e.id.clone());
+                }
+            }
+            d.feature = self.feature().map(|f| f.number);
+            d.level = level;
+            d.session = Some(self.session_touch());
+            d.participants = self.sessions.last().map(|m| m.participants.clone()).unwrap_or_default();
+            if accept {
+                for n in draft.supersedes.clone() {
+                    let _ = self.set_decision_status(n, Status::Superseded);
+                }
+                if self.reviewing.is_some_and(|r| draft.supersedes.contains(&r)) {
+                    self.reviewing = None;
+                    self.send(json!({"type": "reviewing", "reviewing": null}));
+                }
+            }
             self.write_decision(&d);
+            let (number, title, level) = (d.number, d.title.clone(), d.level);
             self.decisions.push(d);
             self.broadcast_decisions();
+            if accept {
+                self.emit(crate::agents::Trigger::DecisionAccepted, Some(number));
+                self.after_decision(number, &title, level);
+            }
         }
         self.broadcast_suggestions();
         Ok(())
@@ -457,7 +635,519 @@ impl Session {
         let d = d.clone();
         self.write_decision(&d);
         self.broadcast_decisions();
+        let trigger = match status {
+            Status::Accepted => Some(crate::agents::Trigger::DecisionAccepted),
+            Status::Implementing => Some(crate::agents::Trigger::DecisionImplementing),
+            Status::Implemented => Some(crate::agents::Trigger::DecisionImplemented),
+            _ => None,
+        };
+        if let Some(t) = trigger {
+            self.emit(t, Some(number));
+        }
         Ok(())
+    }
+
+    /// The feature the room is working on: the newest open one.
+    pub fn feature(&self) -> Option<&Feature> {
+        self.features.iter().rev().find(|f| f.status == feature::Status::Open)
+    }
+
+    /// The level the room is at: the shared view's, else the feature's.
+    pub fn level(&self) -> Option<Level> {
+        self.shared_view
+            .as_deref()
+            .and_then(Level::of_view)
+            .or_else(|| self.feature().map(|f| f.level))
+    }
+
+    fn save_feature(&mut self, f: Feature) {
+        let dir = records_dir(&self.file, "features");
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&f.file), f.render()));
+        if let Err(e) = written {
+            eprintln!("features: cannot write {}: {e}", f.file);
+        }
+        match self.features.iter_mut().find(|x| x.number == f.number) {
+            Some(x) => *x = f,
+            None => self.features.push(f),
+        }
+        self.send(json!({"type": "features", "features": self.features}));
+    }
+
+    /// Starts a feature from a request and its why. Every level starts with the
+    /// people heard recently and the agents meant for that level.
+    pub fn start_feature(&mut self, title: &str, why: &str) -> u32 {
+        let number = self.features.iter().map(|f| f.number).max().unwrap_or(0) + 1;
+        let mut f = Feature::new(number, title, why, &today());
+        let start = self.transcript.len().saturating_sub(60);
+        let mut people: Vec<String> = vec![];
+        for seg in &self.transcript[start..] {
+            let human = !seg.source.starts_with("agent:")
+                && seg.source != SPECULOS
+                && seg.speaker != "Unknown"
+                && !seg.speaker.starts_with("Speaker ");
+            if human && !people.contains(&seg.speaker) {
+                people.push(seg.speaker.clone());
+            }
+        }
+        let agents = crate::agents::load(&crate::agents::dir(&self.file));
+        for level in Level::ALL {
+            let mut who = people.clone();
+            who.extend(
+                agents
+                    .iter()
+                    .filter(|a| a.enabled && a.for_level(level) && a.on.contains(&crate::agents::Trigger::Conversation))
+                    .map(|a| a.id.clone()),
+            );
+            f.participants.insert(level, who);
+        }
+        for older in self
+            .features
+            .iter()
+            .filter(|x| x.status == feature::Status::Open)
+            .cloned()
+            .collect::<Vec<_>>()
+        {
+            self.save_feature(Feature {
+                status: feature::Status::Done,
+                ..older
+            });
+        }
+        self.save_feature(f);
+        self.session_touch();
+        if let Some(mut m) = self.sessions.last().cloned() {
+            if !m.features.contains(&number) {
+                m.features.push(number);
+                self.save_session(m);
+            }
+        }
+        self.say(&format!("New feature {number:04}: {title}. Why: {}", why.trim()));
+        self.navigate("landscape");
+        number
+    }
+
+    /// Adds or removes people and agents at a level of the current feature.
+    pub fn set_participants(&mut self, level: Option<Level>, add: &[String], remove: &[String]) -> Result<(), String> {
+        let level = level.or_else(|| self.level()).ok_or("no level")?;
+        let mut f = self.feature().cloned().ok_or("no feature yet: start one with its why")?;
+        let who = f.participants.entry(level).or_default();
+        who.retain(|w| !remove.iter().any(|r| r.eq_ignore_ascii_case(w)));
+        for a in add {
+            if !who.iter().any(|w| w.eq_ignore_ascii_case(a)) {
+                who.push(a.clone());
+            }
+        }
+        let now = who.join(", ");
+        self.save_feature(f);
+        self.say(&format!("At the {} level: {now}", level.name()));
+        Ok(())
+    }
+
+    /// Hands levels to agents, or takes them back.
+    pub fn set_delegated(&mut self, delegate: &[Level], take_back: &[Level]) -> Result<(), String> {
+        let mut f = self.feature().cloned().ok_or("no feature yet: start one with its why")?;
+        f.delegated.retain(|l| !take_back.contains(l));
+        for l in delegate {
+            if !f.delegated.contains(l) {
+                f.delegated.push(*l);
+            }
+        }
+        f.delegated.sort();
+        let names: Vec<&str> = f.delegated.iter().map(|l| l.name()).collect();
+        self.save_feature(f);
+        self.say(&if names.is_empty() {
+            "No level is delegated to agents.".to_string()
+        } else {
+            format!("Agents work out the {} level on their own.", names.join(" and "))
+        });
+        Ok(())
+    }
+
+    /// Moves every screen to a view; the feature follows the level.
+    pub fn navigate(&mut self, view: &str) {
+        self.send(json!({"type": "navigate", "view": view}));
+        self.set_view(view);
+    }
+
+    /// A client opened a view, or the room moved there.
+    pub fn set_view(&mut self, view: &str) {
+        let before = self.level();
+        self.shared_view = Some(view.to_string());
+        let Some(level) = Level::of_view(view) else { return };
+        if let Some(f) = self.feature().cloned() {
+            if f.level != level {
+                let delegated = f.delegated.contains(&level);
+                self.save_feature(Feature { level, ..f });
+                if delegated && before != Some(level) {
+                    self.delegate_run(level);
+                }
+            }
+        }
+    }
+
+    /// Reopens a decision: the room looks at it again and may replace it.
+    pub fn review(&mut self, number: u32) -> Result<(), String> {
+        let d = self
+            .decisions
+            .iter()
+            .find(|d| d.number == number)
+            .cloned()
+            .ok_or("unknown decision")?;
+        self.reviewing = Some(number);
+        self.say(&format!("Reviewing decision {number:04}: {}", d.title));
+        if let Some(view) = self.view_for(&d) {
+            self.navigate(&view);
+        }
+        self.send(json!({"type": "reviewing", "reviewing": number}));
+        Ok(())
+    }
+
+    /// The view a decision was made on.
+    fn view_for(&self, d: &Decision) -> Option<String> {
+        let e = self.model.element(d.elements.first()?)?;
+        Some(match (d.level, e.kind) {
+            (Some(Level::Code), _) => format!("code:{}", e.id),
+            (_, speculos_core::model::Kind::Component) => format!("components:{}", e.parent.clone()?),
+            (_, speculos_core::model::Kind::Container) => format!("containers:{}", e.parent.clone()?),
+            _ => "landscape".to_string(),
+        })
+    }
+
+    /// After a decision: hand the next level to agents if it is delegated,
+    /// else tell the room where it can go.
+    fn after_decision(&mut self, number: u32, title: &str, level: Option<Level>) {
+        let next = level.and_then(|l| Level::ALL.into_iter().find(|n| *n > l));
+        let delegated = self.feature().is_some_and(|f| next.is_some_and(|n| f.delegated.contains(&n)));
+        match next {
+            Some(n) if delegated => {
+                self.say(&format!(
+                    "Decision {number:04} recorded: {title}. Agents take the {} level.",
+                    n.name()
+                ));
+                self.delegate_run(n);
+            }
+            Some(n) => self.say(&format!(
+                "Decision {number:04} recorded: {title}. Say \"go down\" for the {} level, or keep going here.",
+                n.name()
+            )),
+            None => self.say(&format!("Decision {number:04} recorded: {title}.")),
+        }
+    }
+
+    /// Starts the agents that work out a delegated level.
+    pub fn delegate_run(&self, level: Level) {
+        self.start_agents(crate::agents::Event {
+            trigger: crate::agents::Trigger::LevelDelegated,
+            decision: None,
+            agent: None,
+            level: Some(level),
+            said: vec![],
+        });
+    }
+
+    /// Carries out something the room asked for: by voice, chat or the CLI.
+    pub fn act(&mut self, a: Action) -> Result<(), String> {
+        match a {
+            Action::Feature { title, why } => {
+                self.start_feature(&title, &why);
+            }
+            Action::Down { into } => self.go_down(into.as_deref())?,
+            Action::Up => self.go_up()?,
+            Action::Review { decision } => self.review(decision)?,
+            Action::Delegate { levels } => {
+                self.set_delegated(&levels, &[])?;
+                // The topmost delegated level that is not worked out yet starts now.
+                let f = self.feature().cloned().ok_or("no feature")?;
+                let done = |l: Level| {
+                    self.decisions
+                        .iter()
+                        .any(|d| d.feature == Some(f.number) && d.level == Some(l) && d.status == Status::Accepted)
+                };
+                if let Some(l) = f.delegated.iter().copied().find(|l| !done(*l)) {
+                    let above = Level::ALL.into_iter().rev().find(|x| *x < l);
+                    if above.is_none_or(done) || self.level() == Some(l) {
+                        self.delegate_run(l);
+                    }
+                }
+            }
+            Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::Session { title } => {
+                self.end_session();
+                let n = self.start_session(title.as_deref().unwrap_or(""));
+                self.say(&format!("Session {n:04} started."));
+            }
+            Action::Participants { level, add, remove } => self.set_participants(level, &add, &remove)?,
+        }
+        Ok(())
+    }
+
+    /// The element one level down to open, from what the feature decided.
+    fn go_down(&mut self, into: Option<&str>) -> Result<(), String> {
+        use speculos_core::model::Kind;
+        let level = self.level().unwrap_or(Level::Context);
+        let (kind, prefix) = match level {
+            Level::Context => (Kind::System, "containers"),
+            Level::Container => (Kind::Container, "components"),
+            Level::Component => (Kind::Component, "code"),
+            Level::Code => return Err("this is the lowest level".into()),
+        };
+        // An element of that kind, or the one of that kind it sits in.
+        let up_to = |id: &str| -> Option<String> {
+            let mut e = self.model.element(id)?;
+            loop {
+                if e.kind == kind && !e.external {
+                    return Some(e.id.clone());
+                }
+                e = self.model.element(e.parent.as_deref()?)?;
+            }
+        };
+        let feature = self.feature().map(|f| f.number);
+        // What the feature's decisions name, then what those connect to; an
+        // element with parts of its own first, since that is where work goes on.
+        let named: Vec<String> = self
+            .decisions
+            .iter()
+            .rev()
+            .filter(|d| d.status == Status::Accepted && (feature.is_none() || d.feature == feature))
+            .flat_map(|d| d.elements.clone())
+            .collect();
+        let linked = self.model.relationships.iter().filter_map(|r| {
+            if named.contains(&r.from) {
+                Some(r.to.clone())
+            } else if named.contains(&r.to) {
+                Some(r.from.clone())
+            } else {
+                None
+            }
+        });
+        let candidates: Vec<String> = named.iter().cloned().chain(linked).filter_map(|id| up_to(&id)).collect();
+        let has_parts = |id: &String| self.model.elements.iter().any(|e| e.parent.as_deref() == Some(id.as_str()));
+        let target = into
+            .and_then(up_to)
+            .or_else(|| candidates.iter().find(|c| has_parts(c)).or(candidates.first()).cloned());
+        let target = target.ok_or_else(|| format!("no {} to open yet: decide on one first", kind.as_str()))?;
+        let name = self.model.element(&target).map(|e| e.name.clone()).unwrap_or_default();
+        let next = Level::ALL.into_iter().find(|n| *n > level).unwrap_or(Level::Code);
+        self.say(&format!("Down to the {} level of {name}.", next.name()));
+        self.navigate(&format!("{prefix}:{target}"));
+        Ok(())
+    }
+
+    fn go_up(&mut self) -> Result<(), String> {
+        let view = self.shared_view.clone().unwrap_or_else(|| "landscape".into());
+        let parent = |id: &str| self.model.element(id).and_then(|e| e.parent.clone());
+        let up = match view.split_once(':') {
+            Some(("code", c)) => parent(c).map(|p| format!("components:{p}")),
+            Some(("components", c)) => parent(c).map(|p| format!("containers:{p}")),
+            _ => Some("landscape".to_string()),
+        };
+        let up = up.unwrap_or_else(|| "landscape".into());
+        self.say(&format!("Up to the {} level.", Level::of_view(&up).map_or("context", Level::name)));
+        self.navigate(&up);
+        Ok(())
+    }
+
+    /// The open session, started or continued now. People and agents who
+    /// spoke since it started are its participants. Returns its number.
+    pub fn session_touch(&mut self) -> u32 {
+        let now = now_ms();
+        let open = self.sessions.last().filter(|m| m.ended.is_none()).map(|m| m.number);
+        let n = match (open, self.session_clock) {
+            // Half an hour of silence ends a session.
+            (Some(n), Some((_, last))) if now.saturating_sub(last) < SESSION_GAP => n,
+            (Some(n), None) => {
+                // Left open by an earlier run: carry on with it.
+                self.session_clock = Some((now, now));
+                n
+            }
+            (Some(_), Some(_)) => {
+                self.end_session();
+                self.start_session("")
+            }
+            (None, _) => self.start_session(""),
+        };
+        let start = self.session_clock.map_or(now, |c| c.0);
+        self.session_clock = Some((start, now));
+        let mut who: Vec<String> = self.sessions.last().map(|m| m.participants.clone()).unwrap_or_default();
+        for seg in self.transcript.iter().filter(|x| x.at >= start) {
+            let name = match seg.source.strip_prefix("agent:") {
+                Some(id) => id.to_string(),
+                None if seg.source == SPECULOS || seg.speaker == "Unknown" => continue,
+                None => seg.speaker.clone(),
+            };
+            if !who.contains(&name) {
+                who.push(name);
+            }
+        }
+        // A voice that got a name drops its "Speaker N" label.
+        let named: Vec<String> = self
+            .transcript
+            .iter()
+            .filter(|x| x.at >= start)
+            .map(|x| x.speaker.clone())
+            .collect();
+        who.retain(|w| !w.starts_with("Speaker ") || named.contains(w));
+        if let Some(m) = self.sessions.last().cloned() {
+            if m.participants != who {
+                self.save_session(Meeting { participants: who, ..m });
+            }
+        }
+        n
+    }
+
+    fn start_session(&mut self, title: &str) -> u32 {
+        let number = self.sessions.iter().map(|m| m.number).max().unwrap_or(0) + 1;
+        let stamp = now_stamp();
+        let title = if title.trim().is_empty() {
+            format!("Session {number}")
+        } else {
+            title.trim().to_string()
+        };
+        let mut m = Meeting::new(number, &title, &stamp);
+        m.features = self.feature().map(|f| vec![f.number]).unwrap_or_default();
+        let now = now_ms();
+        self.session_clock = Some((now, now));
+        self.save_session(m);
+        number
+    }
+
+    fn end_session(&mut self) {
+        if let Some(m) = self.sessions.last().cloned().filter(|m| m.ended.is_none()) {
+            self.save_session(Meeting {
+                ended: Some(now_stamp()),
+                ..m
+            });
+        }
+        self.session_clock = None;
+    }
+
+    fn save_session(&mut self, m: Meeting) {
+        let dir = records_dir(&self.file, "sessions");
+        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&m.file), m.render()));
+        if let Err(e) = written {
+            eprintln!("sessions: cannot write {}: {e}", m.file);
+        }
+        match self.sessions.iter_mut().find(|x| x.number == m.number) {
+            Some(x) => *x = m,
+            None => self.sessions.push(m),
+        }
+        self.send(json!({"type": "sessions", "sessions": self.sessions}));
+    }
+
+    /// Where the room stands, for the interpreter and the agents.
+    pub fn room(&self) -> String {
+        let Some(f) = self.feature() else {
+            return "\nNo feature yet. When someone asks for one, start it with its why.\n".into();
+        };
+        let level = self.level().unwrap_or(f.level);
+        let mut out = format!(
+            "\nFeature {:04}: {}\nWhy: {}\nThe room works at the {} level ({}).\n",
+            f.number,
+            f.title,
+            f.why,
+            level.name(),
+            self.shared_view.as_deref().unwrap_or("landscape")
+        );
+        let who = f.at(level);
+        if !who.is_empty() {
+            out += &format!("Taking part at this level: {}\n", who.join(", "));
+        }
+        if !f.delegated.is_empty() {
+            out += &format!(
+                "Delegated to agents: {}\n",
+                f.delegated.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ")
+            );
+        }
+        let ds: Vec<String> = self
+            .decisions
+            .iter()
+            .filter(|d| d.feature == Some(f.number))
+            .map(|d| {
+                format!(
+                    "- {:04} [{:?}, {} level] {}: {} (elements: {})",
+                    d.number,
+                    d.status,
+                    d.level.map_or("?", Level::name),
+                    d.title,
+                    decision_text(&d.body),
+                    d.elements.join(", ")
+                )
+            })
+            .collect();
+        if !ds.is_empty() {
+            out += &format!("Decisions so far:\n{}\n", ds.join("\n"));
+        }
+        if let Some(r) = self.reviewing {
+            out += &format!("The room is reviewing decision {r:04}: a new decision on it supersedes it.\n");
+        }
+        out
+    }
+
+    /// SpeculOS says what it did, in the transcript, so the room hears it.
+    pub fn say(&mut self, text: &str) {
+        let seg = Segment {
+            id: 0,
+            source: SPECULOS.into(),
+            speaker: "SpeculOS".into(),
+            text: text.to_string(),
+            start: None,
+            end: None,
+            at: 0,
+            speaker_id: None,
+        };
+        self.add_segment(seg);
+    }
+
+    /// Tells the agent layer something happened.
+    pub fn emit(&self, trigger: crate::agents::Trigger, decision: Option<u32>) {
+        self.start_agents(crate::agents::Event {
+            trigger,
+            decision,
+            agent: None,
+            level: None,
+            said: vec![],
+        });
+    }
+
+    pub fn start_agents(&self, event: crate::agents::Event) {
+        if let Some(tx) = &self.agent_tx {
+            let _ = tx.send(event);
+        }
+    }
+
+    /// A turn an agent speaks into the conversation.
+    pub fn agent_segment(&self, def: &crate::agents::Def, text: &str) -> Segment {
+        Segment {
+            id: 0,
+            source: format!("agent:{}", def.id),
+            speaker: def.name.clone(),
+            text: text.to_string(),
+            start: None,
+            end: None,
+            at: 0,
+            speaker_id: None,
+        }
+    }
+
+    /// Adds an agent's turn to the transcript and returns it as stored.
+    pub fn agent_turn(&mut self, def: &crate::agents::Def, text: &str) -> Segment {
+        let seg = self.agent_segment(def, text);
+        self.add_segment(seg);
+        self.transcript.last().cloned().unwrap_or_else(|| self.agent_segment(def, text))
+    }
+
+    pub fn agent_status(&mut self, id: &str, status: crate::agents::RunStatus, note: &str) {
+        let run = self.agent_runs.entry(id.to_string()).or_default();
+        run.status = status;
+        run.at = now_ms();
+        self.agent_log(id, note);
+    }
+
+    pub fn agent_log(&mut self, id: &str, line: &str) {
+        let run = self.agent_runs.entry(id.to_string()).or_default();
+        run.log.push(line.chars().take(400).collect());
+        let keep = run.log.len().saturating_sub(40);
+        run.log.drain(..keep);
+        self.send(json!({"type": "agentRuns", "runs": self.agent_runs}));
     }
 
     fn write_decision(&self, d: &Decision) {
@@ -511,6 +1201,7 @@ impl Session {
         }
         let start = self.transcript.len().saturating_sub(300);
         self.send(json!({"type": "transcript", "transcript": &self.transcript[start..]}));
+        self.session_touch();
     }
 
     /// A new transcript segment arrived. Returns true when the LLM
@@ -524,6 +1215,16 @@ impl Session {
         if seg.text.is_empty() {
             return false;
         }
+        if seg.source.starts_with("agent:") || seg.source == SPECULOS {
+            // Agents speak for themselves: their turns are not interpreted.
+            append_transcript(&self.file, &seg);
+            self.transcript.push(seg.clone());
+            self.send(json!({"type": "segment", "segment": seg}));
+            if seg.source != SPECULOS {
+                self.session_touch();
+            }
+            return false;
+        }
         if let Some(id) = &seg.speaker_id {
             if let Some((name, _)) = self.speaker_names.get(&(seg.source.clone(), id.clone())) {
                 seg.speaker = name.clone();
@@ -531,12 +1232,20 @@ impl Session {
         }
         append_transcript(&self.file, &seg);
         self.transcript.push(seg.clone());
+        self.session_touch();
         if self.transcript.len() > 5000 {
             self.transcript.drain(..1000);
         }
         self.send(json!({"type": "segment", "segment": seg}));
 
         let mode = self.settings.interpreter;
+        // Short steering phrases act at once, without waiting for the LLM.
+        if let Some(a) = steer(&seg.text) {
+            if let Err(e) = self.act(a) {
+                self.say(&e);
+            }
+            return false;
+        }
         let mut understood = false;
         if matches!(mode, InterpreterMode::Rules | InterpreterMode::Hybrid) {
             let ctx = Context {
@@ -591,6 +1300,14 @@ pub fn load_transcript(file: &std::path::Path) -> Vec<Segment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_phrases_steer() {
+        assert!(matches!(steer("Oké, een niveau dieper."), Some(Action::Down { .. })));
+        assert!(matches!(steer("Let's go up"), Some(Action::Up)));
+        assert!(steer("we should go down to the components of the server once we agree on the queue").is_none());
+        assert!(steer("the queue").is_none());
+    }
 
     fn session() -> (tempdir::Dir, Session) {
         let d = tempdir::Dir::new();
