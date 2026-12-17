@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Collapsible } from 'radix-ui';
 import { api, report } from './api';
 import { Icon } from './icons';
 import { LOGO_NAMES, LogoMark, logoFor } from './logos';
 import { ContextInspector, highlight, lexicon, TermInspector } from './language';
 import { accent, speakerColor, type Paint } from './theme';
-import { ARCHETYPES, archetypeOf, type Element, type Issue, type Kind, type Model, type Segment, type Settings, type Status, type Suggestion } from './types';
+import { ARCHETYPES, archetypeOf, type Element, type Interaction, type Issue, type Kind, type Model, type Segment, type Settings, type Status, type Suggestion } from './types';
+import { Caret, Checkbox, ConfirmButton, Field, Select, TextField } from './ui';
 import { startVoice, type VoiceMode, type VoiceSession } from './voice';
 
 
@@ -16,21 +18,14 @@ export function Section({ id, title, count, defaultOpen = true, children }: { id
   const [open, setOpen] = useState(() => (localStorage.getItem(key) ?? (defaultOpen ? '1' : '0')) === '1');
   useEffect(() => localStorage.setItem(key, open ? '1' : '0'), [key, open]);
   return (
-    <>
-      <div
-        className="section-title fold"
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen((o) => !o))}
-      >
-        <span className="twisty">{open ? '▾' : '▸'}</span>
+    <Collapsible.Root open={open} onOpenChange={setOpen}>
+      <Collapsible.Trigger className="section-title fold">
+        <Caret />
         {title}
         {count !== undefined && <span className="count">{count}</span>}
-      </div>
-      {open && children}
-    </>
+      </Collapsible.Trigger>
+      <Collapsible.Content>{children}</Collapsible.Content>
+    </Collapsible.Root>
   );
 }
 
@@ -142,22 +137,6 @@ export function Outline({
 
 /* -------------------------------------------------------------- inspector */
 
-function Field({ label, value, onCommit, multiline, placeholder }: { label: string; value?: string; onCommit: (v: string) => void; multiline?: boolean; placeholder?: string }) {
-  const [v, setV] = useState(value ?? '');
-  useEffect(() => setV(value ?? ''), [value]);
-  const commit = () => v !== (value ?? '') && onCommit(v);
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {multiline ? (
-        <textarea value={v} placeholder={placeholder} rows={3} onChange={(e) => setV(e.target.value)} onBlur={commit} />
-      ) : (
-        <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-      )}
-    </label>
-  );
-}
-
 /** Logo: a technology name (with suggestions from the bundled brands) or an image URL. */
 function LogoField({ e, onCommit }: { e: Element; onCommit: (v: string) => void }) {
   const [v, setV] = useState(e.icon ?? '');
@@ -166,8 +145,7 @@ function LogoField({ e, onCommit }: { e: Element; onCommit: (v: string) => void 
   const auto = !v.trim() && logo?.kind === 'icon' ? logo.slug : null;
   const commit = () => v !== (e.icon ?? '') && onCommit(v);
   return (
-    <label className="field">
-      <span>Logo</span>
+    <Field label="Logo">
       <div className="logo-field">
         <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden>
           {logo && <LogoMark logo={logo} x={2} y={2} size={16} color="currentColor" />}
@@ -187,7 +165,7 @@ function LogoField({ e, onCommit }: { e: Element; onCommit: (v: string) => void 
           <option key={n} value={n} />
         ))}
       </datalist>
-    </label>
+    </Field>
   );
 }
 
@@ -235,48 +213,33 @@ export function Inspector({
           </button>
         )}
       </div>
-      <Field label="Name" value={e.name} onCommit={(v) => update({ name: v })} />
+      <TextField label="Name" value={e.name} onCommit={(v) => update({ name: v })} />
       <div className="row2">
-        <label className="field">
-          <span>Type</span>
-          <select value={archetypeOf(e)} onChange={(ev) => update({ type: ev.target.value })}>
-            {ARCHETYPES[e.kind].map((a) => (
-              <option key={a}>{a}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Status</span>
-          <select value={e.status ?? 'existing'} onChange={(ev) => update({ status: ev.target.value as Status })}>
-            {['existing', 'proposed', 'deprecated', 'removed'].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
+        <Field label="Type">
+          <Select value={archetypeOf(e)} options={ARCHETYPES[e.kind]} placeholder={archetypeOf(e)} onChange={(type) => update({ type })} />
+        </Field>
+        <Field label="Status">
+          <Select<Status> value={e.status ?? 'existing'} options={['existing', 'proposed', 'deprecated', 'removed']} onChange={(status) => update({ status })} />
+        </Field>
       </div>
-      <Field label="Technology" value={e.technology} placeholder="e.g. Rust, axum" onCommit={(v) => update({ technology: v })} />
+      <TextField label="Technology" value={e.technology} placeholder="e.g. Rust, axum" onCommit={(v) => update({ technology: v })} />
       {e.kind !== 'person' && <LogoField e={e} onCommit={(v) => update({ icon: v })} />}
-      <Field label="Description" value={e.description} multiline onCommit={(v) => update({ description: v })} />
+      <TextField label="Description" value={e.description} multiline onCommit={(v) => update({ description: v })} />
       {(model.contexts ?? []).length > 0 && e.kind !== 'person' && (
-        <label className="field">
-          <span>Bounded context</span>
-          <select value={e.context ?? ''} onChange={(ev) => update({ context: ev.target.value })}>
-            <option value="">{paint.elementContext.get(e.id) && !e.context ? `inherited: ${model.contexts!.find((c) => c.id === paint.elementContext.get(e.id))?.name}` : '—'}</option>
-            {model.contexts!.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Field label="Bounded context">
+          <Select
+            value={e.context ?? ''}
+            options={[
+              { value: '', label: paint.elementContext.get(e.id) && !e.context ? `inherited: ${model.contexts!.find((c) => c.id === paint.elementContext.get(e.id))?.name}` : '—' },
+              ...model.contexts!.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+            onChange={(context) => update({ context })}
+          />
+        </Field>
       )}
       <div className="row2">
-        <Field label="Team" value={e.team} onCommit={(v) => update({ team: v })} />
-        {e.kind === 'system' && (
-          <label className="field check">
-            <input type="checkbox" checked={!!e.external} onChange={(ev) => update({ external: ev.target.checked })} /> External
-          </label>
-        )}
+        <TextField label="Team" value={e.team} onCommit={(v) => update({ team: v })} />
+        {e.kind === 'system' && <Checkbox label="External" checked={!!e.external} onChange={(external) => update({ external })} />}
       </div>
       <div className="section-title">Relationships</div>
       <div className="rels">
@@ -299,9 +262,9 @@ export function Inspector({
         {out.length + inc.length === 0 && <div className="muted small">Not connected yet.</div>}
       </div>
       <AddRelationship model={model} from={e} />
-      <button className="btn danger" onClick={() => confirm(`Remove ${e.name}${kids.length ? ' and everything inside it' : ''}?`) && api.ops([{ op: 'remove', target: e.id }]).then(() => onSelect(null)).catch(report)}>
+      <ConfirmButton question={`Remove ${e.name}${kids.length ? ' and everything inside it' : ''}?`} onConfirm={() => api.ops([{ op: 'remove', target: e.id }]).then(() => onSelect(null)).catch(report)}>
         Remove {e.kind}
-      </button>
+      </ConfirmButton>
     </div>
   );
 }
@@ -310,7 +273,7 @@ function AddRelationship({ model, from }: { model: Model; from: Element }) {
   const [to, setTo] = useState('');
   const [label, setLabel] = useState('');
   const [tech, setTech] = useState('');
-  const [interaction, setInteraction] = useState('sync');
+  const [interaction, setInteraction] = useState<Interaction>('sync');
   const submit = () =>
     to &&
     api
@@ -319,24 +282,18 @@ function AddRelationship({ model, from }: { model: Model; from: Element }) {
       .catch(report);
   return (
     <div className="add-rel">
-      <select value={to} onChange={(e) => setTo(e.target.value)}>
-        <option value="">Connect to…</option>
-        {model.elements.filter((x) => x.id !== from.id).map((x) => (
-          <option key={x.id} value={x.id}>
-            {x.name} ({x.kind})
-          </option>
-        ))}
-      </select>
+      <Select
+        label="Connect to"
+        value={to}
+        options={[{ value: '', label: 'Connect to…' }, ...model.elements.filter((x) => x.id !== from.id).map((x) => ({ value: x.id, label: `${x.name} (${x.kind})` }))]}
+        onChange={setTo}
+      />
       {to && (
         <>
           <input placeholder="Label, e.g. Places orders" value={label} onChange={(e) => setLabel(e.target.value)} />
           <div className="row2">
             <input placeholder="Technology" value={tech} onChange={(e) => setTech(e.target.value)} />
-            <select value={interaction} onChange={(e) => setInteraction(e.target.value)}>
-              <option value="sync">sync</option>
-              <option value="async">async</option>
-              <option value="data">data</option>
-            </select>
+            <Select label="Interaction" value={interaction} options={['sync', 'async', 'data']} onChange={setInteraction} />
           </div>
           <button className="btn" onClick={submit}>Add relationship</button>
         </>
@@ -372,20 +329,9 @@ function AddElement({ model, view, onAdded }: { model: Model; view: string; onAd
         Select an element to inspect it. Double-click to zoom in. Or add something:
       </div>
       <div className="row2">
-        <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-          {(['person', 'system', 'container', 'component'] as Kind[]).map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
+        <Select label="Kind" value={kind} options={['person', 'system', 'container', 'component']} onChange={setKind} />
         {parents.length > 0 && (
-          <select value={parent} onChange={(e) => setParent(e.target.value)}>
-            <option value="">in…</option>
-            {parents.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <Select label="Inside" value={parent} options={[{ value: '', label: 'in…' }, ...parents.map((p) => ({ value: p.id, label: p.name }))]} onChange={setParent} />
         )}
       </div>
       <input placeholder={`New ${kind} name`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
@@ -463,26 +409,26 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
   };
 
   const pending = suggestions.filter((s) => s.status === 'pending' || s.status === 'failed');
-  // Folded cards show one line; the whole list folds too.
-  const [open, setOpen] = useState<Set<number>>(new Set());
-  const [listOpen, setListOpen] = useState(true);
-  const flip = (id: number) => setOpen((o) => (o.has(id) ? (o.delete(id), new Set(o)) : new Set(o.add(id))));
   const live = session.current && status === 'live';
 
   return (
-    <div className="voice">
+    <Collapsible.Root className="voice" open={showSettings} onOpenChange={setShowSettings}>
       {header}
       <div className="voice-join">
-        <select value={mode} onChange={(e) => setMode(e.target.value as VoiceMode)} disabled={!!session.current} title="Room: one microphone, many voices, speakers are told apart automatically. Personal: this microphone is you.">
-          <option value="room">Room microphone</option>
-          <option value="personal">My microphone</option>
-        </select>
+        <Select<VoiceMode>
+          label="Microphone"
+          title="Room: one microphone, many voices, speakers are told apart automatically. Personal: this microphone is you."
+          value={mode}
+          options={[{ value: 'room', label: 'Room microphone' }, { value: 'personal', label: 'My microphone' }]}
+          onChange={setMode}
+          disabled={!!session.current}
+        />
         {mode === 'personal' && <input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} disabled={!!session.current} />}
         <button className={`btn mic${live ? ' live' : ''}`} onClick={toggle}>
           <span className="meter" style={{ transform: `scaleY(${Math.min(1, level * 8)})` }} />
           {session.current ? 'Leave' : 'Join'}
         </button>
-        <button className="btn gear" aria-expanded={showSettings} title="Voice and interpreter settings" onClick={() => setShowSettings(!showSettings)}>⚙</button>
+        <Collapsible.Trigger className="btn gear" title="Voice and interpreter settings" aria-label="Voice and interpreter settings">⚙</Collapsible.Trigger>
       </div>
       {(status !== 'idle' || showSettings) && (
         <div className={`voice-status small${status.startsWith('cannot reach') ? ' error' : ' muted'}`}>
@@ -496,39 +442,35 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
         </div>
       )}
 
-      {settings && showSettings && (
-        <div className="voice-settings">
+      {settings && (
+        <Collapsible.Content className="voice-settings">
           {settings.offers?.scribeVoiceUrl && (
-            <label>
-              Transcription
-              <select
+            <Field label="Transcription">
+              <Select
                 value={settings.voiceUrl === settings.offers.scribeVoiceUrl ? 'scribe' : 'local'}
+                options={[{ value: 'scribe', label: 'ElevenLabs Scribe (cloud)' }, { value: 'local', label: 'local voice service' }]}
                 disabled={!!session.current}
-                onChange={(e) => {
+                onChange={(v) => {
                   const o = settings.offers!;
-                  const voiceUrl = e.target.value === 'scribe' ? o.scribeVoiceUrl! : o.localVoiceUrl;
-                  api.settings({ ...settings, voiceUrl }).catch(report);
+                  api.settings({ ...settings, voiceUrl: v === 'scribe' ? o.scribeVoiceUrl! : o.localVoiceUrl }).catch(report);
                 }}
-              >
-                <option value="scribe">ElevenLabs Scribe (cloud)</option>
-                <option value="local">local voice service</option>
-              </select>
-            </label>
+              />
+            </Field>
           )}
-          <label>
-            Interpreter
-            <select value={settings.interpreter} onChange={(e) => api.settings({ ...settings, interpreter: e.target.value as Settings['interpreter'] }).catch(report)}>
-              <option value="off">off (agent reads transcript)</option>
-              <option value="rules">rules (deterministic)</option>
-              <option value="llm">LLM ({settings.offers?.llm ?? 'local'})</option>
-              <option value="hybrid">rules + LLM ({settings.offers?.llm ?? 'local'})</option>
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={settings.autoApply} onChange={(e) => api.settings({ ...settings, autoApply: e.target.checked }).catch(report)} />
-            Auto-apply
-          </label>
-        </div>
+          <Field label="Interpreter">
+            <Select<Settings['interpreter']>
+              value={settings.interpreter}
+              options={[
+                { value: 'off', label: 'off (agent reads transcript)' },
+                { value: 'rules', label: 'rules (deterministic)' },
+                { value: 'llm', label: `LLM (${settings.offers?.llm ?? 'local'})` },
+                { value: 'hybrid', label: `rules + LLM (${settings.offers?.llm ?? 'local'})` },
+              ]}
+              onChange={(interpreter) => api.settings({ ...settings, interpreter }).catch(report)}
+            />
+          </Field>
+          <Checkbox label="Auto-apply" checked={settings.autoApply} onChange={(autoApply) => api.settings({ ...settings, autoApply }).catch(report)} />
+        </Collapsible.Content>
       )}
 
       <div className="section-title">Conversation</div>
@@ -588,38 +530,37 @@ export function VoicePanel({ model, settings, transcript, suggestions, header, b
       </div>
 
       {pending.length > 0 && (
-        <button className="section-title fold" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
-          {listOpen ? '▾' : '▸'} Suggestions ({pending.length})
-        </button>
-      )}
-      {listOpen && (
-        <div className="suggestions">
-          {pending.map((s) => (
-            <div key={s.id} className={`suggestion ${s.status}${open.has(s.id) ? ' open' : ''}`}>
-              <button className="sg-head" aria-expanded={open.has(s.id)} onClick={() => flip(s.id)}>
-                <span className="sg-caret">{open.has(s.id) ? '▾' : '▸'}</span>
-                <span className="sg-line">{s.decision ? `Decision: ${s.decision.title}` : s.summary[0]}{!s.decision && s.summary.length > 1 ? ` (+${s.summary.length - 1})` : ''}</span>
-                <span className="sg-src">{s.source.replace('agent:', '')}</span>
-              </button>
-              {open.has(s.id) && (
-                <>
+        // Folded cards show one line; the whole list folds too.
+        <Collapsible.Root defaultOpen>
+          <Collapsible.Trigger className="section-title fold">
+            <Caret /> Suggestions ({pending.length})
+          </Collapsible.Trigger>
+          <Collapsible.Content className="suggestions">
+            {pending.map((s) => (
+              <Collapsible.Root key={s.id} className={`suggestion ${s.status}`}>
+                <Collapsible.Trigger className="sg-head">
+                  <Caret />
+                  <span className="sg-line">{s.decision ? `Decision: ${s.decision.title}` : s.summary[0]}{!s.decision && s.summary.length > 1 ? ` (+${s.summary.length - 1})` : ''}</span>
+                  <span className="sg-src">{s.source.replace('agent:', '')}</span>
+                </Collapsible.Trigger>
+                <Collapsible.Content>
                   <div className="sg-quote">
                     <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span> “{s.text}”
                   </div>
                   {s.summary.map((l, i) => (
                     <div key={i} className="sg-op">{l}</div>
                   ))}
-                </>
-              )}
-              {s.error && <div className="sg-error">{s.error}</div>}
-              <div className="sg-actions">
-                <button className="btn small primary" onClick={() => api.decide(s.id, true).catch(report)}>Apply</button>
-                <button className="btn small" onClick={() => api.decide(s.id, false).catch(report)}>Dismiss</button>
-              </div>
-            </div>
-          ))}
-        </div>
+                </Collapsible.Content>
+                {s.error && <div className="sg-error">{s.error}</div>}
+                <div className="sg-actions">
+                  <button className="btn small primary" onClick={() => api.decide(s.id, true).catch(report)}>Apply</button>
+                  <button className="btn small" onClick={() => api.decide(s.id, false).catch(report)}>Dismiss</button>
+                </div>
+              </Collapsible.Root>
+            ))}
+          </Collapsible.Content>
+        </Collapsible.Root>
       )}
-    </div>
+    </Collapsible.Root>
   );
 }

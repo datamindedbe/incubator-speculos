@@ -216,6 +216,8 @@ pub enum Action {
     Implement {},
     /// Have the bellboy check the level the room is at.
     Check {},
+    /// Rebuild on the latest main and restart the server. Only when people ask.
+    Restart {},
     /// Push the built feature: "main", or "pr" for a pull request. Only when people ask.
     Ship {
         #[serde(default)]
@@ -1083,6 +1085,13 @@ impl Session {
                     said: vec![],
                 });
             }
+            Action::Restart {} => self.start_agents(crate::agents::Event {
+                trigger: crate::agents::Trigger::Restart,
+                decision: None,
+                agent: None,
+                level: None,
+                said: vec![],
+            }),
             Action::Check {} => self.bell_run(self.level().unwrap_or(Level::Context)),
             Action::Implement {} => {
                 if self.feature().is_none() {
