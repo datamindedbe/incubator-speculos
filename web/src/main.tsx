@@ -1,12 +1,26 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { Room } from './room/Room';
+import type { StageKey } from './room/fixture';
 import '@fontsource-variable/inter';
 import './styles.css';
 import './tokens.css';
 
+// #/room/<track>/<stage> is the room prototype; everything else is the app.
+function Root() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  const m = hash.match(/^#\/room(?:\/[^/]+\/(context|container|component|code))?/);
+  return m ? <Room stage={(m[1] as StageKey) ?? 'container'} /> : <App />;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );
