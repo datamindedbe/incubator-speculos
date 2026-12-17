@@ -362,6 +362,9 @@ textarea { resize: vertical; }
 .sg-error { color: var(--c-fca5a5); font-size: 12px; margin-top: 4px; }
 .sg-actions { display: flex; gap: 6px; margin-top: 8px; }
 .speaker { font-weight: 700; font-size: 11.5px; }
+button.speaker { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; text-align: left; }
+button.speaker:hover { text-decoration: underline; }
+.speaker-name { font-weight: 700; font-size: 11.5px; width: 9em; padding: 0 4px; }
 .transcript { flex: 1; overflow: auto; padding: 0 14px 8px; min-height: 120px; }
 .seg { display: flex; flex-direction: column; padding: 5px 0; border-bottom: 1px solid var(--c-141d33); animation: fadein 300ms ease-out; }
 .say { display: flex; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }

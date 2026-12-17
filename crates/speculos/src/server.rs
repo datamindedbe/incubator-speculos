@@ -107,6 +107,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/import", post(post_import))
         .route("/interpret", post(post_interpret))
         .route("/transcript", get(get_transcript).post(post_transcript))
+        .route("/speaker", post(post_speaker))
         .route("/suggestions", get(get_suggestions))
         .route("/suggestions/{id}/{decision}", post(decide))
         .route("/settings", get(get_settings).put(put_settings))
@@ -643,6 +644,23 @@ async fn post_transcript(State(s): State<Shared>, Json(b): Json<TranscriptBody>)
         s.add_segment(seg);
     }
     Json(json!({"accepted": n}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpeakerBody {
+    source: String,
+    speaker_id: String,
+    name: String,
+}
+
+/// A person names a voice; Scribe's guesses no longer change it.
+async fn post_speaker(State(s): State<Shared>, Json(b): Json<SpeakerBody>) -> Json<Value> {
+    let name = b.name.trim();
+    if !name.is_empty() {
+        s.lock().await.name_speaker(&b.source, &b.speaker_id, name, true);
+    }
+    Json(json!({"ok": true}))
 }
 
 async fn get_suggestions(State(s): State<Shared>) -> Json<Value> {

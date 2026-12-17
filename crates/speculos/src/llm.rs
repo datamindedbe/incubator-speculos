@@ -12,12 +12,17 @@ use anyhow::{anyhow, Result};
 use serde_json::json;
 use speculos_core::{export, ops, Model, Op};
 
-const SYSTEM: &str = r#"You maintain a C4 software architecture model and its domain model (DDD) while people talk about it.
-Read the new conversation and propose operations that capture architecture facts that were stated or agreed in it.
+const SYSTEM: &str = r#"You maintain a C4 software architecture model and its domain model (DDD) while people design together.
+Read the new conversation and put what the people work out on the map:
+- Features, components, systems, concepts and flows someone proposes or the room explores: add them with status "proposed", with a short description of the idea and how it connects to what exists.
+- When people describe something the system should do, add the container or component that would do it (status "proposed"), placed where it belongs and related to the parts it uses.
+- Facts about how things are today: record them with their real status.
+- Words the room gives a meaning to: define them as terms.
+The room accepts or rejects every suggestion, so propose what was discussed even when it is not final. Skip chatter, jokes, remarks about this tool's screen, and ideas the room dropped.
 The earlier conversation is context only: it was handled before, and its results are already in the model. Do not propose them again.
-Never propose a change listed as rejected.
-Only propose changes clearly supported by what was said; ignore chatter, questions and speculation that was rejected.
-Do not repeat what the model already contains. Prefer few, precise operations. Reference elements by their #id.
+Never propose a change listed as rejected. Do not repeat what the model already contains.
+Reference elements by their #id. Give every element you add an "id" (lowercase words joined by hyphens) and use that id in later operations.
+People may speak Dutch or another language, and speech recognition makes mistakes: read for meaning. Write names and descriptions in English, like the model.
 
 Metamodel:
 - kinds: person, system (top level), container (inside a system), component (inside a container)
@@ -32,7 +37,7 @@ Metamodel:
   When people agree what a word means, or that a word should not be used, record it.
 
 Respond with JSON: {"ops": [...]} where each op is one of
-{"op":"add","kind":"container","name":"Order Service","in":"<parent id>","type":"service","technology":"Go","description":"...","status":"proposed"}
+{"op":"add","id":"order-service","kind":"container","name":"Order Service","in":"<parent id>","type":"service","technology":"Go","description":"...","status":"proposed"}
 {"op":"relate","from":"<id>","to":"<id>","label":"Places orders","technology":"HTTPS","interaction":"sync"}
 {"op":"update","target":"<id>","set":{"technology":"...","description":"...","status":"deprecated","team":"..."}}
 {"op":"remove","target":"<id>"}
@@ -154,11 +159,17 @@ pub fn validate(model: &Model, content: &str) -> Vec<Op> {
     };
     let mut scratch = model.clone();
     let mut kept = vec![];
-    for item in items {
-        if let Ok(op) = serde_json::from_value::<Op>(item) {
-            if ops::apply_op(&mut scratch, &op).is_ok() {
-                kept.push(op);
-            }
+    for mut item in items {
+        // Models write "read model" for the kind "read-model".
+        if let Some(k) = item.get("kind").and_then(|k| k.as_str()).map(|k| k.replace(' ', "-")) {
+            item["kind"] = k.into();
+        }
+        let applied = serde_json::from_value::<Op>(item.clone())
+            .map_err(|e| e.to_string())
+            .and_then(|op| ops::apply_op(&mut scratch, &op).map(|_| op).map_err(|e| e.to_string()));
+        match applied {
+            Ok(op) => kept.push(op),
+            Err(e) => eprintln!("llm: dropped {item}: {e}"),
         }
     }
     kept

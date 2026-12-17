@@ -420,6 +420,8 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
   const [status, setStatus] = useState<string>('idle');
   const [level, setLevel] = useState(0);
   const [text, setText] = useState('');
+  // The voice being renamed: its segment id, and the name typed so far.
+  const [naming, setNaming] = useState<{ seg: number; name: string } | null>(null);
   const session = useRef<VoiceSession | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -542,7 +544,29 @@ export function VoicePanel({ model, settings, transcript, suggestions }: { model
         {transcript.length === 0 && <div className="empty-hint">Join with a microphone, or type below. Try “add a queue called order events in speculos”.</div>}
         {transcript.map((s) => (
           <div key={s.id} className="seg">
-            <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span>
+            {naming?.seg === s.id ? (
+              <input
+                className="speaker-name"
+                autoFocus
+                value={naming.name}
+                aria-label="Name of this speaker"
+                onChange={(e) => setNaming({ seg: s.id, name: e.target.value })}
+                onBlur={() => setNaming(null)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setNaming(null);
+                  if (e.key === 'Enter' && s.speakerId) {
+                    api.nameSpeaker(s.source, s.speakerId, naming.name);
+                    setNaming(null);
+                  }
+                }}
+              />
+            ) : s.speakerId ? (
+              <button className="speaker" style={{ color: speakerColor(s.speaker) }} title="Rename this speaker" onClick={() => setNaming({ seg: s.id, name: s.speaker })}>
+                {s.speaker}
+              </button>
+            ) : (
+              <span className="speaker" style={{ color: speakerColor(s.speaker) }}>{s.speaker}</span>
+            )}
             <span>{highlight(s.text, lex)}</span>
           </div>
         ))}

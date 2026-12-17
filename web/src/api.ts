@@ -30,6 +30,8 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, speaker, source: 'keyboard' }),
     }).then(json),
+  nameSpeaker: (source: string, speakerId: string, name: string) =>
+    fetch('/api/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, speakerId, name }) }).then(json),
   exportText: (format: string, view?: string, flow?: string) =>
     fetch(`/api/export?format=${format}${view ? `&view=${encodeURIComponent(view)}` : ''}${flow ? `&flow=${encodeURIComponent(flow)}` : ''}`).then((r) => r.text()),
 };
@@ -68,7 +70,7 @@ export type ServerMessage =
   | { type: 'hello'; file: string; state: ModelMessage; settings: Settings; suggestions: import('./types').Suggestion[]; transcript: import('./types').Segment[]; sharedView?: string }
   | ModelMessage
   | { type: 'segment'; segment: import('./types').Segment }
-  | { type: 'speaker'; source: string; from: string; to: string }
+  | { type: 'transcript'; transcript: import('./types').Segment[] }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }
   | { type: 'navigate'; view: string; speaker?: string }
   | { type: 'settings'; settings: Settings }

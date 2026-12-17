@@ -105,9 +105,8 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
     let mut turns = Turns {
         source: source.clone(),
         speaker,
-        names: HashMap::new(),
         merged: HashMap::new(),
-        renames: vec![],
+        events: vec![],
     };
     let results = tokio::spawn(async move {
         while let Some(Ok(msg)) = down.next().await {
@@ -125,8 +124,11 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
             }
             let segments = turns.handle(&msg);
             let mut s = shared.lock().await;
-            for (from, to) in turns.renames.drain(..) {
-                s.rename_speaker(&source_rx, &from, &to);
+            for event in turns.events.drain(..) {
+                match event {
+                    Speakers::Named { id, name } => s.name_speaker(&source_rx, &id, &name, false),
+                    Speakers::Merged { from, to, label } => s.merge_speakers(&source_rx, &from, &to, &label),
+                }
             }
             for seg in segments {
                 s.add_segment(seg);
@@ -199,12 +201,17 @@ struct Turns {
     source: String,
     /// The person who joined, in personal mode; `None` in room mode.
     speaker: Option<String>,
-    /// Names Scribe inferred, by speaker id.
-    names: HashMap<String, String>,
     /// Speaker ids Scribe merged into another one.
     merged: HashMap<String, String>,
-    /// Labels that changed when Scribe learned a name: (old, new).
-    renames: Vec<(String, String)>,
+    /// What Scribe learned about the speakers, for the session to apply.
+    events: Vec<Speakers>,
+}
+
+/// News about who is speaking. The session keeps the names, by speaker id.
+#[derive(Debug, PartialEq)]
+enum Speakers {
+    Named { id: String, name: String },
+    Merged { from: String, to: String, label: String },
 }
 
 #[derive(Deserialize)]
@@ -233,20 +240,25 @@ impl Turns {
             }
             ("speaker_names", _) => {
                 if let Ok(names) = serde_json::from_value::<HashMap<String, String>>(msg["speaker_names"].clone()) {
-                    for (id, name) in &names {
-                        let old = self.label(Some(id));
-                        if old != *name {
-                            self.renames.push((old, name.clone()));
-                        }
+                    for (id, name) in names {
+                        self.events.push(Speakers::Named {
+                            id: self.resolve(&id),
+                            name,
+                        });
                     }
-                    self.names = names;
                 }
                 vec![]
             }
             ("speakers_merged", _) => {
-                // Turns already in the transcript keep their old label.
                 if let (Some(from), Some(to)) = (msg["from_speaker_id"].as_str(), msg["to_speaker_id"].as_str()) {
                     self.merged.insert(from.into(), to.into());
+                    let to = self.resolve(to);
+                    let label = self.label(Some(&to));
+                    self.events.push(Speakers::Merged {
+                        from: from.into(),
+                        to,
+                        label,
+                    });
                 }
                 vec![]
             }
@@ -276,7 +288,9 @@ impl Turns {
                 (!text.is_empty()).then(|| {
                     let start = ws.iter().find_map(|w| w.start);
                     let end = ws.iter().rev().find_map(|w| w.end);
-                    self.segment(self.label(id.as_deref()), text.to_string(), start, end)
+                    let mut seg = self.segment(self.label(id.as_deref()), text.to_string(), start, end);
+                    seg.speaker_id = id;
+                    seg
                 })
             })
             .collect()
@@ -293,9 +307,6 @@ impl Turns {
 
     fn label(&self, id: Option<&str>) -> String {
         let Some(id) = id else { return "Unknown".into() };
-        if let Some(name) = self.names.get(id) {
-            return name.clone();
-        }
         match id.strip_prefix("speaker_").and_then(|n| n.parse::<u32>().ok()) {
             Some(n) => format!("Speaker {}", n + 1),
             None => id.to_string(),
@@ -311,6 +322,7 @@ impl Turns {
             start,
             end,
             at: 0,
+            speaker_id: None,
         }
     }
 }
@@ -323,9 +335,8 @@ mod tests {
         Turns {
             source: "room".into(),
             speaker: None,
-            names: HashMap::new(),
             merged: HashMap::new(),
-            renames: vec![],
+            events: vec![],
         }
     }
 
@@ -334,13 +345,18 @@ mod tests {
         let mut t = room();
         t.handle(&json!({"message_type": "diarized_transcript", "words": [{"text": "Hi, I'm Alice.", "speaker_id": "speaker_0"}]}));
         t.handle(&json!({"message_type": "speaker_names", "speaker_names": {"speaker_0": "Alice"}}));
-        assert_eq!(t.renames, vec![("Speaker 1".to_string(), "Alice".to_string())]);
+        assert_eq!(
+            t.events,
+            vec![Speakers::Named {
+                id: "speaker_0".into(),
+                name: "Alice".into()
+            }]
+        );
     }
 
     #[test]
-    fn diarized_segment_splits_at_speaker_changes_and_uses_names() {
+    fn diarized_segment_splits_at_speaker_changes_and_follows_merges() {
         let mut t = room();
-        t.handle(&json!({"message_type": "speaker_names", "speaker_names": {"speaker_0": "Alice"}}));
         t.handle(&json!({"message_type": "speakers_merged", "from_speaker_id": "speaker_2", "to_speaker_id": "speaker_1"}));
         let segs = t.handle(
             &json!({"message_type": "diarized_transcript", "segment_index": 0, "text": "", "words": [
@@ -352,10 +368,11 @@ mod tests {
             ]}),
         );
         let got: Vec<_> = segs.iter().map(|s| (s.speaker.as_str(), s.text.as_str(), s.start, s.end)).collect();
+        assert_eq!(segs[1].speaker_id.as_deref(), Some("speaker_1"));
         assert_eq!(
             got,
             vec![
-                ("Alice", "Hi.", Some(0.1), Some(0.4)),
+                ("Speaker 1", "Hi.", Some(0.1), Some(0.4)),
                 ("Speaker 2", "Hello there.", Some(0.6), Some(1.2))
             ]
         );

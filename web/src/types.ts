@@ -192,6 +192,8 @@ export interface Segment {
   id: number;
   source: string;
   speaker: string;
+  /** The diarizer's id for the voice; set in room mode. */
+  speakerId?: string;
   text: string;
   at: number;
 }

@@ -577,8 +577,64 @@ pub struct Decision {
     pub all: bool,
 }
 
-/// Recognizes "accept that", "yes, approve them all", "reject it" and the like.
+/// Recognizes "accept that", "yes, approve them all", "reject it", "approve, apply",
+/// and Dutch: "akkoord", "keur dat goed", "pas alles toe", "nee, verwerp het".
 pub fn decision(utterance: &str) -> Option<Decision> {
+    const YES: &[&str] = &[
+        "accept",
+        "approve",
+        "approved",
+        "apply",
+        "akkoord",
+        "goedgekeurd",
+        "goedkeuren",
+        "toepassen",
+        "aanvaard",
+        "aanvaarden",
+    ];
+    const NO: &[&str] = &[
+        "reject",
+        "rejected",
+        "decline",
+        "discard",
+        "afwijzen",
+        "afgewezen",
+        "verwerp",
+        "verwerpen",
+        "wijs",
+    ];
+    const ONE: &[&str] = &[
+        "",
+        "that",
+        "it",
+        "this",
+        "the suggestion",
+        "suggestion",
+        "the change",
+        "that change",
+        "that one",
+        "the last one",
+        "dat",
+        "het",
+        "die",
+        "deze",
+        "dat voorstel",
+    ];
+    const ALL: &[&str] = &[
+        "all",
+        "them all",
+        "all of them",
+        "everything",
+        "all suggestions",
+        "all the suggestions",
+        "them",
+        "those",
+        "alles",
+        "allemaal",
+        "ze allemaal",
+        "die allemaal",
+        "alle voorstellen",
+    ];
     let mut words = tokenize(utterance);
     for w in WAKE {
         if at(&words, 0, w) {
@@ -586,21 +642,44 @@ pub fn decision(utterance: &str) -> Option<Decision> {
             break;
         }
     }
-    let words = strip_lead(&words);
-    let words = match words.first().map(String::as_str) {
-        Some("yes" | "yeah" | "no" | "nope") => strip_lead(&words[1..]),
-        _ => words,
+    let mut words = strip_lead(&words).to_vec();
+    if matches!(
+        words.first().map(String::as_str),
+        Some("yes" | "yeah" | "no" | "nope" | "ja" | "nee" | "neen")
+    ) {
+        words = strip_lead(&words[1..]).to_vec();
+    }
+    // Dutch splits some verbs around the object: "keur dat goed", "pas dat toe", "wijs het af".
+    let split = match (words.first().map(String::as_str), words.last().map(String::as_str)) {
+        (Some("keur"), Some("goed")) | (Some("pas"), Some("toe")) => Some(true),
+        (Some("wijs"), Some("af")) => Some(false),
+        _ => None,
     };
-    let (verb, rest) = words.split_first()?;
-    let accept = match verb.as_str() {
-        "accept" | "approve" | "approved" | "apply" => true,
-        "reject" | "decline" | "discard" | "rejected" => false,
-        _ => return None,
+    let (accept, rest) = if let Some(accept) = split {
+        (accept, words.get(1..words.len() - 1).unwrap_or_default().to_vec())
+    } else {
+        // One verb or a run of them: "approve, apply".
+        let verbs = words
+            .iter()
+            .take_while(|w| YES.contains(&w.as_str()) || NO.contains(&w.as_str()))
+            .count();
+        if verbs == 0 {
+            return None;
+        }
+        let yes = words[..verbs].iter().all(|w| YES.contains(&w.as_str()));
+        let no = words[..verbs].iter().all(|w| NO.contains(&w.as_str()));
+        if yes == no {
+            return None;
+        }
+        (yes, words[verbs..].to_vec())
     };
-    let all = match rest.iter().map(String::as_str).collect::<Vec<_>>().join(" ").as_str() {
-        "" | "that" | "it" | "this" | "the suggestion" | "suggestion" | "the change" | "that change" | "that one" | "the last one" => false,
-        "all" | "them all" | "all of them" | "everything" | "all suggestions" | "all the suggestions" | "them" | "those" => true,
-        _ => return None,
+    let rest = rest.join(" ");
+    let all = if ONE.contains(&rest.as_str()) {
+        false
+    } else if ALL.contains(&rest.as_str()) {
+        true
+    } else {
+        return None;
     };
     Some(Decision { accept, all })
 }
@@ -2243,6 +2322,14 @@ mod tests {
         assert_eq!(decision("OK, approve them all"), d(true, true));
         assert_eq!(decision("No, reject it."), d(false, false));
         assert_eq!(decision("Speculos, reject everything"), d(false, true));
+        assert_eq!(decision("Uh, approve, apply."), d(true, false));
+        assert_eq!(decision("Ja, akkoord."), d(true, false));
+        assert_eq!(decision("Keur dat goed"), d(true, false));
+        assert_eq!(decision("Pas alles toe"), d(true, true));
+        assert_eq!(decision("Nee, verwerp het."), d(false, false));
+        assert_eq!(decision("Wijs ze allemaal af"), d(false, true));
+        assert_eq!(decision("Accept, reject"), None);
+        assert_eq!(decision("Pas op voor de trap"), None);
         assert_eq!(decision("We should accept the payment from the bank"), None);
         assert_eq!(decision("The checkout service talks to payments"), None);
     }

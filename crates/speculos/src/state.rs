@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speculos_core::interpret::{self, Command, Context};
 use speculos_core::{lint, ops, Model, Op, ViewKind};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,6 +31,9 @@ pub struct Segment {
     pub end: Option<f64>,
     #[serde(default)]
     pub at: u64,
+    /// The diarizer's id for the voice, so a name learned later relabels it.
+    #[serde(default, rename = "speakerId", skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<String>,
 }
 
 fn unknown() -> String {
@@ -136,6 +140,8 @@ pub struct Session {
     pub shared_view: Option<String>,
     /// Segments not yet seen by the LLM interpreter.
     pub llm_pending: Vec<Segment>,
+    /// Speaker names by (source, speaker id); `true` when a person typed it.
+    speaker_names: HashMap<(String, String), (String, bool)>,
     next_id: u64,
     pub tx: broadcast::Sender<String>,
     /// In remote mode: receives the change summaries of every save, to commit.
@@ -175,6 +181,7 @@ impl Session {
             settings: Settings::default(),
             shared_view: None,
             llm_pending: vec![],
+            speaker_names: HashMap::new(),
             next_id,
             tx,
             saved: None,
@@ -376,19 +383,34 @@ impl Session {
         m
     }
 
-    /// Relabels one speaker's earlier turns, once their name is known.
+    /// Names one voice of a source and relabels its turns. A name a person
+    /// typed (`pin`) wins over the diarizer's guesses.
     // ponytail: memory only; the transcript file keeps the old label until a rewrite is worth it.
-    pub fn rename_speaker(&mut self, source: &str, from: &str, to: &str) {
+    pub fn name_speaker(&mut self, source: &str, id: &str, name: &str, pin: bool) {
+        let key = (source.to_string(), id.to_string());
+        if !pin && self.speaker_names.get(&key).is_some_and(|(_, pinned)| *pinned) {
+            return;
+        }
+        self.speaker_names.insert(key, (name.to_string(), pin));
+        self.relabel(source, id, id, name);
+    }
+
+    /// Two voice ids turned out to be one person.
+    pub fn merge_speakers(&mut self, source: &str, from: &str, to: &str, label: &str) {
+        let key = (source.to_string(), to.to_string());
+        let name = self.speaker_names.get(&key).map_or(label.to_string(), |(n, _)| n.clone());
+        self.relabel(source, from, to, &name);
+    }
+
+    fn relabel(&mut self, source: &str, from: &str, to: &str, name: &str) {
         for seg in self.transcript.iter_mut().chain(self.llm_pending.iter_mut()) {
-            if seg.source == source && seg.speaker == from {
-                seg.speaker = to.to_string();
+            if seg.source == source && seg.speaker_id.as_deref() == Some(from) {
+                seg.speaker_id = Some(to.to_string());
+                seg.speaker = name.to_string();
             }
         }
-        for s in self.suggestions.iter_mut().filter(|s| s.speaker == from) {
-            s.speaker = to.to_string();
-        }
-        self.send(json!({"type": "speaker", "source": source, "from": from, "to": to}));
-        self.broadcast_suggestions();
+        let start = self.transcript.len().saturating_sub(300);
+        self.send(json!({"type": "transcript", "transcript": &self.transcript[start..]}));
     }
 
     /// A new transcript segment arrived. Returns true when the LLM
@@ -401,6 +423,11 @@ impl Session {
         seg.text = seg.text.trim().to_string();
         if seg.text.is_empty() {
             return false;
+        }
+        if let Some(id) = &seg.speaker_id {
+            if let Some((name, _)) = self.speaker_names.get(&(seg.source.clone(), id.clone())) {
+                seg.speaker = name.clone();
+            }
         }
         append_transcript(&self.file, &seg);
         self.transcript.push(seg.clone());
@@ -522,7 +549,27 @@ mod tests {
             start: None,
             end: None,
             at: 0,
+            speaker_id: None,
         }
+    }
+
+    #[test]
+    fn names_follow_the_voice_and_a_typed_name_wins() {
+        let (_dir, mut s) = session();
+        let voice = |id: &str, text: &str| Segment {
+            speaker: "Speaker 1".into(),
+            speaker_id: Some(id.into()),
+            ..seg("", text)
+        };
+        s.add_segment(voice("speaker_0", "Hallo, ik ben Matthias."));
+        s.add_segment(voice("speaker_1", "En ik ben Jan."));
+        s.name_speaker("test", "speaker_0", "Matthias", false);
+        s.name_speaker("test", "speaker_1", "Matthias", false);
+        s.name_speaker("test", "speaker_1", "Jan", true);
+        s.name_speaker("test", "speaker_1", "Johnny", false);
+        s.add_segment(voice("speaker_1", "Nog iets."));
+        let who: Vec<&str> = s.transcript.iter().map(|x| x.speaker.as_str()).collect();
+        assert_eq!(who, ["Matthias", "Jan", "Jan"]);
     }
 
     #[test]

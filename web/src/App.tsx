@@ -138,8 +138,8 @@ export default function App() {
         case 'segment':
           setTranscript((t) => [...t.slice(-299), m.segment]);
           break;
-        case 'speaker':
-          setTranscript((t) => t.map((s) => (s.source === m.source && s.speaker === m.from ? { ...s, speaker: m.to } : s)));
+        case 'transcript':
+          setTranscript(m.transcript);
           break;
         case 'suggestions':
           setSuggestions(m.suggestions);
