@@ -51,7 +51,7 @@ Respond with JSON: {"ops": [...]} where each op is one of
 {"op":"relateTerms","from":"<term id>","verb":"contains","to":"<term id>","cardinality":"1..*"}
 {"op":"update","target":"<element id>","set":{"context":"<context id>"}}
 When the room makes an architecture decision (picks an option, agrees on an approach, drops an alternative), also draft a decision record next to the ops that carry it out:
-"decision": {"title": "OpenRouter for the chat agent", "context": "why this came up, the options and forces", "decision": "what was decided", "consequences": "what follows, good and bad"}
+"decision": {"title": "OpenRouter for the chat agent", "context": "why this came up, the options and forces", "decision": "what was decided", "consequences": "what follows, good and bad", "contract": "only when it fixes something others build on: the endpoint, message, table or signature, exactly; else leave it out"}
 When the people in the new conversation explicitly agree on it ("agreed", "decided", "akkoord", "afgesproken", "let's do that"), also set "accepted": true next to "decision": it is recorded at once, with its ops, and nobody has to accept it again.
 Title it as the choice made, not as a question. Only one decision per answer, and only when people actually decided; ideas still being explored are plain ops.
 Decisions on pending suggestions go next to the ops: {"ops": [...], "decide": [{"id": 12, "accept": true}]}
@@ -67,6 +67,7 @@ People steer the session out loud. When they ask for one of these, add it to "do
 {"do":"review","decision":3}  ("let's look at decision 3 again")
 {"do":"delegate","levels":["code"]}  ("let the agents do the code level", "agents mogen de componenten doen")
 {"do":"takeback","levels":["code"]}
+{"do":"skip","level":"component"}  ("let's skip the component level", "dat niveau slaan we over"; agents write its decisions. Level defaults to the current one)
 {"do":"participants","level":"component","add":["security"],"remove":["Ana"]}  (people and agent ids; level defaults to the current one)
 Only when someone asks: discussing a level is not asking to go there.
 Use {"ops": []} when nothing should change."#;
@@ -199,11 +200,11 @@ async fn openrouter(key: &str, model_name: &str, system: &str, user: &str) -> Re
     let body = json!({
         "model": model_name,
         "temperature": 0,
-        "max_tokens": 12000,
+        "max_tokens": 32000,
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).build()?;
     let resp = client
         .post(OPENROUTER)
         .bearer_auth(key)
@@ -218,6 +219,9 @@ async fn openrouter(key: &str, model_name: &str, system: &str, user: &str) -> Re
             "OpenRouter {status}: {}",
             resp["error"]["message"].as_str().unwrap_or("no details")
         ));
+    }
+    if resp["choices"][0]["finish_reason"] == "length" {
+        return Err(anyhow!("the answer was cut off at the token limit"));
     }
     let content = resp["choices"][0]["message"]["content"]
         .as_str()
@@ -239,7 +243,7 @@ async fn ollama(url: &str, model_name: &str, system: &str, user: &str) -> Result
         "options": {"temperature": 0},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     });
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).build()?;
     let resp: serde_json::Value = client
         .post(format!("{}/api/chat", url.trim_end_matches('/')))
         .json(&body)

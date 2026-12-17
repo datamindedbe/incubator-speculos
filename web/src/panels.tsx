@@ -413,7 +413,7 @@ export function Issues({ issues, onSelect }: { issues: Issue[]; onSelect: (id: s
 
 /* ------------------------------------------------------------------ voice */
 
-export function VoicePanel({ model, settings, transcript, suggestions, header }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[]; header?: ReactNode }) {
+export function VoicePanel({ model, settings, transcript, suggestions, header, busy = [] }: { model: Model | null; settings: Settings | null; transcript: Segment[]; suggestions: Suggestion[]; header?: ReactNode; busy?: string[] }) {
   const [showSettings, setShowSettings] = useState(false);
   const lex = useMemo(() => lexicon(model), [model]);
   const [name, setName] = useState(() => localStorage.getItem('speculos.name') ?? '');
@@ -432,7 +432,7 @@ export function VoicePanel({ model, settings, transcript, suggestions, header }:
   useEffect(() => () => session.current?.stop(), []);
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [transcript.length]);
+  }, [transcript.length, busy.length]);
 
   const toggle = async () => {
     if (session.current) {
@@ -568,6 +568,20 @@ export function VoicePanel({ model, settings, transcript, suggestions, header }:
           </div>
         ))}
       </div>
+      {busy.length > 0 && (
+        <div className="answering" aria-live="polite">
+          {busy.map((b) => (
+            <div key={b}>
+              <span className="dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>{' '}
+              {b}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="say">
         <input placeholder="Say something (typed)…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
         <button className="btn" onClick={send}>Send</button>

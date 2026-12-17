@@ -24,7 +24,7 @@ use anyhow::{anyhow, Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speculos_core::decision::Draft;
-use speculos_core::decision::Level;
+use speculos_core::decision::{Level, Status};
 use speculos_core::export;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -300,6 +300,7 @@ async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>,
         key,
         model: m.model.clone().unwrap_or(default),
     };
+    shared.lock().await.agent_status(&m.id, RunStatus::Running, "choosing who answers");
     let list: String = candidates.iter().map(|d| format!("- {}: {}. {}\n", d.id, d.name, d.role)).collect();
     let user = format!("{}\nExperts you can call on:\n{list}", briefing(shared, event, &event.said).await);
     let system = format!(
@@ -309,7 +310,10 @@ async fn moderate(shared: &Shared, m: &Def, event: &Event, candidates: Vec<Def>,
     let answer = match llm::complete(&backend, &system, &user).await {
         Ok(a) => a,
         Err(e) => {
-            shared.lock().await.agent_log(&m.id, &format!("failed: {e:#}"));
+            shared
+                .lock()
+                .await
+                .agent_status(&m.id, RunStatus::Failed, &format!("failed: {e:#}"));
             return vec![];
         }
     };
@@ -337,6 +341,26 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
     if let Some(l) = event.level {
         out += &format!("\nThe room delegated the {} level to agents: work it out now.\n", l.name());
+        // The levels above in full: a skipped level is written from them, and
+        // the code level is implemented from them.
+        let f = s.feature().map(|f| f.number);
+        let above: String = s
+            .decisions
+            .iter()
+            .filter(|d| d.feature.is_some() && d.feature == f && d.status == Status::Accepted && d.level.is_some_and(|x| x < l))
+            .map(|d| {
+                format!(
+                    "\n### Decision {:04} ({} level): {}\n{}\n",
+                    d.number,
+                    d.level.map_or("?", Level::name),
+                    d.title,
+                    d.body.trim()
+                )
+            })
+            .collect();
+        if !above.is_empty() {
+            out += &format!("\nThe feature's accepted decisions above this level, in full:\n{above}");
+        }
         if l == Level::Code {
             out += &format!("\nFiles in the repository:\n{}\n", repo_files(&s.file));
         }
@@ -380,6 +404,29 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     out
 }
 
+/// One answer from the model as JSON. Plain prose counts as what the agent
+/// says, except when decisions are due or it is tool-call markup.
+async fn answer(backend: &Backend, system: &str, user: &str, decisions_due: bool) -> Result<Value> {
+    let raw = llm::complete(backend, system, user).await?;
+    // Models sometimes wrap the JSON in prose or a code fence.
+    let content = match (raw.find('{'), raw.rfind('}')) {
+        (Some(a), Some(b)) if a < b => &raw[a..=b],
+        _ => raw.as_str(),
+    };
+    match serde_json::from_str(content) {
+        Ok(v) => Ok(v),
+        Err(_)
+            if !decisions_due
+                && !content.trim_start().starts_with('{')
+                && !content.contains("<invoke")
+                && !content.contains("<parameter") =>
+        {
+            Ok(json!({"say": content.trim()}))
+        }
+        Err(e) => Err(anyhow!("answer is not valid JSON ({e}), {} characters", content.len())),
+    }
+}
+
 async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(Arc<str>, String)>) -> Result<String> {
     let (key, default) = openrouter.ok_or_else(|| anyhow!("llm agents need OPENROUTER_API_KEY"))?;
     let backend = Backend::OpenRouter {
@@ -388,18 +435,21 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
     };
     let new = &event.said;
     let user = briefing(shared, event, new).await;
-    let raw = llm::complete(&backend, &format!("{RULES}{}\n\n{}", def.role, def.instructions), &user).await?;
-    // Models sometimes wrap the JSON in prose or a code fence.
-    let content = match (raw.find('{'), raw.rfind('}')) {
-        (Some(a), Some(b)) if a < b => raw[a..=b].to_string(),
-        _ => raw,
+    let system = format!("{RULES}{}\n\n{}", def.role, def.instructions);
+    let delegated = event.trigger == Trigger::LevelDelegated;
+    // A delegated level must come back as decisions: one more try when it does not.
+    let mut tries = if delegated { 2 } else { 1 };
+    let v: Value = loop {
+        tries -= 1;
+        match answer(&backend, &system, &user, delegated).await {
+            Ok(v) => break v,
+            Err(e) if tries == 0 => return Err(e),
+            Err(e) => shared.lock().await.agent_log(&def.id, &format!("retrying: {e:#}")),
+        }
     };
-    // An answer in plain prose is what the agent says, with no proposals.
-    let v: Value = serde_json::from_str(&content).unwrap_or_else(|_| json!({"say": content.trim()}));
     let content = v.to_string();
     let say = v["say"].as_str().unwrap_or("").trim().to_string();
     // One decision, or several (a code spec per component).
-    let delegated = event.trigger == Trigger::LevelDelegated;
     let mut drafts: Vec<Draft> = llm::draft(&content).into_iter().collect();
     drafts.extend(
         v["decisions"]
@@ -415,6 +465,7 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         d.context = unescape(&d.context);
         d.decision = unescape(&d.decision);
         d.consequences = unescape(&d.consequences);
+        d.contract = unescape(&d.contract);
     }
     let mut s = shared.lock().await;
     let mut ops = llm::validate(&s.preview(), &content);
@@ -432,6 +483,7 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
             context: String::new(),
             decision: String::new(),
             consequences: String::new(),
+            contract: String::new(),
             elements: vec![],
             supersedes: vec![],
         });

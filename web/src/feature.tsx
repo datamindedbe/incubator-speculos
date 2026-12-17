@@ -122,9 +122,48 @@ export function FeatureBar({ feature, viewKey, decisions, agents, thinking, revi
           ))}
         </select>
       </div>
+      <Decided decisions={mine.filter((d) => d.status === "accepted")} level={feature.level} />
       {meeting}
       {reviewing && <span className="fb-review">Reviewing {String(reviewing).padStart(4, '0')}</span>}
       {thinking && <span className="thinking">thinking…</span>}
+    </div>
+  );
+}
+
+/** The Contract section of a decision: what it fixes that others build on. */
+export function contractOf(body: string): string {
+  return body.split('## Contract\n')[1]?.split('\n## ')[0].trim() ?? '';
+}
+
+/** What the feature decided so far, level by level, with the agreed contracts. */
+function Decided({ decisions, level }: { decisions: Decision[]; level: Level }) {
+  if (decisions.length === 0) return <p className="decided-none">Nothing decided yet for this feature.</p>;
+  return (
+    <div className="decided" aria-label="Decided so far">
+      {LEVELS.filter((l) => decisions.some((d) => d.level === l)).map((l) => {
+        const ds = decisions.filter((d) => d.level === l);
+        return (
+          <details key={`${l}-${l === level}`} open={l === level}>
+            <summary>
+              Decided at the {l} level <span className="n">{ds.length}</span>
+            </summary>
+            {ds.map((d) => {
+              const contract = contractOf(d.body);
+              return (
+                <div key={d.number} className="decided-item">
+                  <div>
+                    <span className="num">{String(d.number).padStart(4, '0')}</span> {d.title}
+                    <button className="deleg" title="Look at this decision again (say “review decision N”)" onClick={() => act({ do: 'review', decision: d.number })}>
+                      Review
+                    </button>
+                  </div>
+                  {contract ? <pre className="contract" title="Agreed contract">{contract}</pre> : <span className="no-contract">No contract</span>}
+                </div>
+              );
+            })}
+          </details>
+        );
+      })}
     </div>
   );
 }

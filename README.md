@@ -326,11 +326,20 @@ Steering, spoken or typed:
 | "go up" | `speculos up` |
 | "let's look at decision 3 again" | `speculos review 3` |
 | "the agents can do the code level" | `speculos delegate code` (`--back` undoes it) |
+| "skip this level" | `speculos skip [level]` |
 | "add the security reviewer" | `speculos participants --add security` |
 | "new session" | `speculos session "…"` |
 
-"Go down" and "go up" act at once; the rest goes through the interpreter. A
-decision made while reviewing another one replaces it (`supersedes`).
+"Go down", "go up" and "skip this level" act at once; the rest goes through
+the interpreter. A decision made while reviewing another one replaces it
+(`supersedes`).
+
+The room leaves a level only when something is decided there, or when it
+skips the level: the Specifier then writes that level's decisions from the
+ones above, so the code level is always specified from a full chain. A
+decision that fixes something others build on (an endpoint, a message, a
+signature) states it under `## Contract`. The Session tab lists what the
+feature decided per level, with the agreed contracts.
 
 Each level has its participants, people and agents, shown in the Session tab
 where you can add or remove them. A delegated level is worked out by the

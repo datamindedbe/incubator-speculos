@@ -117,6 +117,15 @@ fn steer(text: &str) -> Option<Action> {
     ]) {
         return Some(Action::Down { into: None });
     }
+    if has(&[
+        "skip this level",
+        "skip the level",
+        "sla dit niveau over",
+        "sla het niveau over",
+        "niveau overslaan",
+    ]) {
+        return Some(Action::Skip { level: None });
+    }
     if has(&["go up", "level up", "level higher", "niveau hoger", "naar boven", "zoom out"]) {
         return Some(Action::Up);
     }
@@ -202,6 +211,12 @@ pub enum Action {
     #[serde(rename = "takeback")]
     TakeBack {
         levels: Vec<Level>,
+    },
+    /// The room skips a level (the current one when not given): agents write
+    /// its decisions, so the levels below still have what they need.
+    Skip {
+        #[serde(default)]
+        level: Option<Level>,
     },
     /// Add or remove people and agents at a level (the current one when not given).
     Participants {
@@ -923,6 +938,18 @@ impl Session {
                 }
             }
             Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::Skip { level } => {
+                let l = level.or(self.level()).ok_or("no level open")?;
+                if l == Level::Code {
+                    return Err("the code level cannot be skipped: it is what gets implemented".into());
+                }
+                self.set_delegated(&[l], &[])?;
+                self.say(&format!(
+                    "Skipping the {} level: the Specifier writes its decisions from the ones above.",
+                    l.name()
+                ));
+                self.delegate_run(l);
+            }
             Action::Session { title } => {
                 self.end_session();
                 let n = self.start_session(title.as_deref().unwrap_or(""));
@@ -939,6 +966,20 @@ impl Session {
     fn go_down(&mut self, into: Option<&str>) -> Result<(), String> {
         use speculos_core::model::Kind;
         let level = self.level().unwrap_or(Level::Context);
+        // A level is decided, or skipped, before the room leaves it: the code
+        // level is implemented from the decisions above it.
+        if let Some(f) = self.feature() {
+            let decided = self
+                .decisions
+                .iter()
+                .any(|d| d.feature == Some(f.number) && d.level == Some(level) && d.status == Status::Accepted);
+            if !decided && !f.delegated.contains(&level) {
+                return Err(format!(
+                    "Nothing is decided at the {0} level yet. Decide here first, or say \"skip the {0} level\" and the Specifier writes its decisions.",
+                    level.name()
+                ));
+            }
+        }
         let (kind, prefix) = match level {
             Level::Context => (Kind::System, "containers"),
             Level::Container => (Kind::Container, "components"),
@@ -1151,7 +1192,10 @@ impl Session {
                     d.title,
                     decision_text(&d.body),
                     d.elements.join(", ")
-                )
+                ) + &match d.contract() {
+                    "" => String::new(),
+                    c => format!("\n  Agreed contract:\n  {}", c.replace('\n', "\n  ")),
+                }
             })
             .collect();
         if !ds.is_empty() {
@@ -1394,8 +1438,25 @@ mod tests {
     fn short_phrases_steer() {
         assert!(matches!(steer("Oké, een niveau dieper."), Some(Action::Down { .. })));
         assert!(matches!(steer("Let's go up"), Some(Action::Up)));
+        assert!(matches!(steer("Sla dit niveau over."), Some(Action::Skip { level: None })));
         assert!(steer("we should go down to the components of the server once we agree on the queue").is_none());
         assert!(steer("the queue").is_none());
+    }
+
+    #[test]
+    fn a_level_is_decided_or_skipped_before_going_down() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature {
+            title: "Digest".into(),
+            why: "leads want one overview".into(),
+            what: None,
+        })
+        .unwrap();
+        let err = s.act(Action::Down { into: None }).unwrap_err();
+        assert!(err.contains("skip the context level"), "{err}");
+        s.act(Action::Skip { level: None }).unwrap();
+        assert!(s.feature().unwrap().delegated.contains(&Level::Context));
+        assert!(s.act(Action::Skip { level: Some(Level::Code) }).is_err());
     }
 
     fn session() -> (tempdir::Dir, Session) {

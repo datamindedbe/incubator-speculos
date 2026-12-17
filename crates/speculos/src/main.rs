@@ -352,6 +352,9 @@ enum Cmd {
         /// What follows from it
         #[arg(long, default_value = "")]
         consequences: String,
+        /// What it fixes that others build on: an endpoint, message or signature
+        #[arg(long, default_value = "")]
+        contract: String,
         /// Model changes that carry it out, as a JSON array of operations
         #[arg(long)]
         ops: Option<String>,
@@ -395,6 +398,11 @@ enum Cmd {
         levels: Vec<String>,
         #[arg(long)]
         back: bool,
+    },
+    /// Skip a level (the current one when not given): the Specifier writes its decisions
+    Skip {
+        /// context, container or component
+        level: Option<String>,
     },
     /// Add or remove people and agents at a level: `speculos participants --add security --remove Ana`
     Participants {
@@ -937,6 +945,7 @@ async fn run() -> Result<()> {
             decision,
             context,
             consequences,
+            contract,
             ops,
             elements,
             supersedes,
@@ -946,7 +955,7 @@ async fn run() -> Result<()> {
                 Some(o) => serde_json::from_str(&o).context("--ops is not a JSON array of operations")?,
                 None => json!([]),
             };
-            let body = json!({"title": title, "decision": decision, "context": context, "consequences": consequences, "ops": ops, "elements": elements, "supersedes": supersedes});
+            let body = json!({"title": title, "decision": decision, "context": context, "consequences": consequences, "contract": contract, "ops": ops, "elements": elements, "supersedes": supersedes});
             let v: Value = ctx
                 .http
                 .post(format!("{base}/api/decisions"))
@@ -967,6 +976,7 @@ async fn run() -> Result<()> {
         Cmd::Session { title } => act(&ctx, json!({"do": "session", "title": title})).await?,
         Cmd::Review { decision } => act(&ctx, json!({"do": "review", "decision": decision})).await?,
         Cmd::Delegate { levels, back } => act(&ctx, json!({"do": if back { "takeback" } else { "delegate" }, "levels": levels})).await?,
+        Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Participants { level, add, remove } => {
             act(&ctx, json!({"do": "participants", "level": level, "add": add, "remove": remove})).await?
         }

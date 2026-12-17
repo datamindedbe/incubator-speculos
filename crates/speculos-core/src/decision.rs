@@ -97,6 +97,10 @@ pub struct Draft {
     pub decision: String,
     #[serde(default)]
     pub consequences: String,
+    /// What it fixes that others build on: an endpoint, a message, a table, a
+    /// function signature. Empty when it fixes none.
+    #[serde(default)]
+    pub contract: String,
     /// Elements it is about, when it changes none (a code spec names its component).
     #[serde(default)]
     pub elements: Vec<String>,
@@ -136,6 +140,7 @@ impl Decision {
         };
         section("Context and problem statement", &draft.context);
         section("Decision", &draft.decision);
+        section("Contract", &draft.contract);
         section("Consequences", &draft.consequences);
         section(
             "Model changes",
@@ -162,6 +167,16 @@ impl Decision {
             participants: vec![],
             body,
         }
+    }
+
+    /// The Contract section: what the decision fixes that others build on.
+    pub fn contract(&self) -> &str {
+        self.body
+            .split("## Contract\n")
+            .nth(1)
+            .and_then(|s| s.split("\n## ").next())
+            .unwrap_or("")
+            .trim()
     }
 
     /// The file's text.
@@ -231,6 +246,7 @@ mod tests {
             context: "One key for many models.".into(),
             decision: "The chat agent runs on OpenRouter, behind a setting.".into(),
             consequences: String::new(),
+            contract: "POST /api/act {\"do\": \"skip\"}".into(),
             elements: vec![],
             supersedes: vec![],
         };
@@ -257,7 +273,9 @@ mod tests {
         assert!(text.contains("## Decision\n\nThe chat agent runs on OpenRouter"));
         assert!(!text.contains("## Consequences"));
         assert!(text.contains("> **Jan:** Gebruik OpenRouter."));
-        assert_eq!(Decision::parse(&d.file, &text).unwrap(), d);
+        let back = Decision::parse(&d.file, &text).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(back.contract(), "POST /api/act {\"do\": \"skip\"}");
     }
 
     #[test]

@@ -40,6 +40,16 @@ function availableViews(model: Model): { view: string; title: string; depth: num
   return out;
 }
 
+/** The moderator's reason when it just decided nobody answers. */
+let lastModeration = 0;
+function moderatorSilence(runs: Record<string, { status: string; log: string[]; at: number }>): string | null {
+  const r = runs['moderator'];
+  if (!r || r.status !== 'done' || r.at <= lastModeration) return null;
+  lastModeration = r.at;
+  const last = r.log[r.log.length - 1] ?? '';
+  return last.startsWith('nobody: ') ? last.slice(8) : null;
+}
+
 export default function App() {
   const [liveModel, setModel] = useState<Model | null>(null);
   const [liveLint, setLint] = useState<Issue[]>([]);
@@ -93,6 +103,11 @@ export default function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [thinking, setThinking] = useState(false);
+  // Set once the server said hello: until then this screen's view is not the room's.
+  const [synced, setSynced] = useState(false);
+  // Why the moderator let nobody answer, shown for a moment.
+  const [unanswered, setUnanswered] = useState<string | null>(null);
+  const unansweredTimer = useRef(0);
   const [reviewing, setReviewing] = useState<number | null>(null);
   // The code level shows its component selected.
   useEffect(() => {
@@ -135,6 +150,9 @@ export default function App() {
     const onMessage = (m: ServerMessage) => {
       switch (m.type) {
         case 'hello':
+          // Follow the room first; only then report what this screen shows.
+          if (m.sharedView) navigate(m.sharedView);
+          setSynced(true);
           setFile(m.file);
           setModel(m.state.model);
           setVersion(m.state.version);
@@ -157,9 +175,16 @@ export default function App() {
         case 'agents':
           loadAgents();
           break;
-        case 'agentRuns':
+        case 'agentRuns': {
+          const note = moderatorSilence(m.runs);
+          if (note) {
+            setUnanswered(note);
+            window.clearTimeout(unansweredTimer.current);
+            unansweredTimer.current = window.setTimeout(() => setUnanswered(null), 9000);
+          }
           setAgents((as) => as.map((a) => (m.runs[a.agent.id] ? { ...a, run: m.runs[a.agent.id] } : a)));
           break;
+        }
         case 'thinking':
           setThinking(m.on);
           break;
@@ -229,8 +254,8 @@ export default function App() {
   }, [rev, flash]);
 
   useEffect(() => {
-    hub.current?.send({ type: 'view', view: viewKey });
-  }, [viewKey, connected]);
+    if (synced && connected) hub.current?.send({ type: 'view', view: viewKey });
+  }, [viewKey, connected, synced]);
 
   // The diagram always shows what changed: in a commit, or since the last
   // commit including pending suggestions.
@@ -700,7 +725,18 @@ export default function App() {
           {tab === 'language' && model && (
             <LanguagePanel model={model} paint={paint} view={viewKey} selected={selected} onSelect={(id) => (setSelected(id), toInspect())} onNavigate={navigate} />
           )}
-          {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions} header={<FeatureBar
+          {tab === 'voice' && <VoicePanel model={model} settings={settings} transcript={transcript} suggestions={suggestions}
+              busy={[
+                ...(thinking ? ['SpeculOS is thinking…'] : []),
+                // Only after a question: ordinary pauses need no explanation.
+                ...(unanswered && transcript.filter((t) => t.source !== 'speculos' && !t.source.startsWith('agent:')).at(-1)?.text.includes('?')
+                  ? [`No expert answers: ${unanswered}`]
+                  : []),
+                ...agents
+                  .filter((a) => a.run.status === 'running')
+                  .map((a) => (a.agent.id === 'moderator' ? 'Moderator is choosing who answers…' : `${a.agent.name} is answering…`)),
+              ]}
+              header={<FeatureBar
             feature={[...features].reverse().find((f) => f.status === 'open') ?? null}
             viewKey={viewKey}
             decisions={decisions}

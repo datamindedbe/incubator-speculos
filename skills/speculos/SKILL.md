@@ -203,7 +203,7 @@ commands are how chat drives them. Each one needs the running server.
 ```
 speculos feature "Decision notifications" --why "People who miss the meeting do not know what was decided" [--what "..."]
 speculos describe --what "Posts each accepted decision to the team channel"   # or --why, --title
-speculos decide "Slack for decision notifications" --decision "SpeculOS posts accepted decisions to the team channel" --context "..." --consequences "..." [--ops '[...]'] [--elements server-notifier] [--supersedes 3]
+speculos decide "Slack for decision notifications" --decision "SpeculOS posts accepted decisions to the team channel" --context "..." --consequences "..." [--contract "POST /api/digest {week}"] [--ops '[...]'] [--elements server-notifier] [--supersedes 3]
 speculos suggestions                # pending suggestions, by id
 speculos accept 12 / speculos reject 12   # accepting a decision suggestion writes the ADR
 speculos down [element-id]          # one level down, into what the decisions are about
@@ -211,6 +211,7 @@ speculos up
 speculos decisions                  # list ADRs; `speculos decisions 7 superseded` sets a status
 speculos review 3                   # reopen decision 3; the next decision on it supersedes it
 speculos delegate component code    # agents work these levels out; `--back` takes them back
+speculos skip [component]           # skip a level: the Specifier writes its decisions; going down needs a decision or a skip
 speculos participants --add security --remove Ana [--level component]
 speculos agents                     # who exists and what they are doing; `speculos agents run tracer`
 speculos session "Design review"    # end the session, start a new one
