@@ -229,7 +229,7 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
         let mut context: Vec<Segment> = vec![];
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let (batch, model, backend, rejected) = {
+            let (batch, model, backend, pending, rejected) = {
                 let mut s = shared.lock().await;
                 let quiet = s
                     .llm_pending
@@ -261,23 +261,36 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>) {
                     .take(10)
                     .flat_map(|x| x.summary.clone())
                     .collect();
+                // Suggestions the room can still accept or reject out loud.
+                let pending: Vec<(u64, Vec<String>)> = s
+                    .suggestions
+                    .iter()
+                    .filter(|x| x.status == crate::state::SuggestionStatus::Pending)
+                    .map(|x| (x.id, x.summary.clone()))
+                    .collect();
                 // The model as it will be once pending suggestions are accepted.
-                (std::mem::take(&mut s.llm_pending), s.preview(), backend, rejected)
+                (std::mem::take(&mut s.llm_pending), s.preview(), backend, pending, rejected)
             };
             let keep = context.len().saturating_sub(30);
             context.drain(..keep);
-            let result = llm::interpret(&backend, &model, &context, &batch, &rejected).await;
+            let result = llm::interpret(&backend, &model, &context, &batch, &pending, &rejected).await;
             context.extend(batch.iter().cloned());
             match result {
-                Ok(ops) if !ops.is_empty() => {
-                    let last = batch.last().cloned().unwrap();
-                    let joined = Segment {
-                        text: batch.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "),
-                        ..last
-                    };
-                    shared.lock().await.suggest("llm", &joined, ops);
+                Ok(answer) => {
+                    let mut s = shared.lock().await;
+                    for (id, accept) in answer.decide {
+                        // Decided in the UI meanwhile, or failed to apply: the suggestion shows why.
+                        let _ = s.decide(id, accept);
+                    }
+                    if !answer.ops.is_empty() {
+                        let last = batch.last().cloned().unwrap();
+                        let joined = Segment {
+                            text: batch.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "),
+                            ..last
+                        };
+                        s.suggest("llm", &joined, answer.ops);
+                    }
                 }
-                Ok(_) => {}
                 Err(e) => shared.lock().await.send(json!({"type": "error", "message": e.to_string()})),
             }
         }

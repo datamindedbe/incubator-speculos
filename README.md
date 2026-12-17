@@ -291,9 +291,10 @@ Voice tab:
 Interpretations become **suggestions** in the Voice tab (*Apply* / *Dismiss*),
 or are applied immediately with **Auto-apply**. Later utterances may refer to
 elements that are still waiting in pending suggestions. The diagram shows
-pending suggestions as changes since the last commit. The room can also decide
-out loud: “yes, accept that” or “reject it” decides the latest suggestion,
-“accept them all” or “reject everything” decides all of them. Navigation
+pending suggestions as changes since the last commit. With the `llm` or `hybrid`
+interpreter the room can also decide out loud (“yes, accept that”, “nee, die
+relatie niet”): the language model sees the pending suggestions and accepts or
+rejects the ones people clearly decided on. Navigation
 commands (“zoom into …”) move every connected screen.
 
 With Scribe, speakers start as “Speaker 1”, “Speaker 2”; once someone

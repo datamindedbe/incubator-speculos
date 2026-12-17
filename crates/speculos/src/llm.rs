@@ -20,6 +20,7 @@ Read the new conversation and put what the people work out on the map:
 - Words the room gives a meaning to: define them as terms.
 The room accepts or rejects every suggestion, so propose what was discussed even when it is not final. Skip chatter, jokes, remarks about this tool's screen, and ideas the room dropped.
 The earlier conversation is context only: it was handled before, and its results are already in the model. Do not propose them again.
+Pending suggestions are listed with their id: they are already in the model above, but the room has not decided on them. When people clearly accept or reject one, in any language ("yes, accept that", "nee, die relatie niet", "keep the first one"), answer with a decision for it. People agreeing with each other about an idea is not a decision on a suggestion. When it is unclear which suggestion they mean, or whether they decided, do not decide.
 Never propose a change listed as rejected. Do not repeat what the model already contains.
 Reference elements by their #id. Give every element you add an "id" (lowercase words joined by hyphens) and use that id in later operations.
 People may speak Dutch or another language, and speech recognition makes mistakes: read for meaning. Write names and descriptions in English, like the model.
@@ -47,7 +48,15 @@ Respond with JSON: {"ops": [...]} where each op is one of
 {"op":"define","name":"Invoice","context":"<context id>","kind":"aggregate","definition":"...","aliases":["Bill"],"avoid":["receipt"],"aggregate":"<term id>","isA":"<term id>","mapsTo":["<term id>"]}
 {"op":"relateTerms","from":"<term id>","verb":"contains","to":"<term id>","cardinality":"1..*"}
 {"op":"update","target":"<element id>","set":{"context":"<context id>"}}
+Decisions on pending suggestions go next to the ops: {"ops": [...], "decide": [{"id": 12, "accept": true}]}
 Use {"ops": []} when nothing should change."#;
+
+/// What the language model made of the conversation.
+pub struct Answer {
+    pub ops: Vec<Op>,
+    /// Pending suggestions the room accepted (`true`) or rejected, by id.
+    pub decide: Vec<(u64, bool)>,
+}
 
 /// OpenRouter's OpenAI-compatible chat endpoint.
 const OPENROUTER: &str = "https://openrouter.ai/api/v1/chat/completions";
@@ -69,7 +78,14 @@ pub enum Backend {
 ///
 /// Fails when the backend cannot be reached or answers with something other
 /// than a chat response. Operations that do not apply are dropped, not errors.
-pub async fn interpret(backend: &Backend, model: &Model, earlier: &[Segment], new: &[Segment], rejected: &[String]) -> Result<Vec<Op>> {
+pub async fn interpret(
+    backend: &Backend,
+    model: &Model,
+    earlier: &[Segment],
+    new: &[Segment],
+    pending: &[(u64, Vec<String>)],
+    rejected: &[String],
+) -> Result<Answer> {
     let lines = |segs: &[Segment]| segs.iter().map(|s| format!("{}: {}\n", s.speaker, s.text)).collect::<String>();
     let mut user = format!("Current model:\n{}\n", export::outline(model));
     if !rejected.is_empty() {
@@ -77,6 +93,13 @@ pub async fn interpret(backend: &Backend, model: &Model, earlier: &[Segment], ne
             "Rejected changes:\n{}\n",
             rejected.iter().map(|r| format!("- {r}\n")).collect::<String>()
         );
+    }
+    if !pending.is_empty() {
+        let list: String = pending
+            .iter()
+            .map(|(id, summary)| format!("- {id}: {}\n", summary.join("; ")))
+            .collect();
+        user += &format!("Pending suggestions:\n{list}\n");
     }
     if !earlier.is_empty() {
         user += &format!("Earlier conversation (context only):\n{}\n", lines(earlier));
@@ -86,7 +109,22 @@ pub async fn interpret(backend: &Backend, model: &Model, earlier: &[Segment], ne
         Backend::Ollama { url, model } => ollama(url, model, &user).await?,
         Backend::OpenRouter { key, model } => openrouter(key, model, &user).await?,
     };
-    Ok(validate(model, &content))
+    Ok(Answer {
+        ops: validate(model, &content),
+        decide: decisions(&content, pending),
+    })
+}
+
+/// Decisions in the answer, on suggestions that are still pending.
+fn decisions(content: &str, pending: &[(u64, Vec<String>)]) -> Vec<(u64, bool)> {
+    serde_json::from_str::<serde_json::Value>(content)
+        .ok()
+        .and_then(|v| v.get("decide").and_then(|d| d.as_array()).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|d| Some((d.get("id")?.as_u64()?, d.get("accept")?.as_bool()?)))
+        .filter(|(id, _)| pending.iter().any(|(p, _)| p == id))
+        .collect()
 }
 
 async fn openrouter(key: &str, model_name: &str, user: &str) -> Result<String> {
@@ -178,6 +216,17 @@ pub fn validate(model: &Model, content: &str) -> Vec<Op> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decisions_only_on_pending_suggestions() {
+        let pending = [(12, vec![]), (13, vec![])];
+        let got = decisions(
+            r#"{"ops":[],"decide":[{"id":12,"accept":true},{"id":13,"accept":false},{"id":99,"accept":true},{"id":13}]}"#,
+            &pending,
+        );
+        assert_eq!(got, [(12, true), (13, false)]);
+        assert!(decisions("not json", &pending).is_empty());
+    }
 
     #[test]
     fn keeps_only_valid_ops() {

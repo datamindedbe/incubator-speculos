@@ -437,25 +437,6 @@ impl Session {
         self.send(json!({"type": "segment", "segment": seg}));
 
         let mode = self.settings.interpreter;
-        if mode != InterpreterMode::Off {
-            if let Some(d) = interpret::decision(&seg.text) {
-                let mut pending: Vec<u64> = self
-                    .suggestions
-                    .iter()
-                    .filter(|s| s.status == SuggestionStatus::Pending)
-                    .map(|s| s.id)
-                    .collect();
-                if !d.all {
-                    pending = pending.into_iter().last().into_iter().collect();
-                }
-                if !pending.is_empty() {
-                    for id in pending {
-                        let _ = self.decide(id, d.accept);
-                    }
-                    return false;
-                }
-            }
-        }
         let mut understood = false;
         if matches!(mode, InterpreterMode::Rules | InterpreterMode::Hybrid) {
             let ctx = Context {
