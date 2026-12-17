@@ -380,17 +380,32 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
 /// Pushes the feature's built change: onto main, or as a pull request.
 fn ship(shared: Shared, repo: PathBuf, to: String) {
     tokio::spawn(async move {
-        let (f, title, why) = {
+        let (f, title, why, numbers) = {
             let mut s = shared.lock().await;
             match s.feature() {
-                Some(f) => (f.number, f.title.clone(), f.why.clone()),
+                Some(f) => (
+                    f.number,
+                    f.title.clone(),
+                    f.why.clone(),
+                    s.decisions
+                        .iter()
+                        .filter(|d| d.feature == Some(f.number))
+                        .map(|d| d.number)
+                        .collect::<Vec<_>>(),
+                ),
                 None => {
                     s.say("No feature to push.");
                     return;
                 }
             }
         };
-        let dir = agents_dir(&repo).join(format!("f{f:04}"));
+        // Where the Implementer built it: per feature, or per decision in older runs.
+        let base = agents_dir(&repo);
+        let dir = std::iter::once(format!("f{f:04}"))
+            .chain(numbers.iter().map(|n| format!("d{n:04}")))
+            .map(|name| base.join(name))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| base.join(format!("f{f:04}")));
         let dry = std::env::var_os("SPECULOS_SHIP_DRY_RUN").is_some();
         let result = tokio::task::spawn_blocking(move || ship_now(&dir, &to, f, &title, &why, dry)).await;
         let text = match result {
