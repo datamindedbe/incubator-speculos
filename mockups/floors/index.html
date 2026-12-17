@@ -74,7 +74,7 @@ header.top h1{font-size:15px;margin:0;font-weight:700;letter-spacing:-.01em}
 .archive h3{margin:0 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#a5acc0}
 .archive .row{display:flex;gap:8px;flex-wrap:wrap}
 .vchip{display:flex;gap:8px;align-items:center;background:#ffffff0d;border:1px solid #ffffff1a;border-radius:10px;padding:6px 10px;font-size:12.5px}
-.vchip .v{font-weight:700;color:#a5b4fc;font-variant-numeric:tabular-nums}
+.vchip .vv{font-weight:700;color:#a5b4fc;font-variant-numeric:tabular-nums}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:12px;margin-top:12px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 
@@ -92,9 +92,10 @@ header.top h1{font-size:15px;margin:0;font-weight:700;letter-spacing:-.01em}
 .ind .ppl{display:flex;gap:6px;justify-content:center;margin-top:14px}
 
 /* ---------- room ---------- */
-.room{height:100%;display:grid;grid-template-columns:1fr 380px}
+.room{height:100%;display:grid;grid-template-columns:1fr 410px}
 .stage{display:flex;flex-direction:column;min-width:0;min-height:0}
-.rbar{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rbar{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:nowrap;min-width:0}
+.rbar>*{flex:none}.rbar .title{flex:0 1 auto;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rbar .title{font-weight:700;font-size:15px}
 .fpill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-weight:600;font-size:12.5px;background:color-mix(in srgb,var(--fc) 14%,var(--solid));border:1px solid color-mix(in srgb,var(--fc) 45%,transparent)}
 .mode{display:flex;border-radius:99px;padding:3px;background:var(--soft);border:1px solid var(--line)}
@@ -203,6 +204,47 @@ aside.side{border-left:1px solid var(--line);background:var(--panel);display:fle
 .mcppop .tools div{display:flex;gap:8px;font-size:12.5px;padding:3px 0}
 .mcppop .tools code{min-width:118px;color:var(--accent)}
 .mcppop .tools span{color:var(--mute)}
+.agenda{display:flex;align-items:center;gap:5px;padding:7px 18px;border-bottom:1px solid var(--line);font-size:12px;flex-wrap:nowrap;overflow:hidden}
+.agenda>*{flex:none}
+.agenda .step{padding:2px 9px;border-radius:99px;color:var(--mute)}
+.agenda .step.on{background:var(--accent);color:#fff;font-weight:600}
+.agenda .step.done{color:var(--ok)}
+.agenda .arr{color:var(--line)}
+.agenda .clock{margin-left:8px;color:var(--mute);font-variant-numeric:tabular-nums}
+.ftools{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:12px;padding:3px 4px 3px 6px;background:var(--soft)}
+.ftools button{border:0;background:transparent;border-radius:8px;padding:3px 7px;font-size:12px}
+.ftools button:hover{background:var(--solid)}
+.chat{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-bottom:8px}
+.msg{display:flex;gap:8px;font-size:13px;align-items:flex-start}
+.msg .mh{display:flex;gap:6px;align-items:center;font-size:12px}
+.msg .pin{margin-left:auto;border:0;background:transparent;opacity:0;font-size:11px}
+.msg:hover .pin{opacity:.7}
+.msg.me>div:last-child{background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:10px;padding:4px 8px}
+.chatin{display:flex;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.chatin input{flex:1;border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--solid);color:var(--ink);font:inherit;font-size:13px}
+.mynotes{width:100%;min-height:80px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--solid);color:var(--ink);font:inherit;font-size:13px}
+.adr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--solid)}
+.adr .ah{font-size:13.5px}
+.adr .chips{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+.adr dl{margin:4px 0 8px;font-size:12.5px;display:grid;grid-template-columns:92px 1fr;gap:3px 8px}
+.adr dt{color:var(--mute)}.adr dd{margin:0}
+.st-proposed{color:#b45309!important}.st-accepted{color:var(--ok)!important}.st-torecheck,.st-sentback{color:var(--bad)!important}
+.modal{position:fixed;inset:0;background:#0f111766;backdrop-filter:blur(3px);z-index:70;display:grid;place-items:center}
+.mbox{width:min(980px,94vw);max-height:88vh;overflow:auto;background:var(--solid);border:1px solid var(--line);border-radius:18px;padding:18px 20px;box-shadow:var(--shadow)}
+.crow{display:grid;grid-template-columns:190px 1fr;gap:10px;padding:9px 0;border-top:1px solid var(--line);align-items:start}
+.cfl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:600}
+.cfl i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.croles{display:flex;flex-wrap:wrap;gap:8px}
+.croles label{display:flex;flex-direction:column;font-size:11.5px;color:var(--mute);gap:2px}
+.croles select{border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px}
+.crewb{border:1px solid var(--line);background:var(--solid);border-radius:99px;font-size:10.5px;padding:0 7px;margin-left:6px;color:var(--mute)}
+.cellmark{align-self:end;justify-self:end;margin:0 8px 4px 0;font-size:11px;display:flex;gap:4px;color:var(--mute);z-index:2}
+.menu{position:fixed;z-index:60;background:var(--solid);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;display:flex;flex-direction:column;min-width:220px}
+.menu button{display:flex;gap:8px;align-items:center;border:0;background:transparent;padding:6px 8px;border-radius:8px;text-align:left}
+.menu button:hover{background:var(--soft)}
+.menu .tag{margin-left:auto}
+.tabs button{padding:7px 7px}
+aside.side{min-width:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -230,7 +272,7 @@ software:{
     {name:'Idea',color:'#f59e0b',expert:'Product',spec:'Brief',heads:['Problem','Who','Outcome','Issues'],gate:[['Outcome is measurable','Outcome'],['Linked to a GitHub issue','Issues']],board:'cards'},
     {name:'Domain',color:'#ec4899',expert:'Domain expert',spec:'Rules & scenarios',heads:['Rules','Terms','Scenarios','Open questions'],gate:[['Every rule has a reason','Rules'],['New terms are in the glossary','Terms'],['There is an unhappy-path scenario','Scenarios']],board:'cards'},
     {name:'Context',color:'#8b5cf6',expert:'Architect',spec:'Context map change',heads:['Contexts touched','Relationships','Contracts'],gate:[['Every context touched has an owner','Contexts touched'],['Contracts between contexts are named','Contracts']],board:'cards'},
-    {name:'Container',color:'#3b82f6',expert:'Architect',spec:'Plan',heads:['Containers','APIs','Data stores','Qualities'],gate:[['Every API has a contract','APIs'],['Qualities have numbers','Qualities']],board:'boxes'},
+    {name:'Container',color:'#3b82f6',expert:'Architect',roles:[['Ops','proxy:JV']],spec:'Plan',heads:['Containers','APIs','Data stores','Qualities'],gate:[['Every API has a contract','APIs'],['Qualities have numbers','Qualities']],board:'boxes'},
     {name:'Component',color:'#06b6d4',expert:'Specifier',spec:'Tasks',heads:['Responsibilities','Interfaces','Tests'],gate:[['Every scenario has a test','Tests']],board:'components'},
     {name:'Code',color:'#10b981',expert:'Implementer',spec:'Pull request',heads:['Tasks','Changes','Evidence'],gate:[['Tests are green','Evidence']],board:'code',team:['Tester','Reviewer']},
   ],
@@ -260,6 +302,8 @@ software:{
            1:{Rules:[I('An asset is stale when a required field is empty for 14 days'),I('An owner gets at most one reminder a week')],Terms:[I('Stale asset'),I('Owner')],Scenarios:[I('Given a stale asset, when the week starts, then its owner gets one reminder'),I('Given an owner who left, then the reminder goes to the team lead')],'Open questions':[]},
            2:{'Contexts touched':[I('Catalogue'),I('Notifications')],Relationships:[I('Catalogue → Notifications: stale asset events')],Contracts:[I('StaleAssetFound event')]},
            3:{Containers:[I('Hub web'),I('Hub API')],APIs:[I('REST /assets')],'Data stores':[I('Postgres')],Qualities:[]}},
+     adrs:[{id:11,floor:2,status:'accepted',scope:'architecture',title:'Notifications is its own bounded context',context:'Several features want to nudge people.',options:['Inside Catalogue','Own context'],decision:'Notifications is a separate context; Catalogue emits events.',consequences:'A StaleAssetFound event contract.'},
+           {id:12,floor:1,status:'accepted',scope:'feature',title:'Stale means 14 days without a required field',context:'Owners need time; editors want speed.',options:['7 days','14 days','30 days'],decision:'14 days.',consequences:'Reminders start two weeks after upload.'}],
      boxes:[{id:'web',t:'Hub web',s:'React',x:18,y:30},{id:'api',t:'Hub API',s:'FastAPI',x:46,y:30},{id:'db',t:'Postgres',s:'assets',x:46,y:74},{id:'gh',t:'GitHub',s:'external',x:80,y:30,ext:true}],
      edges:[['web','api'],['api','db'],['api','gh']]},
     {n:2,title:'Filter search by type and age',issue:'#106',floor:4,people:[{id:'JD',here:true},{id:'PV',here:true}],
@@ -274,7 +318,7 @@ software:{
     {who:'JD',k:'idea',t:'Where does the reminder run? Inside the Hub API, or as its own job?'},
     {who:'EXP',k:'idea',t:'A daily job next to the API keeps the API simple. It only reads assets and posts a message.',note:'Daily job beside the API'},
     {who:'TE',k:'idea',t:'Owners live in Slack. Mail reminders get ignored.',note:'Slack, not mail'},
-    {who:'JD',k:'decision',t:'Let\'s do it: a Reminder job, daily, that posts to Slack.',fills:[['Containers','Reminder job (new, daily)'],['APIs','Slack chat.postMessage']],box:{id:'job',t:'Reminder job',s:'daily',x:18,y:74,from:'job',to:'api'}},
+    {who:'JD',k:'decision',t:'Let\'s do it: a Reminder job, daily, that posts to Slack.',fills:[['Containers','Reminder job (new, daily)'],['APIs','Slack chat.postMessage']],adr:{title:'Reminders run as their own daily job',scope:'architecture',context:'Owners need a weekly nudge. The Hub API only serves requests today.',options:['Cron inside the Hub API','A separate scheduled job'],decision:'A separate Reminder job runs daily and posts to Slack.',consequences:'One more container to run, so it needs an ops owner.'},box:{id:'job',t:'Reminder job',s:'daily',x:18,y:74,from:'job',to:'api'}},
     {who:'proxy:JV',k:'proxy',t:'Jan\'s rule: a new container needs an ops owner before it travels down.',gate:'Ops owner named for the new container'},
     {who:'FAC',k:'fac',t:'Tenim64, what happens to owners who are not on Slack?'},
     {who:'TE',k:'decision',t:'They fall back to mail. And at most one reminder a week, like the domain rule says.',fills:[['APIs','Mail fallback (SMTP)'],['Qualities','At most 1 reminder per owner per week']]},
@@ -317,7 +361,7 @@ dataproduct:{
     {who:'EXP',k:'decision',t:'Incremental on updated_since, nightly at 05:00 in Conveyor.',fills:[['Conveyor jobs','ingest_harvest (incremental, 05:00)'],['Schedule','Daily 05:00, ready by 07:00']],box:{id:'ing',t:'ingest_harvest',s:'Conveyor',x:26,y:74,from:'ing',to:'raw'}},
     {who:'FAC',k:'fac',t:'Pieter isn\'t here. Does finance trust a number that changes when people fix last month\'s hours?'},
     {who:'proxy:PV',k:'proxy',t:'Pieter\'s rule: closed months may not change in reports.',gate:'Closed months are frozen'},
-    {who:'JV',k:'decision',t:'Then the mart takes a snapshot when a month closes.',fills:[['BigQuery datasets','marts.billable_hours (monthly snapshot)'],['Quality checks','Closed months unchanged']],box:{id:'mart',t:'marts.billable_hours',s:'BigQuery',x:62,y:30,from:'raw',to:'mart'},resolves:true},
+    {who:'JV',k:'decision',t:'Then the mart takes a snapshot when a month closes.',adr:{title:'Closed months are frozen with a monthly snapshot',scope:'feature',context:'Finance must not see last month change after invoicing.',options:['dbt snapshot','Partitioned table, frozen by convention'],decision:'dbt snapshot when a month closes.',consequences:'Fixes to closed months need a correction entry.'},fills:[['BigQuery datasets','marts.billable_hours (monthly snapshot)'],['Quality checks','Closed months unchanged']],box:{id:'mart',t:'marts.billable_hours',s:'BigQuery',x:62,y:30,from:'raw',to:'mart'},resolves:true},
     {who:'EXP',k:'decision',t:'One more check from the contract: every entry has a client.',fills:[['Quality checks','Every entry has a client'],['Conveyor jobs','dbt_billable_hours (after ingest)']],box:{id:'dbt',t:'dbt_billable_hours',s:'Conveyor',x:62,y:74,from:'dbt',to:'mart',to2:['mart','ls']}},
   ],
   spikes:[
@@ -352,7 +396,7 @@ platform:{
     {who:'EXP',k:'decision',t:'So: Access, Discover, Govern, Share, Identity and Security.',fills:[['Capabilities touched','Access, Discover, Govern, Share'],['Capabilities touched','Identity, Security (core)']]},
     {who:'FAC',k:'fac',t:'Govern is red on the map. Is this feature fixing that gap, or only using it?'},
     {who:'proxy:JV',k:'proxy',t:'Jan\'s rule: no access without the owner approving it.',gate:'Owner approves every access'},
-    {who:'JD',k:'decision',t:'We fix it: the owner approves in Portal, and every approval is logged.',fills:[['Gaps','Govern: no approval flow → in scope'],['Decisions','Owner approves in Portal, logged']],resolves:true},
+    {who:'JD',k:'decision',t:'We fix it: the owner approves in Portal, and every approval is logged.',adr:{title:'Data access is approved by the owner in Portal',scope:'architecture',context:'Access requests take days and leave no trail.',options:['Approve in Portal','Approve in a Slack workflow'],decision:'Owners approve in Portal; every approval is logged.',consequences:'Portal needs the Admin SDK to manage Google groups.'},fills:[['Gaps','Govern: no approval flow → in scope'],['Decisions','Owner approves in Portal, logged']],resolves:true},
     {who:'TE',k:'decision',t:'Identity stays Google groups. Portal adds people to the group of the product.',fills:[['Decisions','Access = a Google group per data product']]},
   ],
   spikes:[
@@ -373,7 +417,7 @@ const root=document.documentElement;
 root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
 document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
 
-const S={ladder:'software',view:'building',feat:null,mode:'explore',tab:'spec',step:0,playing:false,timer:null,
+const S={ladder:'software',view:'building',feat:null,mode:'explore',tab:'chat',chat:[],notes:{sum:[],pin:[],park:[],act:[]},agenda:0,clock:0,step:0,playing:false,timer:null,
   stickies:[],gates:[],spikes:[],bubble:null,waiting:null,ready:false,dot:{}};
 const L=()=>LADDERS[S.ladder];
 const F=()=>L().features.find(f=>f.n===S.feat);
@@ -408,7 +452,7 @@ function renderBuilding(){
   h+=`<div style="grid-row:1;grid-column:1"></div>`;
   fs.forEach((f,i)=>{
     const badges=[f.issue?`<span class="tag">${f.issue}</span>`:'',f.hold?`<span class="tag" style="color:var(--bad)" title="${esc(f.hold)}">● held</span>`:'',f.spike?`<span class="tag" title="${esc(f.spike)}">⧗ spike</span>`:''].join('');
-    h+=`<div class="roof" style="grid-row:1;grid-column:${i+2}"><span class="n">${pad(f.n)}</span><b>${esc(f.title)}</b><div class="badges">${badges}</div></div>`;
+    h+=`<div class="roof" style="grid-row:1;grid-column:${i+2}"><span class="n">${pad(f.n)} <button class="crewb" data-crew="${f.n}" title="Who fills the roles on each floor">👥 crew</button></span><b>${esc(f.title)}</b><div class="badges">${badges}</div></div>`;
     h+=`<div class="shaft" style="grid-row:2/${fl.length+2};grid-column:${i+2}"></div>`;
   });
   fl.forEach((x,r)=>{
@@ -417,6 +461,8 @@ function renderBuilding(){
   });
   fs.forEach((f,i)=>{
     fl.forEach((x,r)=>{
+      const cs=crewStatus(f,r),na=(f.adrs||[]).filter(a=>a.floor===r).length;
+      if(cs.auto||cs.missing||na) h+=`<div class="cellmark" style="grid-row:${r+2};grid-column:${i+2}">${na?`<span title="${na} ADR${na>1?'s':''} on this floor">◆${na}</span>`:''}${cs.auto?'<span title="Every role is an agent: this floor runs on its own">⚡</span>':''}${cs.missing?'<span title="A must-have role is empty" style="color:var(--bad)">⚠</span>':''}</div>`;
       if(f.validated&&f.validated.has(r)) h+=`<div class="recheck" style="grid-row:${r+2};grid-column:${i+2};background:#dcfce7;color:#166534">✓ validated</div>`;
       else if(r<f.floor) h+=`<div class="done-dot" title="${x.name} decided" style="grid-row:${r+2};grid-column:${i+2};background:${x.color}"></div>`;
       if(f.recheck&&f.recheck.includes(r)) h+=`<div class="recheck" style="grid-row:${r+2};grid-column:${i+2}">recheck</div>`;
@@ -429,10 +475,11 @@ function renderBuilding(){
       <span class="go">⇄</span></div>`;
   });
   h+=`</div>`;
-  h+=`<div class="archive"><h3>Archive · every merged feature is a version</h3><div class="row">${l.archive.map(([v,t])=>`<div class="vchip" title="Merged. Ride it back up to refine."><span class="v">${v}</span>${esc(t)}</div>`).join('')}</div></div>`;
-  h+=`<div class="legend"><span>${avatar({id:'JD',here:true},true)} person in the room</span><span>${avatar({id:'JV',here:false},true)} away · their proxy agent sits in</span><span><span class="ag sm">✦</span> floor expert</span><span><span class="ag sm fac">◎</span> facilitator</span><span><span class="light hold" style="position:static;display:inline-block"></span> a proxy holds it</span><span><span class="recheck">recheck</span> rode back up; floor needs a look</span></div></div>`;
+  h+=`<div class="archive"><h3>Archive · every merged feature is a version</h3><div class="row">${l.archive.map(([v,t])=>`<div class="vchip" title="Merged. Ride it back up to refine."><span class="vv">${v}</span>${esc(t)}</div>`).join('')}</div></div>`;
+  h+=`<div class="legend"><span>${avatar({id:'JD',here:true},true)} person in the room</span><span>${avatar({id:'JV',here:false},true)} away · their proxy agent sits in</span><span><span class="ag sm">✦</span> floor expert</span><span><span class="ag sm fac">◎</span> facilitator</span><span><span class="light hold" style="position:static;display:inline-block"></span> a proxy holds it</span><span><span class="recheck">recheck</span> rode back up; floor needs a look</span><span>◆ ADRs on a floor</span><span>⚡ all roles are agents: runs on its own</span><span style="color:var(--bad)">⚠ a must-have role is empty</span></div></div>`;
   app.innerHTML=h;
   app.querySelectorAll('.car').forEach(c=>c.onclick=()=>enter(+c.dataset.n));
+  app.querySelectorAll('[data-crew]').forEach(b=>b.onclick=()=>crewModal(L().features.find(z=>z.n==b.dataset.crew)));
 }
 
 // =============================================================
@@ -455,7 +502,7 @@ function enter(n){
   S.feat=n;resetRoom();
   ride(null,f.floor,f.people.map(p=>avatar(p)).join(''),()=>{S.view='room';render()});
 }
-function resetRoom(){stop();Object.assign(S,{mode:'explore',tab:'spec',step:0,stickies:[],gates:[],spikes:[],bubble:null,waiting:null,ready:false,dot:{}});S.hits=[]}
+function resetRoom(){stop();Object.assign(S,{chat:[],notes:{sum:[],pin:[],park:[],act:[]},agenda:0,clock:0,mode:'explore',tab:'chat',step:0,stickies:[],gates:[],spikes:[],bubble:null,waiting:null,ready:false,dot:{}});S.hits=[]}
 
 // =============================================================
 // Room
@@ -464,21 +511,63 @@ function specOf(f,floor){f.spec[floor]=f.spec[floor]||{};const s=f.spec[floor];L
 function gateList(f){
   const x=L().floors[f.floor], s=specOf(f,f.floor);
   const base=x.gate.map(([t,h])=>({t,ok:s[h].length>0,by:'floor checklist'}));
+  const cs=crewStatus(f,f.floor);base.unshift({t:'Every must-have role is filled',ok:!cs.missing,by:'crew'+(cs.missing?` · ${cs.missing} missing`:'')});
+  const onF=(f.adrs||[]).filter(a=>a.floor===f.floor);if(onF.length)base.push({t:'The ADRs on this floor are accepted by the owner',ok:onF.every(a=>a.status==='accepted'),by:'ADRs'});
   return base.concat(S.gates.map(g=>({t:g.t,ok:g.ok,by:g.by})));
 }
+// Every floor has must-have roles. A role is filled by a person, a person's proxy, or an agent.
+function rolesOf(i){
+  const x=L().floors[i];
+  const r=[{r:'Owner',def:'JD'},{r:x.expert,def:'agent',key:'EXP'}];
+  (x.roles||[]).forEach(([n,d])=>r.push({r:n,def:d}));
+  (x.team||[]).forEach((n,j)=>r.push({r:n,def:'agent',key:'T'+j}));
+  r.push({r:'Facilitator',def:'agent',key:'FAC'});
+  return r;
+}
+function crewOf(f,i){
+  f.crew=f.crew||{};
+  if(!f.crew[i]){f.crew[i]={};rolesOf(i).forEach(o=>f.crew[i][o.r]=o.def)}
+  return f.crew[i];
+}
+const AGENTHTML=(r)=>r==='Facilitator'?`<div class="ag fac">◎</div>`:/Tester|Reviewer/.test(r)?`<div class="ag" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)">✦</div>`:`<div class="ag">✦</div>`;
 function seats(f){
-  const x=L().floors[f.floor];
-  const list=f.people.map(p=>({key:p.here?p.id:'proxy:'+p.id,html:avatar(p),nm:PEOPLE[p.id].name+(p.here?'':' · proxy')}));
-  list.splice(Math.ceil(list.length/2),0,{key:'EXP',html:`<div class="ag">✦</div>`,nm:x.expert});
-  (x.team||[]).forEach((t,i)=>list.splice(Math.ceil(list.length/2)+1+i,0,{key:'T'+i,html:`<div class="ag" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)">✦</div>`,nm:t}));
-  list.push({key:'FAC',html:`<div class="ag fac">◎</div>`,nm:'Facilitator'});
+  const crew=crewOf(f,f.floor);const list=[];const seen=new Set();
+  rolesOf(f.floor).forEach(o=>{
+    const v=crew[o.r];
+    if(!v){list.push({key:'empty:'+o.r,html:`<div class="av" style="background:transparent;border:2px dashed var(--bad);color:var(--bad);box-shadow:none">?</div>`,nm:o.r+' · missing'});return}
+    if(v==='agent'){list.push({key:o.key||'A:'+o.r,html:AGENTHTML(o.r),nm:o.r+(o.r==='Facilitator'?'':' agent')});return}
+    if(v.startsWith('proxy:')){const id=v.slice(6);seen.add(id);list.push({key:v,html:avatar({id,here:false}),nm:PEOPLE[id].name+'\'s proxy · '+o.r});return}
+    seen.add(v);const g=f.people.find(p=>p.id===v);list.push({key:v,html:avatar({id:v,here:true,mcp:g&&g.mcp}),nm:PEOPLE[v].name+' · '+o.r});
+  });
+  f.people.filter(p=>!seen.has(p.id)).forEach(p=>list.splice(1,0,{key:p.here?p.id:'proxy:'+p.id,html:avatar(p),nm:PEOPLE[p.id].name+(p.here?'':' · proxy')}));
+  const fac=list.findIndex(z=>z.key==='FAC');if(fac>=0)list.push(list.splice(fac,1)[0]);
   return list;
+}
+function crewStatus(f,i){
+  const c=crewOf(f,i);const vals=rolesOf(i).map(o=>c[o.r]);
+  return {missing:vals.filter(v=>!v).length,auto:vals.every(v=>v==='agent')};
+}
+function crewModal(f){
+  const l=L();const opts=v=>[['','— empty —'],['agent','✦ Agent'],...Object.entries(PEOPLE).flatMap(([id,p])=>[[id,p.name],['proxy:'+id,p.name+'\'s proxy']])].map(([k,t])=>`<option value="${k}" ${v===k?'selected':''}>${t}</option>`).join('');
+  const m=document.createElement('div');m.className='modal';
+  const body=()=>`<div class="mbox"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0">Crew · ${pad(f.n)} ${esc(f.title)}</h3><span class="sp"></span><button class="btn" id="allme">I own every floor</button><button class="btn ghost" id="mx">✕</button></div>
+   <div class="sub" style="color:var(--mute);margin:4px 0 12px">Every floor has must-have roles. Fill each with a person, their proxy, or an agent. A floor where every role is an agent runs on its own (⚡) and comes back to the owner for review.</div>
+   <div class="crew">${l.floors.map((x,i)=>{const st=crewStatus(f,i);const c=crewOf(f,i);
+     return `<div class="crow"><div class="cfl"><i style="background:${x.color}"></i>${x.name}${st.auto?'<span class="tag" style="color:var(--accent)">⚡ automatic</span>':''}${st.missing?`<span class="tag" style="color:var(--bad)">${st.missing} missing</span>`:''}${i===f.floor?'<span class="tag">here now</span>':''}</div><div class="croles">${rolesOf(i).map(o=>`<label>${esc(o.r)}<select data-f="${i}" data-r="${esc(o.r)}">${opts(c[o.r]||'')}</select></label>`).join('')}</div></div>`}).join('')}</div></div>`;
+  m.innerHTML=body();document.body.appendChild(m);
+  const wire=()=>{
+    m.querySelector('#mx').onclick=()=>{m.remove();render()};
+    m.onclick=e=>{if(e.target===m){m.remove();render()}};
+    m.querySelector('#allme').onclick=()=>{l.floors.forEach((_,i)=>crewOf(f,i).Owner='JD');m.innerHTML=body();wire()};
+    m.querySelectorAll('select').forEach(sel=>sel.onchange=()=>{crewOf(f,+sel.dataset.f)[sel.dataset.r]=sel.value||null;m.innerHTML=body();wire()});
+  };wire();
 }
 function seatPos(i,n,W,H){
   const a=Math.PI*(0.12+0.76*(n===1?.5:i/(n-1)));
   return [W/2-Math.cos(a)*Math.min(W*.36,330), H-46-Math.sin(a)*96];
 }
 function nameOf(key,f){
+  const st=seats(f).find(z=>z.key===key);if(st){const n=st.nm.replace(/ · .*$/,'');return key.startsWith('proxy:')&&!/proxy/.test(n)?n+'\'s proxy':n}
   if(key==='EXP')return L().floors[f.floor].expert;
   if(key==='FAC')return 'Facilitator';
   if(/^T\d$/.test(key))return L().floors[f.floor].team[+key[1]];
@@ -499,13 +588,21 @@ function renderRoom(){
       <span class="fpill"><span style="width:8px;height:8px;border-radius:3px;background:${x.color}"></span>${x.name} floor</span>
       <span class="sp"></span>
       <div class="mode"><button class="ex ${S.mode==='explore'?'on':''}" data-m="explore">Explore</button><button class="cv ${S.mode==='converge'?'on':''}" data-m="converge">Converge</button></div>
-      <button class="btn" id="play" ${f.featured?'':'disabled title="Only the featured feature has a demo session"'}>${S.playing?'❚❚ Pause':S.step>0&&!hasScript?'↺ Replay':'▶ Simulate session'}</button>
+      <button class="btn" id="crew" title="Who fills the roles on each floor">👥 Crew${crewStatus(f,f.floor).missing?' <b style="color:var(--bad)">!</b>':''}</button>
+      <button class="btn" id="invite" title="Pull someone into this room">＋ Invite</button>
       ${x.board==='code'&&!f.implemented?`<button class="btn primary" id="impl" ${S.impl?'disabled':''}>⚙ ${S.impl?'Team at work…':'Start implementation'}</button>`:''}
       ${x.board==='code'&&f.implemented&&!f.validated?`<button class="btn primary" id="val">▲ Validate upward</button>`:''}
       ${f.validated&&f.floor===0&&!S.validating?`<button class="btn primary" id="merge">Merge → v${nextV()}</button>`:''}
-      <button class="btn" id="voice" title="The facilitator speaks out loud">${S.voice?'🔊':'🔈'} voice</button>
       <button class="btn" id="up" ${canUp?'':'disabled'} title="Ride up to refine">▲</button>
       <button class="btn ${gateOk&&canDown?'primary':''}" id="down" ${canDown?'':'disabled'} title="${gateOk?'Leave this floor; the spec travels down':'The checklist is not green yet'}">▼ ${canDown?l.floors[f.floor+1].name:''}</button>
+    </div>
+    <div class="agenda">
+      ${['Frame','Explore','Cluster','Converge','Check'].map((a,i)=>`<span class="step ${i===S.agenda?'on':i<S.agenda?'done':''}">${i<S.agenda?'✓ ':''}${a}</span>`).join('<span class="arr">›</span>')}
+      <span class="clock" title="Timebox for this step">⏱ ${String(Math.floor(S.clock/60)).padStart(2,'0')}:${String(S.clock%60).padStart(2,'0')} / ${S.agenda===1?'10':'05'}:00</span>
+      <span class="sp"></span>
+      <span class="ftools"><span class="ag fac sm" title="Facilitator tools">◎</span>${[['round','🔁 Round'],['sum','📝 Summarise'],['park','🅿 Park'],['vote','✋ Vote']].map(([k,t])=>`<button data-fx="${k}">${t}</button>`).join('')}</span>
+      <button class="btn" id="play" ${f.featured?'':'disabled title="Only the featured feature has a demo session"'}>${S.playing?'❚❚ Pause':S.step>0&&!hasScript?'↺ Replay':'▶ Simulate'}</button>
+      <button class="btn" id="voice" title="Agents speak out loud">${S.voice?'🔊':'🔈'}</button>
     </div>
     <div class="roomwrap ${S.mode}" id="rw">
       <div class="wall" id="wall"></div>
@@ -515,7 +612,7 @@ function renderRoom(){
     </div>
   </div>
   <aside class="side">
-    <div class="tabs" role="tablist">${[['spec','Spec'],['gate','Checklist'],['pr','Changes'],['async','Async']].map(([k,t])=>`<button role="tab" data-t="${k}" aria-selected="${S.tab===k}">${t}${S.dot[k]&&S.tab!==k?'<span class="dot"></span>':''}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['chat','Chat'],['notes','Notes'],['spec','Spec'],['adr','ADRs'],['gate','Gate'],['pr','PR'],['async','Async']].map(([k,t])=>`<button role="tab" data-t="${k}" aria-selected="${S.tab===k}">${t}${S.dot[k]&&S.tab!==k?'<span class="dot"></span>':''}</button>`).join('')}</div>
     <div class="pane" id="pane"></div>
   </aside></div>`;
   document.getElementById('back').onclick=()=>{stop();S.view='building';render()};
@@ -523,6 +620,9 @@ function renderRoom(){
   document.getElementById('play').onclick=()=>{if(S.playing)stop();else{if(!hasScript){resetFeatured();}play()}renderRoom()};
   document.getElementById('voice').onclick=()=>{S.voice=!S.voice;if(!S.voice&&window.speechSynthesis)speechSynthesis.cancel();renderRoom()};
   document.getElementById('up').onclick=()=>move(-1);
+  document.getElementById('crew').onclick=()=>crewModal(f);
+  document.getElementById('invite').onclick=e=>inviteMenu(f,e.currentTarget);
+  document.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>facil(b.dataset.fx));
   const bi=document.getElementById('impl');if(bi)bi.onclick=implement;
   const bv=document.getElementById('val');if(bv)bv.onclick=validateUp;
   const bm=document.getElementById('merge');if(bm)bm.onclick=merge;
@@ -533,7 +633,7 @@ function renderRoom(){
 function resetFeatured(){
   // rebuild the featured feature's spec from the original data
   const fresh=JSON.parse(ORIG[S.ladder]);const f=F();const o=fresh.features.find(z=>z.n===f.n);
-  f.spec=o.spec;f.boxes=o.boxes;f.edges=o.edges;f.floor=o.floor;Object.assign(S,{step:0,stickies:[],gates:[],bubble:null,waiting:null,ready:false,hits:[]});
+  f.spec=o.spec;f.boxes=o.boxes;f.edges=o.edges;f.floor=o.floor;f.adrs=o.adrs;Object.assign(S,{chat:[],notes:{sum:[],pin:[],park:[],act:[]},agenda:0,clock:0,step:0,stickies:[],gates:[],bubble:null,waiting:null,ready:false,hits:[]});
 }
 
 function renderWall(f,x){
@@ -611,6 +711,36 @@ function renderSeats(f){
 }
 function renderPane(f,x,gates){
   const p=document.getElementById('pane');const l=L();
+  if(S.tab==='chat'){
+    p.innerHTML=`<div class="chat" id="chatlog">${S.chat.length?S.chat.map((m,i)=>chatRow(m,i,f)).join(''):'<div class="sub">The room\'s chat. Voice turns land here as text too. Press ▶ Simulate, or say something.</div>'}</div>
+      <form class="chatin" id="chatform"><input id="chatmsg" placeholder="Message the room… (@Architect to ask an agent)" autocomplete="off"><button class="btn primary">Send</button></form>`;
+    const log=document.getElementById('chatlog');log.scrollTop=log.scrollHeight;
+    p.querySelectorAll('[data-pin]').forEach(b=>b.onclick=()=>{const m=S.chat[+b.dataset.pin];S.notes.pin.push(`${m.who}: ${m.t}`);toast('Pinned to the notes');S.dot.notes=true;renderRoom()});
+    document.getElementById('chatform').onsubmit=e=>{e.preventDefault();const v=document.getElementById('chatmsg').value.trim();if(v)userSays(v)};
+    p.style.display='flex';p.style.flexDirection='column';
+    return;
+  }
+  p.style.display='';
+  if(S.tab==='notes'){
+    const sec=(t,items,hint)=>`<div class="sh">${t}</div>${items.length?items.map(z=>`<div class="item">${esc(z)}</div>`).join(''):`<div class="item empty">${hint}</div>`}`;
+    p.innerHTML=`<h3>Notes</h3><div class="sub">Kept along the way. The facilitator writes the summary; anyone can pin from the chat. Saved as <code>features/${pad(f.n)}/meetings/2026-12-17-${x.name.toLowerCase().replace(/ /g,'-')}.md</code></div>`+
+      sec('Summary · by the facilitator',S.notes.sum,'filled as decisions are taken')+sec('Pinned',S.notes.pin,'pin a chat message with 📌')+sec('Parking lot',S.notes.park,'🅿 Park moves an idea here, for another floor or later')+sec('Actions',S.notes.act,'none yet')+
+      `<div class="sh">My notes</div><textarea class="mynotes" id="mynotes" placeholder="Private to you until you share them">${esc(S.mine||'')}</textarea>`;
+    document.getElementById('mynotes').oninput=e=>S.mine=e.target.value;
+    return;
+  }
+  if(S.tab==='adr'){
+    const list=(f.adrs||[]).slice().sort((a,b)=>(b.floor===f.floor)-(a.floor===f.floor)||b.floor-a.floor);
+    p.innerHTML=`<h3>Decisions (ADRs)</h3><div class="sub">The spec says <i>what</i>; an ADR says <i>why</i>. Every ADR lives on a floor. Architecture ADRs join the app's ADR log when the feature merges; feature ADRs stay with the feature. Riding back up can supersede them.</div>`+
+      (list.length?list.map(a=>{const fl=l.floors[a.floor];return `<div class="adr"><div class="ah"><b>ADR-${String(a.id).padStart(4,'0')}</b> ${esc(a.title)}</div>
+        <div class="chips"><span class="tag" style="border-color:${fl.color}">${fl.name}</span><span class="tag st-${a.status.replace(/ /g,'')}">${a.status}</span><span class="tag">${a.scope==='architecture'?'architecture · lives on':'feature only'}</span></div>
+        <dl><dt>Context</dt><dd>${esc(a.context)}</dd><dt>Options</dt><dd>${a.options.map(esc).join(' · ')}</dd><dt>Decision</dt><dd>${esc(a.decision)}</dd><dt>Consequences</dt><dd>${esc(a.consequences)}</dd></dl>
+        ${a.status==='proposed'&&a.floor===f.floor?`<div style="display:flex;gap:6px"><button class="btn primary" data-acc="${a.id}">Accept as owner</button><button class="btn" data-rej="${a.id}">Send back</button></div>`:''}</div>`}).join(''):'<div class="item empty">No ADRs yet. A decision with real options becomes one.</div>')+
+      `<div class="presets"><button disabled title="Not in the mockup">＋ Write an ADR by hand…</button></div>`;
+    p.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>{const a=f.adrs.find(z=>z.id==b.dataset.acc);a.status='accepted';S.adrOk=!(f.adrs.some(z=>z.floor===f.floor&&z.status==='proposed'));if(S.adrOk)S.adrOk=true;toast(`ADR-${String(a.id).padStart(4,'0')} accepted`);renderRoom()});
+    p.querySelectorAll('[data-rej]').forEach(b=>b.onclick=()=>{const a=f.adrs.find(z=>z.id==b.dataset.rej);a.status='sent back';toast('Sent back to the room');renderRoom()});
+    return;
+  }
   if(S.tab==='spec'){
     const s=specOf(f,f.floor);
     p.innerHTML=`<h3>${x.spec}</h3><div class="sub">What the ${x.name} floor hands to ${f.floor<l.floors.length-1?'the '+l.floors[f.floor+1].name+' floor':'the archive'}. Fills up as decisions are taken.</div>`+
@@ -637,6 +767,41 @@ function renderPane(f,x,gates){
 }
 
 // =============================================================
+// Chat, notes, facilitation
+// =============================================================
+function chatRow(m,i,f){
+  const st=seats(f).find(z=>z.key===m.key);const av=st?st.html.replace(/class="(av|ag)( [^"]*)?"/,(a,b,c)=>`class="${b}${c||''} sm"`):'';
+  const tag=m.k==='decision'?`<span class="tag" style="color:#1d4ed8">decision${m.adr?' → ADR-'+String(m.adr).padStart(4,'0'):''}</span>`:m.k==='proxy'?'<span class="tag" style="color:#7c3aed">proxy rule</span>':m.k==='fac'?'<span class="tag">facilitator</span>':m.voice?'<span class="tag">🎙 voice</span>':'';
+  return `<div class="msg ${m.key==='JD'?'me':''}">${av}<div><div class="mh"><b>${esc(m.who)}</b>${tag}<button class="pin" data-pin="${i}" title="Pin to notes">📌</button></div><div>${esc(m.t)}</div></div></div>`;
+}
+function log(key,t,k,extra){const f=F();S.chat.push({key,who:nameOf(key,f),t,k,voice:k!=='fac'&&Math.random()<.5,...extra});if(S.tab!=='chat')S.dot.chat=true}
+function userSays(t){
+  const f=F();S.bubble={key:'JD',k:'idea',t};log('JD',t,'idea');
+  if(S.mode==='explore')S.stickies.push({t:t.length>60?t.slice(0,58)+'…':t,by:'Jonny',x:10+Math.random()*55,y:22+Math.random()*44,r:(Math.random()*6-3).toFixed(1)});
+  renderRoom();
+  setTimeout(()=>{const who=/@|\?/.test(t)?'EXP':'FAC';const r=who==='EXP'?'Good question. My first take: keep it small on this floor and check it with a spike. Want me to start one in Async?':'Noted. Shall I put it on the board, or park it for another floor?';
+    S.bubble={key:who,k:who==='FAC'?'fac':'idea',t:r};log(who,r,who==='FAC'?'fac':'idea');say(r);renderRoom()},1300);
+}
+function inviteMenu(f,btn){
+  const old=document.getElementById('invmenu');if(old){old.remove();return}
+  const m=document.createElement('div');m.id='invmenu';m.className='menu';const r=btn.getBoundingClientRect();m.style.left=r.left+'px';m.style.top=(r.bottom+6)+'px';
+  const out=Object.keys(PEOPLE).filter(id=>!seats(f).some(z=>z.key===id));
+  m.innerHTML=(out.length?out.map(id=>`<button data-id="${id}">${avatar({id,here:true},true)} ${PEOPLE[id].name}<span class="tag">ask to join</span></button>`).join(''):'<div class="sub" style="padding:6px">Everyone is here.</div>')+`<button disabled>🔗 Copy room link</button>`;
+  document.body.appendChild(m);
+  m.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{const id=b.dataset.id;const g=f.people.find(p=>p.id===id);if(g)g.here=true;else f.people.push({id,here:true});m.remove();log('FAC',`${PEOPLE[id].name} joined the room.`,'fac');toast(`${PEOPLE[id].name} joins the ${L().floors[f.floor].name} room`);renderRoom()});
+}
+function facil(k){
+  const f=F();const people=seats(f).filter(z=>!['FAC'].includes(z.key)).map(z=>z.nm.replace(/ · .*$/,''));
+  let t='';
+  if(k==='round')t=`Quick round, one line each: ${people.join(', ')}. What worries you most on this floor?`;
+  if(k==='sum'){const d=S.chat.filter(m=>m.k==='decision').length,i=S.stickies.length;t=`So far: ${i} ideas on the board, ${d} decisions, ${S.notes.park.length} parked. ${d?'Open: the gate items in red.':'Nothing decided yet.'}`;S.notes.sum.push(t);S.dot.notes=true}
+  if(k==='park'){const st=S.stickies.pop();if(!st){toast('Nothing on the board to park');return}S.notes.park.push(st.t);t=`Parking "${st.t}" for later. It's in the notes.`;S.dot.notes=true}
+  if(k==='vote'){const last=[...S.chat].reverse().find(m=>m.k==='decision');if(!last){toast('No decision to vote on yet');return}t=`Vote on: "${last.t}" — ${people.length-1} 👍 · 0 👎 · 1 abstains. Consensus.`}
+  S.bubble={key:'FAC',k:'fac',t};log('FAC',t,'fac');say(t);renderRoom();
+}
+setInterval(()=>{if(S.view==='room'&&S.playing){S.clock+=7;const c=document.querySelector('.clock');if(c)c.firstChild&&(c.textContent=`⏱ ${String(Math.floor(S.clock/60)).padStart(2,'0')}:${String(S.clock%60).padStart(2,'0')} / ${S.agenda===1?'10':'05'}:00`)}},1000);
+
+// =============================================================
 // Async spikes
 // =============================================================
 function startSpike(def){
@@ -651,16 +816,18 @@ function startSpike(def){
 // =============================================================
 // Session script
 // =============================================================
-function play(){S.playing=true;S.ready=false;next()}
+function play(){S.playing=true;S.ready=false;S.agenda=0;S.clock=0;
+  const f=F(),x=L().floors[f.floor];const t=`Welcome on the ${x.name} floor. Goal: the ${x.spec.toLowerCase()} for "${f.title}". We explore for 10 minutes, then converge.`;
+  S.bubble={key:'FAC',k:'fac',t};log('FAC',t,'fac');say(t);renderRoom();S.timer=setTimeout(()=>{S.agenda=1;S.clock=0;next()},3800)}
 function stop(){S.playing=false;clearTimeout(S.timer);if(window.speechSynthesis)speechSynthesis.cancel()}
 function say(text){if(!S.voice||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(text);u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u)}
 function next(){
   const l=L(),f=F();
   if(!S.playing||S.view!=='room')return;
-  if(S.step>=l.script.length){S.playing=false;S.bubble=null;S.ready=gateList(f).every(g=>g.ok);renderRoom();return}
+  if(S.step>=l.script.length){S.playing=false;S.agenda=4;const t=`Let's check the gate. ${gateList(f).filter(g=>!g.ok).length?'Some items are open: see the Gate tab.':'Everything is green.'} The owner accepts the ADRs, then we ride down.`;S.bubble={key:'FAC',k:'fac',t};log('FAC',t,'fac');S.notes.act.push('Owner: accept the ADRs of this floor');S.ready=gateList(f).every(g=>g.ok);renderRoom();return}
   const line=l.script[S.step];
   if(line.k==='decision'&&S.mode==='explore'){
-    S.waiting=line;
+    S.waiting=line;S.agenda=2;
     S.bubble={key:'FAC',k:'fac',t:'That sounds like a decision. Shall we switch to Converge?',acts:`<div class="acts"><button class="btn primary" data-a="cv">Switch to Converge</button><button class="btn" data-a="ex">Keep exploring</button></div>`};
     say('That sounds like a decision. Shall we switch to converge?');
     renderRoom();return;
@@ -670,13 +837,19 @@ function next(){
 }
 function answerNudge(a){
   const line=S.waiting;S.waiting=null;
-  if(a==='cv'){S.mode='converge';apply(line)}else{apply({...line,k:'idea',note:line.t.slice(0,40)})}
+  if(a==='cv'){S.mode='converge';S.agenda=3;S.clock=0;apply(line)}else{apply({...line,k:'idea',note:line.t.slice(0,40)})}
   S.step++;renderRoom();S.timer=setTimeout(next,2600);
 }
 function apply(line){
   const f=F();const fl=f.floor;
   S.bubble={key:line.who,k:line.k,t:line.t};
   if(line.k==='fac'||line.k==='proxy')say(line.t);
+  if(S.mode==='converge'&&S.agenda<3)S.agenda=3;
+  let adrId=null;
+  if(line.adr&&line.k==='decision'){f.adrs=f.adrs||[];adrId=Math.max(10,...f.adrs.map(a=>a.id))+1;f.adrs.push({...line.adr,id:adrId,floor:fl,status:'proposed'});S.dot.adr=true}
+  log(line.who,line.t,line.k,adrId?{adr:adrId}:{});
+  if(line.k==='decision')S.notes.sum.push('Decided: '+line.t.replace(/^(Let's do it: |Then |So: )/,''));
+  if(line.k==='proxy')S.notes.sum.push('Condition from '+nameOf(line.who,f)+': '+line.t.replace(/^.*rule: /,''));
   if(line.hits)S.hits=line.hits;
   if(line.k==='idea'&&line.note)S.stickies.push({t:line.note,by:nameOf(line.who,f),x:6+((S.stickies.length*23)%62),y:22+((S.stickies.length*29)%46),r:(Math.random()*6-3).toFixed(1)});
   if(line.k==='idea'&&!line.note&&line.t)S.stickies.push({t:line.t.length>60?line.t.slice(0,58)+'…':line.t,by:nameOf(line.who,f),x:8+((S.stickies.length*23)%60),y:24+((S.stickies.length*29)%44),r:(Math.random()*6-3).toFixed(1)});
@@ -694,6 +867,8 @@ function apply(line){
 // =============================================================
 function move(d){
   const f=F(),l=L();stop();const from=f.floor,to=f.floor+d;
+  (f.adrs||[]).forEach(a=>{if(d>0&&a.floor===from&&a.status==='proposed')a.status='accepted';if(d<0&&a.floor>=from)a.status='to recheck'});
+  S.chat=[];S.notes={sum:[],pin:[],park:[],act:[]};S.agenda=0;S.clock=0;
   if(d<0){f.recheck=[...new Set([...(f.recheck||[]),from])];}
   else{const s=f.spec[from]||{};Object.values(s).flat().forEach(it=>it.s='old');f.recheck=(f.recheck||[]).filter(r=>r!==to)}
   Object.assign(S,{stickies:[],gates:[],bubble:null,waiting:null,ready:false,mode:'explore',hits:[]});
