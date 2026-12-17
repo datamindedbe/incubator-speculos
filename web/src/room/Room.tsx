@@ -378,7 +378,7 @@ function Table({ track, level, settings }: { track: Track; level: TrackLevel; se
               style={{ left: `${50 + 40 * Math.cos(angle)}%`, bottom: `${8 + 100 * Math.sin(angle)}px` }}
               title={`${p.name}, ${p.role}. ${a ? a.why : 'Not asked yet'}`}
             >
-              <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>
+              {p.id === 'moderator' ? <ModFace style={settings?.moderator?.style ?? 'wim'} small /> : <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>}
               <span className="rm-pname">{p.name}</span>
               <span className="rm-pstate">{s === 'in' ? 'takes part' : s === 'out' ? 'not needed' : '…'}</span>
             </div>
