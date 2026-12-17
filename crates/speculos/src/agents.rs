@@ -721,7 +721,7 @@ const MODERATOR_JSON: &str = r#"Answer with JSON and nothing else:
   only when it binds other features or the whole system. People decide; leave it out otherwise."#;
 
 /// The style block for the moderator: `styles/<style>.md` in the agents folder, when it exists.
-fn style_block(styles: &Path, style: crate::state::Style) -> String {
+pub(crate) fn style_block(styles: &Path, style: crate::state::Style) -> String {
     std::fs::read_to_string(styles.join(format!("{}.md", style.name())))
         .map(|t| format!("\n\n## Style\n{}", t.trim()))
         .unwrap_or_default()

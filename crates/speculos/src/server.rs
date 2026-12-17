@@ -278,6 +278,12 @@ fn speculos_mcp(server: &str) -> String {
 /// in the conversation as they happen; the answer is returned.
 async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str) -> anyhow::Result<String> {
     use tokio::io::AsyncBufReadExt;
+    // The moderator style picked in the session also leads the room.
+    let prompt = {
+        let s = shared.lock().await;
+        let styles = crate::agents::dir(&s.file).join("styles");
+        format!("{ROOM_PROMPT}{}", crate::agents::style_block(&styles, s.settings.moderator.style))
+    };
     let mut cmd = tokio::process::Command::new("claude");
     cmd.arg("-p")
         .arg(format!("Said:\n{said}\n\nRoom now:\n{room}"))
@@ -288,7 +294,7 @@ async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str,
             "--setting-sources",
             "user,project,local",
         ])
-        .args(["--append-system-prompt", ROOM_PROMPT])
+        .args(["--append-system-prompt", &prompt])
         // The track tools: this binary's MCP server, talking to this server.
         .args(["--mcp-config", &speculos_mcp(server)])
         .args(["--allowedTools", "mcp__speculos"])

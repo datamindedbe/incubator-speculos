@@ -1,3 +1,4 @@
+import { ModFace } from '../flow/faces';
 import { useEffect, useRef, useState } from 'react';
 import { Canvas } from '../Canvas';
 import { Sequence } from '../Sequence';
@@ -27,6 +28,7 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
 
   useEffect(() => {
     const ws = connect((m) => {
+      if (m.type === 'settings') setSettings(m.settings);
       if (m.type === 'hello') {
         setSettings(m.settings);
         setTranscript(m.transcript);
@@ -145,9 +147,7 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
       <aside className="rm-side">
         <section className="rm-moderator">
           <div className="rm-mod-head">
-            <span className="rm-mod-avatar" aria-hidden="true">
-              ◆
-            </span>
+            <ModFace style={settings?.moderator?.style ?? 'wim'} small />
             <b>Moderator</b>
             {thinking && <span className="rm-muted">thinking…</span>}
           </div>
