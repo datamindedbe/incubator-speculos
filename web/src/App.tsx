@@ -443,6 +443,7 @@ export default function App() {
           ))}
         </nav>
         <div className="spacer" />
+        <a className="btn small" href="#/room/spec-12/container" title="The room prototype: one stage of a track">Room</a>
         {hasContexts && !domainView && (
           <button aria-pressed={group} className={`toggle${group ? ' on' : ''}`} title="Group elements by bounded context" aria-label="Group elements by bounded context" onClick={() => setGroup((g) => !g)}>
             <svg width="14" height="14" viewBox="0 0 24 24">
