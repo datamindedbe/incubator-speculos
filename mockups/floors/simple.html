@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS · floors, simple</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee; --soft:#eef0f6;
+  --accent:#5b5bf6; --ok:#10b981; --warn:#f59e0b; --new:#10b981; --chg:#f59e0b;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a12; color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36; --soft:#1d212c;
+  --accent:#8b8bff; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:6px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.seg{display:flex;border:1px solid var(--line);border-radius:11px;background:var(--soft);padding:3px;gap:2px}
+.seg button{border:0;background:transparent;padding:3px 11px;border-radius:8px;font-size:13px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font-weight:600}
+header{height:54px;display:flex;align-items:center;gap:14px;padding:0 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0}
+header .crumb{color:var(--mute)}
+.sp{flex:1}
+main{height:calc(100% - 54px);display:grid;grid-template-columns:minmax(380px,1fr) 1.25fr}
+main.room{grid-template-columns:1.35fr minmax(380px,1fr)}
+.pane{min-width:0;overflow:auto;padding:18px}
+.pane + .pane{border-left:1px solid var(--line)}
+h2{font-size:17px;margin:0 0 4px;letter-spacing:-.01em}
+h3{font-size:12px;margin:18px 0 8px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.sub{color:var(--mute);margin:0 0 14px}
+
+/* the three floors */
+.floors{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:4px}
+.fl{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.fl i{width:9px;height:9px;border-radius:3px;background:var(--fc)}
+.fl small{font-weight:400;color:var(--mute)}
+.feat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow);cursor:pointer;transition:border-color .15s}
+.feat:hover,.feat.sel{border-color:var(--accent)}
+.feat .top{display:flex;gap:8px;align-items:baseline}
+.feat .top b{flex:1}
+.feat .n{color:var(--mute);font-variant-numeric:tabular-nums;font-size:12px}
+.track{display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px;position:relative}
+.track::before{content:'';position:absolute;left:8%;right:8%;top:50%;height:2px;background:var(--line)}
+.stop{position:relative;justify-self:center;width:12px;height:12px;border-radius:50%;background:var(--panel);border:2px solid var(--line)}
+.stop.past{background:var(--fc);border-color:var(--fc)}
+.stop.here{width:auto;height:auto;border-radius:99px;padding:2px 8px 2px 4px;display:flex;align-items:center;gap:4px;border-color:var(--fc);background:color-mix(in srgb,var(--fc) 12%,var(--panel));font-size:11px;font-weight:600}
+.stop.up{border-style:dashed}
+.ppl{display:flex}
+.ppl .av{margin-left:-5px}
+.ppl .av:first-child{margin-left:0}
+.av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:9px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--panel);flex:none}
+.av.ag{border-radius:7px;background:linear-gradient(135deg,#6d5efc,#a78bfa)}
+.av.fac{border-radius:7px;background:linear-gradient(135deg,#334155,#64748b)}
+.av.big{width:34px;height:34px;font-size:12px}
+.av.big.ag,.av.big.fac{border-radius:11px;font-size:15px}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}.c3{background:linear-gradient(135deg,#84cc16,#10b981)}
+.archive{display:flex;gap:8px;flex-wrap:wrap}
+.vchip{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:5px 10px;font-size:12.5px}
+.vchip b{color:var(--accent);margin-right:6px}
+
+/* architecture overview */
+.arch{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;height:100%;min-height:520px}
+.arch .bar{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.arch .bar .title{font-weight:700}
+.crumbs{display:flex;gap:4px;align-items:center;font-size:13px;color:var(--mute)}
+.crumbs a{cursor:pointer;color:var(--accent)}
+.stage{position:relative;flex:1;overflow:hidden;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.node{position:absolute;width:150px;transform:translate(-50%,-50%);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:7px 9px;font-size:12px;box-shadow:var(--shadow);cursor:default;transition:opacity .2s}
+.node.zoom{cursor:zoom-in}
+.node.zoom:hover{border-color:var(--accent)}
+.node small{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.node b{display:block;font-size:12.5px}
+.node .t{color:var(--mute);font-size:11px}
+.node.person{border-radius:22px;text-align:center}
+.node.ext{background:var(--soft);border-style:dashed}
+.node.new{border-color:var(--new);box-shadow:0 0 0 4px color-mix(in srgb,var(--new) 18%,transparent)}
+.node.chg{border-color:var(--chg);box-shadow:0 0 0 4px color-mix(in srgb,var(--chg) 18%,transparent)}
+.node .mark{position:absolute;top:-9px;right:8px;font-size:10px;font-weight:700;padding:0 6px;border-radius:99px;color:#fff}
+.node.new .mark{background:var(--new)}.node.chg .mark{background:var(--chg)}
+.asis .node.new{opacity:.12}
+.asis .node.new .mark,.asis .node.chg .mark{display:none}
+.asis .node.chg{border-color:var(--line);box-shadow:var(--shadow)}
+.code{position:absolute;inset:16px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+.code .file{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:10px;overflow:hidden}
+.code .file div{padding:6px 10px;border-bottom:1px solid var(--line);background:var(--soft);font-weight:600;display:flex;gap:8px}
+.code pre{margin:0;padding:8px 10px;white-space:pre-wrap}
+.code .add{color:#059669}.code .del{color:#dc2626}
+.legend{display:flex;gap:12px;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+.legend i{width:10px;height:10px;border-radius:3px;border:1.5px solid}
+
+/* room */
+.roomhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fpill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-weight:600;font-size:13px;background:color-mix(in srgb,var(--fc) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--fc) 45%,transparent)}
+.fpill i{width:8px;height:8px;border-radius:3px;background:var(--fc)}
+.people{display:flex;gap:14px;align-items:flex-start;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:12px}
+.people .p{display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--mute);gap:4px;text-align:center}
+.people .p.talk .av{animation:pulse 1.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 2px var(--panel),0 0 0 2px #22c55e99}100%{box-shadow:0 0 0 2px var(--panel),0 0 0 12px #22c55e00}}
+.chat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.msg{display:flex;gap:8px}
+.msg .bub{background:var(--soft);border-radius:12px;padding:6px 10px;font-size:13px}
+.msg .bub b{font-size:11px;color:var(--mute);display:block}
+.msg.fac .bub{border-left:3px solid #64748b}
+.say{display:flex;gap:6px;margin-top:8px}
+.say input{flex:1;border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--panel);color:var(--ink);font:inherit}
+.spec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px 14px 12px}
+.spec h4{margin:12px 0 4px;font-size:13px}
+.spec ul{margin:0;padding-left:18px}
+.spec li{margin:2px 0}
+.spec .empty{color:var(--mute);font-style:italic}
+.gate{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.gate div{display:flex;gap:8px;align-items:center;font-size:13px}
+.gate .ok{color:var(--ok)}.gate .no{color:var(--warn)}
+.dec{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--panel);margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.dec b{flex:1;font-weight:600;font-size:13px}
+.ride{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;z-index:9;animation:fade .7s ease-in-out forwards;pointer-events:none}
+.ride div{text-align:center}
+.ride b{display:block;font-size:44px;color:var(--fc)}
+@keyframes fade{0%{opacity:0}30%{opacity:1}70%{opacity:1}100%{opacity:0}}
+.note{font-size:12px;color:var(--mute);margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>speculOS</h1><span class="crumb" id="crumb">Knowledge Hub</span>
+  <span class="sp"></span>
+  <div class="seg" id="theme"><button aria-pressed="true" data-t="light">Light</button><button aria-pressed="false" data-t="dark">Dark</button></div>
+</header>
+<main id="main"></main>
+
+<script>
+// Three floors instead of six. The C4 levels stay, but as zoom inside Design.
+const FLOORS = [
+  {id:'why',    name:'Why',    c:'#f59e0b', what:'Problem, outcome, domain rules and terms', spec:'Brief',
+   sections:['Problem','Outcome','Rules','Terms'], gate:['Owner agrees','Problem and outcome filled','Rules have a scenario each'],
+   expert:'Product'},
+  {id:'design', name:'Design', c:'#8b5cf6', what:'What changes in the architecture, at every C4 level', spec:'Change',
+   sections:['Changes','Decisions','Tests to write'], gate:['Every change shows on the diagram','Decisions accepted','Tests named'],
+   expert:'Architect'},
+  {id:'build',  name:'Build',  c:'#10b981', what:'Agents build it on a branch; proof goes back up', spec:'Pull request',
+   sections:['Tasks','Proof'], gate:['Tests pass','Screenshot added','Reviewer signed off'],
+   expert:'Tester'},
+];
+const PEOPLE = {jonny:{n:'Jonny',i:'JD',c:'c1'}, kris:{n:'Kris',i:'KV',c:'c2'}, ana:{n:'Ana',i:'AM',c:'c3'}};
+
+const FEATURES = [
+  {n:46, title:'Add a HubSpot link button per client', floor:'design', crew:['jonny','kris'],
+   spec:{
+     why:{Problem:['Account leads jump between the hub and HubSpot and search the client again every time'],
+          Outcome:['From a client page, one click opens the company in HubSpot'],
+          Rules:['A client without a HubSpot id shows no button, never a broken link'],
+          Terms:['HubSpot id: the company id in HubSpot, from the billing data in BigQuery']},
+     design:{Changes:['Data processor reads hubspot_id with the client (changed)','Client page shows the HubSpot link button (new)'],
+             Decisions:['The id comes through BigQuery, not a live HubSpot API call'],
+             'Tests to write':['Client with id shows a link to app.hubspot.com/…','Client without id shows no button']},
+     build:{Tasks:[],Proof:[]}},
+   decisions:[{t:'Read the HubSpot id through BigQuery, no live API call',s:'accepted'},{t:'Open HubSpot in a new tab',s:'proposed'}],
+   chat:[
+     {w:'fac',t:'We are on Design. Two things to agree: where the id comes from, and what the page shows without one.'},
+     {w:'kris',t:'Billing already has the HubSpot company id in BigQuery, so the data processor can carry it.'},
+     {w:'ag',t:'That keeps the site static: no new secret, no API call at build time. I marked the data processor as changed.'},
+     {w:'jonny',t:'Agreed. And no button when the id is missing.'},
+   ]},
+  {n:81, title:'Ping owners on Slack about incomplete assets', floor:'why', crew:['jonny','ana'],
+   spec:{why:{Problem:['Assets stay incomplete for weeks because owners never hear about it'],Outcome:[],Rules:[],Terms:[]},design:{},build:{}},
+   decisions:[], chat:[{w:'fac',t:'Let\'s start with the problem. Who notices an incomplete asset today?'}]},
+  {n:52, title:'Search across sessions and blogs', floor:'build', crew:['ana'], up:true,
+   spec:{why:{},design:{},build:{Tasks:['Index blogs next to sessions','One search box'],Proof:['Tests: 14 passed','Screenshot of the results page']}},
+   decisions:[], chat:[]},
+];
+const DONE = [{v:'v12', t:'Client pages'},{v:'v13', t:'MCP server'},{v:'v14', t:'Weekly data refresh'}];
+
+// C4: one model, four zoom levels. new/chg marks belong to the selected feature (#46).
+const C4 = {
+  context:{title:'System context', nodes:[
+    {id:'dm', k:'person', n:'Dataminder', t:'Looks up clients, courses, people', x:28, y:20},
+    {id:'cm', k:'person', n:'Content Maintainer', t:'Edits content through PRs', x:72, y:20},
+    {id:'kh', k:'system', n:'Knowledge Hub', t:'Catalog of courses, clients, people', x:50, y:52, zoom:'containers', d:'chg'},
+    {id:'bq', k:'ext', n:'BigQuery', t:'Billing and client data', x:20, y:84},
+    {id:'hs', k:'ext', n:'HubSpot', t:'CRM', x:50, y:84, d:'new'},
+    {id:'sl', k:'ext', n:'Slack', t:'Directory and channels', x:80, y:84},
+  ], links:[['dm','kh'],['cm','kh'],['kh','bq'],['dm','hs','opens'],['kh','sl']]},
+  containers:{title:'Containers in Knowledge Hub', nodes:[
+    {id:'dm', k:'person', n:'Dataminder', t:'', x:50, y:12},
+    {id:'site', k:'container', n:'Site', t:'Astro, static', x:50, y:40, zoom:'components', d:'chg'},
+    {id:'dp', k:'container', n:'Data processor', t:'Python, weekly', x:14, y:66, d:'chg'},
+    {id:'mcp', k:'container', n:'MCP server', t:'Python', x:78, y:40},
+    {id:'bot', k:'container', n:'Slack bot', t:'Python', x:78, y:66},
+    {id:'json', k:'container', n:'Data files', t:'JSON in the repo', x:33, y:72},
+    {id:'bq', k:'ext', n:'BigQuery', t:'', x:14, y:92},
+    {id:'hs', k:'ext', n:'HubSpot', t:'', x:50, y:90, d:'new'},
+  ], links:[['dm','site'],['site','json'],['dp','json'],['dp','bq'],['mcp','json'],['bot','json'],['site','hs','links to']]},
+  components:{title:'Components in Site', nodes:[
+    {id:'page', k:'component', n:'Client page', t:'pages/clients/[slug]', x:50, y:22, zoom:'code', d:'chg'},
+    {id:'card', k:'component', n:'Client header', t:'components/ClientHeader', x:26, y:55},
+    {id:'btn', k:'component', n:'HubSpot link', t:'components/HubSpotLink', x:74, y:55, zoom:'code', d:'new'},
+    {id:'load', k:'component', n:'Data loader', t:'lib/data', x:50, y:85},
+  ], links:[['page','card'],['page','btn'],['page','load']]},
+};
+const CODE = [
+  {f:'site/src/components/HubSpotLink.astro', d:'new', l:[['add','---'],['add','const { id } = Astro.props;'],['add','---'],['add','{id && <a href={`https://app.hubspot.com/contacts/…/company/${id}`} target="_blank">HubSpot</a>}']]},
+  {f:'site/src/pages/clients/[slug].astro', d:'chg', l:[['', '<ClientHeader client={client} />'],['add','<HubSpotLink id={client.hubspot_id} />']]},
+  {f:'data-processor/clients.py', d:'chg', l:[['', 'SELECT name, slug, logo'],['del','FROM billing.clients'],['add',', hubspot_id FROM billing.clients']]},
+];
+const LEVELS = [['context','Context'],['containers','Containers'],['components','Components'],['code','Code']];
+
+let S = {page:'building', sel:46, zoom:'context', lens:'tobe', mode:'talk'};
+const F = (n) => FEATURES.find(f => f.n === n);
+const fl = (id) => FLOORS.find(f => f.id === id);
+const fi = (id) => FLOORS.findIndex(f => f.id === id);
+const h = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function av(w, big) {
+  const z = big ? ' big' : '';
+  if (w === 'ag') return `<span class="av ag${z}">✦</span>`;
+  if (w === 'fac') return `<span class="av fac${z}">◎</span>`;
+  const p = PEOPLE[w]; return `<span class="av ${p.c}${z}" title="${p.n}">${p.i}</span>`;
+}
+
+function building() {
+  const rows = FEATURES.map(f => {
+    const k = fi(f.floor);
+    const stops = FLOORS.map((x, i) => {
+      if (i === k) return `<span class="stop here${f.up ? ' up' : ''}" style="--fc:${x.c}"><span class="ppl">${f.crew.map(c => av(c)).join('')}${av('ag')}</span>${f.up ? '▲ proof' : x.name}</span>`;
+      return `<span class="stop${i < k ? ' past' : ''}" style="--fc:${x.c}"></span>`;
+    }).join('');
+    return `<div class="feat${S.sel === f.n ? ' sel' : ''}" data-f="${f.n}">
+      <div class="top"><span class="n">#${f.n}</span><b>${h(f.title)}</b><button class="btn" data-enter="${f.n}">Enter</button></div>
+      <div class="track">${stops}</div></div>`;
+  }).join('');
+  return `<section class="pane">
+    <h2>Features</h2><p class="sub">Each feature rides three floors down, then back up with proof.</p>
+    <div class="floors">${FLOORS.map(x => `<div class="fl" style="--fc:${x.c}"><i></i>${x.name} <small>${x.spec}</small></div>`).join('')}</div>
+    ${rows}
+    <button class="btn">+ New feature from an issue</button>
+    <h3>Shipped</h3><div class="archive">${DONE.map(d => `<span class="vchip"><b>${d.v}</b>${d.t}</span>`).join('')}</div>
+    <div class="note">Selecting a feature shows what it changes in the architecture on the right. Enter its room to talk it through.</div>
+  </section>
+  <section class="pane">${arch()}</section>`;
+}
+
+function arch() {
+  const f = F(S.sel), crumbs = [];
+  for (const [k, name] of LEVELS) { crumbs.push(k === S.zoom ? `<b>${name}</b>` : `<a data-zoom="${k}">${name}</a>`); if (k === S.zoom) break; }
+  let body;
+  if (S.zoom === 'code') {
+    body = `<div class="code">${CODE.map(c => `<div class="file"><div>${c.f}<span class="tag">${c.d === 'new' ? 'new' : 'changed'}</span></div><pre>${c.l.map(([k, t]) => `<span class="${k}">${k === 'add' ? '+ ' : k === 'del' ? '- ' : '  '}${h(t)}</span>`).join('\n')}</pre></div>`).join('')}</div>`;
+  } else {
+    const v = C4[S.zoom];
+    body = `<div class="stage${S.lens === 'asis' ? ' asis' : ''}" id="stage"><svg id="wires"></svg>${v.nodes.map(n => {
+      const kind = n.k === 'ext' ? 'external' : n.k;
+      const d = f.n === 46 && n.d ? ` ${n.d}` : '';
+      return `<div class="node ${n.k}${d}${n.zoom ? ' zoom' : ''}" data-id="${n.id}" ${n.zoom ? `data-zoom="${n.zoom}"` : ''} style="left:${n.x}%;top:${n.y}%">
+        ${d ? `<span class="mark">${n.d === 'new' ? 'new' : 'changed'}</span>` : ''}<small>${kind}</small><b>${h(n.n)}</b>${n.t ? `<span class="t">${h(n.t)}</span>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+  return `<div class="arch">
+    <div class="bar"><span class="title">Architecture</span><div class="crumbs">${crumbs.join(' › ')}</div><span class="sp"></span>
+      <div class="seg" id="lens"><button data-lens="asis" aria-pressed="${S.lens === 'asis'}">As-is</button><button data-lens="tobe" aria-pressed="${S.lens === 'tobe'}">To-be #${f.n}</button></div></div>
+    ${body}
+    <div class="legend"><span><i style="border-color:var(--new)"></i>new</span><span><i style="border-color:var(--chg)"></i>changed</span><span>Click a highlighted box to zoom in</span></div>
+  </div>`;
+}
+
+function room() {
+  const f = F(S.sel), x = fl(f.floor), k = fi(f.floor), sp = f.spec[f.floor] || {};
+  const gate = x.gate.map((g, i) => {
+    const ok = f.floor === 'design' ? i !== 1 : f.floor === 'build' ? true : i === 0;
+    return `<div class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '○'} ${g}</div>`;
+  });
+  const ready = !gate.some(g => g.includes('class="no"'));
+  const who = {fac:'Facilitator', ag:x.expert};
+  return `<section class="pane">${arch()}</section>
+  <section class="pane">
+    <div class="roomhead"><button class="btn" id="back">← Features</button><b>#${f.n} ${h(f.title)}</b></div>
+    <div class="roomhead">
+      <span class="fpill" style="--fc:${x.c}"><i></i>${x.name} floor</span>
+      <div class="seg" id="mode"><button data-m="talk" aria-pressed="${S.mode === 'talk'}">Talk</button><button data-m="decide" aria-pressed="${S.mode === 'decide'}">Decide</button></div>
+      <span class="sp"></span>
+      <button class="btn" ${k === 0 ? 'disabled' : ''} data-go="-1">▲ ${k ? FLOORS[k - 1].name : ''}</button>
+      <button class="btn ${ready ? 'primary' : ''}" ${k === 2 ? 'disabled' : ''} data-go="1" title="${ready ? '' : 'The gate is not green yet'}">▼ ${k < 2 ? FLOORS[k + 1].name : ''}</button>
+    </div>
+    <div class="people">
+      ${f.crew.map((c, i) => `<div class="p${i === 0 && f.chat.length ? ' talk' : ''}">${av(c, 1)}${PEOPLE[c].n}</div>`).join('')}
+      <div class="p">${av('ag', 1)}${x.expert}<br><small>agent</small></div>
+      <div class="p">${av('fac', 1)}Facilitator<br><small>agent</small></div>
+      <span class="sp"></span><button class="btn" title="Join with voice">🎙 Join</button>
+    </div>
+    ${S.mode === 'talk' ? `
+      <div class="chat">${f.chat.map(m => `<div class="msg ${m.w}">${av(m.w)}<div class="bub"><b>${who[m.w] || PEOPLE[m.w].n}</b>${h(m.t)}</div></div>`).join('') || '<span class="sub">Nobody said anything yet.</span>'}</div>
+      <div class="say"><input placeholder="Say something, or @${x.expert.toLowerCase()}…"><button class="btn">Send</button></div>` : `
+      <h3>Decisions on this floor</h3>
+      ${f.decisions.map(d => `<div class="dec"><b>${h(d.t)}</b>${d.s === 'accepted' ? '<span class="tag">✓ accepted</span>' : '<button class="btn primary">Accept</button><button class="btn">Not yet</button>'}</div>`).join('') || '<p class="sub">No decisions yet.</p>'}`}
+    <h3>${x.spec} · hands over to ${k < 2 ? FLOORS[k + 1].name : 'merge'}</h3>
+    <div class="spec">${x.sections.map(s => `<h4>${s}</h4>${(sp[s] || []).length ? `<ul>${sp[s].map(i => `<li>${h(i)}</li>`).join('')}</ul>` : '<span class="empty">empty</span>'}`).join('')}</div>
+    <h3>Ready to go down?</h3><div class="gate">${gate.join('')}</div>
+    <div class="note">${x.what}. The ${x.expert.toLowerCase()} and the facilitator are agents; any person can hand their seat to their agent.</div>
+  </section>`;
+}
+
+function wires() {
+  const st = document.getElementById('stage'); if (!st) return;
+  const svg = document.getElementById('wires'), v = C4[S.zoom], r = st.getBoundingClientRect();
+  const at = (id) => { const n = v.nodes.find(n => n.id === id); return [n.x / 100 * r.width, n.y / 100 * r.height]; };
+  svg.innerHTML = v.links.map(([a, b, label]) => {
+    const [x1, y1] = at(a), [x2, y2] = at(b);
+    const fresh = S.lens === 'tobe' && S.sel === 46 && [a, b].some(id => v.nodes.find(n => n.id === id).d === 'new');
+    if (S.lens === 'asis' && [a, b].some(id => v.nodes.find(n => n.id === id).d === 'new')) return '';
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${fresh ? 'var(--new)' : 'var(--mute)'}" stroke-width="1.4" ${fresh ? 'stroke-dasharray="5 4"' : 'opacity=".5"'}/>` +
+      (label ? `<text x="${(x1 + x2) / 2 + 6}" y="${(y1 + y2) / 2}" font-size="11" fill="var(--mute)">${label}</text>` : '');
+  }).join('');
+}
+
+function ride(to) {
+  const x = fl(to), d = document.createElement('div');
+  d.className = 'ride'; d.style.setProperty('--fc', x.c);
+  d.innerHTML = `<div><b>${x.name}</b>${x.what}</div>`;
+  document.body.append(d); setTimeout(() => d.remove(), 750);
+}
+
+function render() {
+  const m = document.getElementById('main');
+  m.className = S.page === 'room' ? 'room' : '';
+  m.innerHTML = S.page === 'room' ? room() : building();
+  document.getElementById('crumb').textContent = S.page === 'room' ? `Knowledge Hub · #${S.sel}` : 'Knowledge Hub';
+  requestAnimationFrame(wires);
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-enter],[data-f],[data-zoom],[data-lens],[data-m],[data-go],#back,[data-t]'); if (!t) return;
+  if (t.dataset.t) { document.documentElement.dataset.theme = t.dataset.t; document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', b === t)); return requestAnimationFrame(wires); }
+  if (t.dataset.enter) { S.sel = +t.dataset.enter; S.page = 'room'; S.zoom = 'context'; ride(F(S.sel).floor); }
+  else if (t.dataset.f) { S.sel = +t.dataset.f; S.zoom = 'context'; }
+  else if (t.dataset.zoom) S.zoom = t.dataset.zoom;
+  else if (t.dataset.lens) S.lens = t.dataset.lens;
+  else if (t.dataset.m) S.mode = t.dataset.m;
+  else if (t.id === 'back') S.page = 'building';
+  else if (t.dataset.go) { const f = F(S.sel), k = fi(f.floor) + +t.dataset.go; f.floor = FLOORS[k].id; ride(f.floor); }
+  render();
+});
+addEventListener('resize', wires);
+render();
+</script>
+</body>
+</html>
