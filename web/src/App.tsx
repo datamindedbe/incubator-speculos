@@ -671,7 +671,7 @@ export default function App() {
                 ))}
                 <span className="sep" />
                 <span>
-                  <svg width="26" height="10"><line x1="0" y1="5" x2="18" y2="5" stroke="var(--c-8b9ab5)" strokeWidth="1.6" /><path d="M18,1 L25,5 L18,9 Z" fill="var(--c-0b1020)" stroke="var(--c-8b9ab5)" strokeWidth="1.2" /></svg>is a
+                  <svg width="26" height="10"><line x1="0" y1="5" x2="18" y2="5" stroke="var(--c-8b9ab5)" strokeWidth="1.6" /><path d="M18,1 L25,5 L18,9 Z" fill="var(--page-bg)" stroke="var(--c-8b9ab5)" strokeWidth="1.2" /></svg>is a
                 </span>
                 <span>
                   <svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--c-b9a3ff)" strokeWidth="1.6" strokeDasharray="2 4" strokeLinecap="round" /></svg>translation

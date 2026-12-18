@@ -643,7 +643,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ layout, 
       bg.setAttribute('y', String(-pad));
       bg.setAttribute('width', String(layout.width + pad * 2));
       bg.setAttribute('height', String(layout.height + pad * 2));
-      bg.setAttribute('fill', 'var(--c-0b1020)');
+      bg.setAttribute('fill', 'var(--page-bg)');
       clone.insertBefore(bg, clone.firstChild);
       // A standalone SVG has no stylesheet, so bake in the current theme's colours.
       const css = getComputedStyle(document.documentElement);
@@ -736,7 +736,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ layout, 
           ] as const
         ).map(([id, c]) => (
           <marker key={id} id={`arrow-${id}`} viewBox="0 0 12 12" refX={11} refY={6} markerWidth={11} markerHeight={11} orient="auto-start-reverse" markerUnits="userSpaceOnUse">
-            <path d="M1,1 L11,6 L1,11 Z" fill="var(--c-0b1020)" stroke={c} strokeWidth={1.4} strokeLinejoin="round" />
+            <path d="M1,1 L11,6 L1,11 Z" fill="var(--page-bg)" stroke={c} strokeWidth={1.4} strokeLinejoin="round" />
           </marker>
         ))}
       </defs>

@@ -6,7 +6,9 @@ import { api } from './api';
 import { DecisionsPanel } from './decisions';
 import { HistoryPanel } from './history';
 import { Inspector, VoicePanel } from './panels';
+import styles from './styles.css?raw';
 import { makePaint } from './theme';
+import tokens from './tokens.css?raw';
 import type { Decision, Model, Settings, Suggestion } from './types';
 import { Checkbox, ConfirmButton, ReadOnlyArea, Select } from './ui';
 
@@ -51,6 +53,29 @@ const model = {
 const inspector = (id: string) => (
   <Inspector model={model} id={id} view="landscape" paint={makePaint(model, 'level')} onSelect={() => undefined} onOpen={() => undefined} onNavigate={() => undefined} />
 );
+
+describe('opening the web app', () => {
+  const token = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-f]{6});`, 'i').exec(tokens)?.[1].toLowerCase() ?? '';
+  // WCAG relative luminance of a #rrggbb colour.
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  it('the page background is pink', () => {
+    // The page takes its background from the token, in light and dark alike...
+    expect(/^body\s*\{[^}]*background:\s*var\(--page-bg\)/m.test(styles)).toBe(true);
+    expect(tokens.match(/--page-bg:/g)).toHaveLength(1);
+    expect(styles).not.toContain('--page-bg:');
+    // ...and the token is pink (CSS `pink`).
+    expect(token('--page-bg')).toBe('#ffc0cb');
+  });
+
+  it('the text on the pink page is dark enough to read', () => {
+    const contrast = (luminance(token('--page-bg')) + 0.05) / (luminance(token('--page-text')) + 0.05);
+    expect(contrast).toBeGreaterThan(7); // WCAG AAA for body text
+  });
+});
 
 describe('Select', () => {
   it('reports the choice, and an empty value for the option that clears it', async () => {

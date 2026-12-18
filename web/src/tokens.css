@@ -10,7 +10,13 @@
   --text-s: 12px;
   --text-m: 13px;
 
-  --surface-control: var(--c-0a1122);
+  /* The page: the whole background of every page, pink in light and dark
+     (decisions 0059, 0060), and the text that sits directly on it. Panels keep
+     their theme's surfaces. */
+  --page-bg: #ffc0cb;
+  --page-text: #12151a;
+
+  --surface-control:var(--c-0a1122);
   --surface-raised: var(--panel);
   --surface-hover: var(--c-141d35);
   --surface-selected: var(--c-1a2442);

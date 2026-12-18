@@ -8,7 +8,8 @@ export default defineConfig({
   plugins: [react()],
   build: { chunkSizeWarningLimit: 2500 },
   // CopilotKit imports its own CSS; bundle it in tests so Node does not load .css.
-  test: { server: { deps: { inline: [/@copilotkit/] } } },
+  // The page-background test reads tokens.css and styles.css (?raw); every other stylesheet stays empty in tests.
+  test: { server: { deps: { inline: [/@copilotkit/] } }, css: { include: [/src\/tokens\.css/, /src\/styles\.css/] } },
   server: {
     port: 5173,
     proxy: { '/api': { target, ws: true, changeOrigin: true } },

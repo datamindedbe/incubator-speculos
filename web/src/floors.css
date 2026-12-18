@@ -23,11 +23,11 @@
 @keyframes fl-pulse { 0% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 2px #22c55e99; } 100% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 14px #22c55e00; } }
 
 /* Building */
-.fl-building { position: absolute; inset: 0; overflow: auto; padding: 20px 24px 28px; background: var(--bg); z-index: 5; }
-.fl-bhead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.fl-building { position: absolute; inset: 0; overflow: auto; padding: 20px 24px 28px; background: var(--page-bg); z-index: 5; }
+.fl-bhead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; color: var(--page-text); }
 .fl-bhead h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
-.fl-bhead > span { color: var(--muted); }
-.fl-emptyb { padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line-2); border-radius: 16px; }
+.fl-bhead > span { opacity: 0.75; }
+.fl-emptyb { padding: 40px; text-align: center; color: var(--page-text); border: 1px dashed var(--line-2); border-radius: 16px; }
 .fl-new { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .fl-new input { flex: 1 1 240px; border: 1px solid var(--line-2); border-radius: 9px; padding: 7px 10px; background: var(--bg); color: var(--text); font: inherit; }
 .fl-tower { display: grid; gap: 0 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px 16px; box-shadow: 0 8px 24px #0000001a; }

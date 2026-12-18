@@ -3,7 +3,7 @@
   height: 100vh;
   display: grid;
   grid-template: 'top top' auto 'stage side' 1fr 'people people' auto / 1fr 360px;
-  background: var(--bg);
+  background: var(--page-bg);
   color: var(--text);
   font-size: var(--text-m);
 }
