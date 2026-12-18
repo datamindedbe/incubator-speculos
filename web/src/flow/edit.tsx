@@ -132,7 +132,11 @@ export function SpecSections({ f, level, editable }: { f: Feature; level: Level;
     <>
       {fl.sections.map(([name, items]) => (
         <section key={name} className="fw-specsec">
-          <h2>{name}</h2>
+          <h2>
+            {name}
+            {fl.required?.includes(name) && <span className="fw-muted fw-small"> · required</span>}
+          </h2>
+          {fl.forms?.[name] && <p className="fw-form">Each item: {fl.forms[name]}</p>}
           {items.length ? (
             <ul>
               {items.map((i) => (
@@ -142,7 +146,7 @@ export function SpecSections({ f, level, editable }: { f: Feature; level: Level;
           ) : (
             <p className="fw-muted">Nothing yet.</p>
           )}
-          {editable && <AddItem feature={f.number} level={level} section={name} />}
+          {editable && <AddItem feature={f.number} level={level} section={name} form={fl.forms?.[name]} />}
         </section>
       ))}
     </>
@@ -189,7 +193,7 @@ function SpecItem({ feature, level, section, text, editable }: { feature: number
   );
 }
 
-function AddItem({ feature, level, section }: { feature: number; level: Level; section: string }) {
+function AddItem({ feature, level, section, form }: { feature: number; level: Level; section: string; form?: string }) {
   const [v, setV] = useState('');
   return (
     <form
@@ -199,7 +203,7 @@ function AddItem({ feature, level, section }: { feature: number; level: Level; s
         if (v.trim()) api.specItem({ feature, level, section, add: v.trim() }).then(() => setV(''), report);
       }}
     >
-      <input className="fw-input" placeholder={`Add to ${section.toLowerCase()}…`} value={v} onChange={(e) => setV(e.target.value)} />
+      <input className="fw-input" placeholder={form ?? `Add to ${section.toLowerCase()}…`} value={v} onChange={(e) => setV(e.target.value)} />
     </form>
   );
 }

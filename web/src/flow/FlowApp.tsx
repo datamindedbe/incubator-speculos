@@ -177,7 +177,11 @@ export default function FlowApp() {
   return (
     <div className="fw">
       <header className="fw-head">
-        <h1 onClick={() => go('')}>SpeculOS</h1>
+        <h1 className="fw-brand" onClick={() => go('')}>
+          {/* Four speculoos for the four C4 levels. */}
+          <img src="/favicon.svg" alt="" width={22} height={22} />
+          SpeculOS
+        </h1>
         <nav>
           {nav.map(([p, l, cur]) => (
             <button key={l} className={cur ? 'cur' : ''} onClick={() => go(p)}>

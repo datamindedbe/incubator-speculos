@@ -45,7 +45,7 @@ const TEMPLATES: [Template; 6] = [
     Template {
         level: Level::Idea,
         spec: "Brief",
-        sections: &["Problem", "Who", "Outcome", "Issues"],
+        sections: &["Problem", "Outcome", "Out of scope", "Issues"],
         required: &["Problem", "Outcome"],
         roles: &[
             OWNER,
@@ -59,7 +59,7 @@ const TEMPLATES: [Template; 6] = [
     Template {
         level: Level::Domain,
         spec: "Rules and scenarios",
-        sections: &["Rules", "Terms", "Scenarios", "Open questions"],
+        sections: &["Terms", "Rules", "Scenarios", "Open questions"],
         required: &["Rules", "Scenarios"],
         roles: &[
             Role {
@@ -71,9 +71,9 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Context,
-        spec: "Context map change",
-        sections: &["Contexts touched", "Relationships", "Contracts"],
-        required: &["Contexts touched"],
+        spec: "System context change",
+        sections: &["Systems and people", "Relations", "Contracts"],
+        required: &["Systems and people"],
         roles: &[
             Role {
                 name: "Architect",
@@ -84,7 +84,7 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Container,
-        spec: "Plan",
+        spec: "Container change",
         sections: &["Containers", "APIs", "Data stores", "Qualities"],
         required: &["Containers"],
         roles: &[
@@ -101,8 +101,8 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Component,
-        spec: "Tasks",
-        sections: &["Responsibilities", "Interfaces", "Tests"],
+        spec: "Interfaces and types",
+        sections: &["Interfaces", "New types", "Tests"],
         required: &["Tests"],
         roles: &[
             Role {
@@ -115,8 +115,8 @@ const TEMPLATES: [Template; 6] = [
     Template {
         level: Level::Code,
         spec: "Pull request",
-        sections: &["Tasks", "Changes", "Evidence"],
-        required: &["Evidence"],
+        sections: &["Changes", "Evidence"],
+        required: &["Changes", "Evidence"],
         roles: &[
             Role {
                 name: "Implementer",
@@ -272,6 +272,143 @@ impl Spec {
     }
 }
 
+/// The form every item of a section must take, so a spec says one thing per line, plainly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// One sentence.
+    Sentence,
+    /// "When …, then …".
+    WhenThen,
+    /// "term: what it means".
+    Term,
+    /// "… must / must not / never / always …".
+    Rule,
+    /// "Given …, when …, then …".
+    Scenario,
+    /// "id (added|changed|removed): why", for an element of the model.
+    Element,
+    /// "from → to (added|changed|removed): what".
+    Relation,
+    /// "POST /api/x (added|changed|removed): what", or a message name.
+    Api,
+    /// A target with a number in it.
+    Quality,
+    /// "name(args) → Result (added|changed|removed): what".
+    Signature,
+    /// "TypeName: what it holds".
+    TypeName,
+    /// "behaviour → test file".
+    Test,
+    /// "path/to/file: what changes".
+    FileChange,
+    /// "`command` → result".
+    Evidence,
+}
+
+/// The form of a section's items; `None` for free text.
+pub fn form(section: &str) -> Option<Form> {
+    Some(match section.to_ascii_lowercase().as_str() {
+        "problem" => Form::Sentence,
+        "outcome" => Form::WhenThen,
+        "terms" => Form::Term,
+        "rules" => Form::Rule,
+        "scenarios" => Form::Scenario,
+        "systems and people" | "containers" | "data stores" => Form::Element,
+        "relations" => Form::Relation,
+        "apis" => Form::Api,
+        "qualities" => Form::Quality,
+        "interfaces" => Form::Signature,
+        "new types" => Form::TypeName,
+        "tests" => Form::Test,
+        "changes" => Form::FileChange,
+        "evidence" => Form::Evidence,
+        _ => return None,
+    })
+}
+
+const CHANGES: [&str; 3] = ["added", "changed", "removed"];
+
+/// Splits "head (changed): rest" into its parts.
+fn marked(item: &str) -> Option<(&str, &str, &str)> {
+    CHANGES.iter().find_map(|c| {
+        let tag = format!(" ({c})");
+        let i = item.find(&tag)?;
+        let rest = item[i + tag.len()..].trim_start_matches(':').trim();
+        Some((item[..i].trim(), *c, rest))
+    })
+}
+
+/// Splits "left → right" (or `->`).
+fn arrow(text: &str) -> Option<(&str, &str)> {
+    let (l, r) = text.split_once(" → ").or_else(|| text.split_once(" -> "))?;
+    Some((l.trim(), r.trim())).filter(|(l, r)| !l.is_empty() && !r.is_empty())
+}
+
+impl Form {
+    /// How an item looks, for people and the moderator.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Form::Sentence => "one sentence",
+            Form::WhenThen => "When …, then …",
+            Form::Term => "term: what it means",
+            Form::Rule => "… must / must not …",
+            Form::Scenario => "Given …, when …, then …",
+            Form::Element => "id (added|changed|removed): why",
+            Form::Relation => "from → to (added|changed|removed): what",
+            Form::Api => "POST /api/x or a message name (added|changed|removed): what",
+            Form::Quality => "a measurable target, like: p95 under 200 ms",
+            Form::Signature => "name(args) → Result (added|changed|removed): what",
+            Form::TypeName => "TypeName: what it holds",
+            Form::Test => "behaviour → test file",
+            Form::FileChange => "path/to/file: what changes",
+            Form::Evidence => "`command` → result",
+        }
+    }
+
+    /// Whether an item has this form. `known` are the model's element ids; an
+    /// element that is not added must be one of them (skipped when empty).
+    pub fn check(self, item: &str, known: &std::collections::BTreeSet<String>) -> Result<(), String> {
+        let lower = item.to_lowercase();
+        let ok = |b: bool| if b { Ok(()) } else { Err(format!("write it as {}", self.hint())) };
+        let exists = |id: &str, change: &str| {
+            if change == "added" || known.is_empty() || known.contains(id) {
+                Ok(())
+            } else {
+                Err(format!("{id} is not in the model; use its id, or mark it (added)"))
+            }
+        };
+        match self {
+            Form::Sentence => ok(!item.trim_end_matches('.').contains(". ") && item.len() <= 240),
+            Form::WhenThen => ok(lower.starts_with("when ") && lower.contains(" then ")),
+            Form::Term => ok(item.split_once(": ").is_some_and(|(t, d)| !t.trim().is_empty() && t.split_whitespace().count() <= 5 && !d.trim().is_empty())),
+            Form::Rule => ok([" must ", " never ", " always ", " only "].iter().any(|w| format!(" {lower} ").contains(w))),
+            Form::Scenario => ok(lower
+                .find("given ")
+                .and_then(|g| lower[g..].find(" when ").map(|w| g + w))
+                .is_some_and(|w| lower[w..].contains(" then "))),
+            Form::Element => match marked(item) {
+                Some((id, c, why)) if !id.contains(' ') && !id.is_empty() && !why.is_empty() => exists(id, c),
+                _ => ok(false),
+            },
+            Form::Relation => match marked(item).and_then(|(h, c, what)| Some((arrow(h)?, c, what))) {
+                Some(((from, to), c, what)) if !from.contains(' ') && !to.contains(' ') && !what.is_empty() => exists(from, c).and(exists(to, c)),
+                _ => ok(false),
+            },
+            Form::Api => ok(marked(item).is_some_and(|(h, _, what)| !h.is_empty() && !what.is_empty())),
+            Form::Quality => ok(item.chars().any(|c| c.is_ascii_digit())),
+            Form::Signature => ok(marked(item).is_some_and(|(h, _, _)| h.contains('(') && h.contains(')') && arrow(h).is_some())),
+            Form::TypeName => ok(item
+                .split_once(": ")
+                .is_some_and(|(t, what)| t.chars().next().is_some_and(char::is_uppercase) && !t.contains(' ') && !what.trim().is_empty())),
+            Form::Test => ok(arrow(item).is_some()),
+            Form::FileChange => ok(item
+                .split_once(": ")
+                .is_some_and(|(p, what)| !p.contains(' ') && (p.contains('/') || p.contains('.')) && !what.trim().is_empty())),
+            Form::Evidence => ok(item.starts_with('`') && item[1..].split_once('`').is_some_and(|(cmd, rest)| !cmd.is_empty() && arrow(&format!("x{rest}")).is_some())),
+        }
+    }
+}
+
 /// One line of a floor's gate.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Check {
@@ -285,7 +422,7 @@ pub struct Check {
 /// Whether a feature may leave a floor: required sections filled, every role
 /// filled, and the ADRs taken on the floor accepted. `open_decisions` counts
 /// the floor's decisions that are still proposed.
-pub fn gate(spec: &Spec, crew: &Crew, open_decisions: usize) -> Vec<Check> {
+pub fn gate(spec: &Spec, crew: &Crew, open_decisions: usize, known: &std::collections::BTreeSet<String>) -> Vec<Check> {
     let t = template(spec.level);
     let mut checks: Vec<Check> = t
         .roles
@@ -315,6 +452,19 @@ pub fn gate(spec: &Spec, crew: &Crew, open_decisions: usize) -> Vec<Check> {
             },
         }
     }));
+    // Every item in its section's form: a spec says one thing per line, in the same shape.
+    for (section, items) in &spec.sections {
+        let Some(f) = form(section) else { continue };
+        let bad = items.iter().find_map(|i| f.check(i, known).err().map(|e| (i, e)));
+        if items.is_empty() {
+            continue;
+        }
+        checks.push(Check {
+            what: format!("{section} follows its form ({})", f.hint()),
+            ok: bad.is_none(),
+            needed: bad.map(|(i, e)| format!("Rewrite \"{i}\" under {section}: {e}")).unwrap_or_default(),
+        });
+    }
     checks.push(Check {
         what: "The decisions on this floor are accepted".into(),
         ok: open_decisions == 0,
@@ -356,7 +506,7 @@ mod tests {
         let mut crew = default_crew(Level::Idea, None);
         let open = |c: &[Check]| c.iter().filter(|c| !c.ok).map(|c| c.what.clone()).collect::<Vec<_>>();
         assert_eq!(
-            open(&gate(&spec, &crew, 1)),
+            open(&gate(&spec, &crew, 1, &Default::default())),
             [
                 "Owner is filled",
                 "Problem has at least one item",
@@ -364,13 +514,13 @@ mod tests {
                 "The decisions on this floor are accepted"
             ]
         );
-        let checks = gate(&spec, &crew, 1);
+        let checks = gate(&spec, &crew, 1, &Default::default());
         assert_eq!(checks[0].needed, "Name the Owner of this floor: a person, their cat, or an agent");
         assert!(checks.iter().all(|c| c.ok || !c.needed.is_empty()));
         crew.insert("Owner".into(), "Jonny".into());
         spec.add("Problem", "Owners don't see the HubSpot company of a client");
-        spec.add("Outcome", "One click from a client to HubSpot");
-        assert!(open(&gate(&spec, &crew, 0)).is_empty());
+        spec.add("Outcome", "When an owner opens a client, then HubSpot is one click away");
+        assert!(open(&gate(&spec, &crew, 0, &Default::default())).is_empty());
     }
 
     #[test]
@@ -382,6 +532,56 @@ mod tests {
             assert!(t.required.iter().all(|r| t.sections.contains(r)));
         }
         assert_eq!(default_crew(Level::Code, Some("Jonny"))["Reviewer"], "reviewer");
+    }
+
+    #[test]
+    fn items_must_take_their_section_s_form() {
+        let known: std::collections::BTreeSet<String> = ["web", "server"].map(String::from).into();
+        let good = [
+            ("Problem", "Owners don't see the HubSpot company of a client."),
+            ("Outcome", "When an owner opens a client, then the HubSpot company is one click away"),
+            ("Terms", "Owner: the person who answers for an asset"),
+            ("Rules", "An owner must get at most one reminder a week"),
+            ("Scenarios", "Given a stale asset, when the week starts, then its owner gets one reminder"),
+            ("Systems and people", "slack (added): posts accepted ADRs"),
+            ("Containers", "web (changed): panels move to Radix UI"),
+            ("Relations", "web → server (changed): fetches views over JSON"),
+            ("APIs", "GET /api/people (added): the people who may join"),
+            ("Qualities", "A view renders in under 300 ms"),
+            ("Interfaces", "featureDiff(n, since) → FeatureDiff (added): what a feature changes"),
+            ("New types", "FeatureDiff: spec, architecture and code changes"),
+            ("Tests", "a result over 2,000 characters is cut once → agent/src/results.test.ts"),
+            ("Changes", "web/src/room/diff.tsx: the stage diff"),
+            ("Evidence", "`npm test` → 30 passed"),
+        ];
+        for (section, item) in good {
+            assert_eq!(form(section).unwrap().check(item, &known), Ok(()), "{section}: {item}");
+        }
+        let bad = [
+            ("Problem", "It is slow. People leave."),
+            ("Outcome", "Faster"),
+            ("Scenarios", "the owner gets a reminder"),
+            ("Containers", "Web app: the container this feature changes"),
+            ("Containers", "mobile (changed): a new app"),
+            ("Interfaces", "featureDiff (added): the diff"),
+            ("Evidence", "Tests pass"),
+        ];
+        for (section, item) in bad {
+            assert!(form(section).unwrap().check(item, &known).is_err(), "{section}: {item}");
+        }
+        assert_eq!(form("Containers").unwrap().check("mobile (changed): x", &known).unwrap_err(), "mobile is not in the model; use its id, or mark it (added)");
+        assert_eq!(form("Contracts"), None);
+    }
+
+    #[test]
+    fn the_gate_names_the_first_item_out_of_form() {
+        let mut spec = Spec::new(Level::Code);
+        spec.add("Changes", "web/src/room/diff.tsx: the stage diff");
+        spec.add("Evidence", "Tests pass");
+        let checks = gate(&spec, &Crew::new(), 0, &Default::default());
+        let c = checks.iter().find(|c| c.what.starts_with("Evidence follows")).unwrap();
+        assert!(!c.ok);
+        assert_eq!(c.needed, "Rewrite \"Tests pass\" under Evidence: write it as `command` → result");
     }
 
     #[test]

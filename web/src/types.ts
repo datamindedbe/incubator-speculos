@@ -257,6 +257,10 @@ export interface FloorInfo {
   spec: string;
   sections: [string, string[]][];
   roles: string[];
+  /** Section to the form each of its items takes, like "Given …, when …, then …". */
+  forms?: Record<string, string>;
+  /** Sections that must have an item before the feature leaves the floor. */
+  required?: string[];
   /** Role to a person's name, `proxy:Name`, or an agent id. */
   crew: Record<string, string>;
   /** The gate's checklist; `needed` says what it takes to tick off an open item. */
@@ -266,7 +270,13 @@ export interface FloorInfo {
   /** The moderator's agenda for this floor. */
   agenda?: AgendaItem[];
   /** What the floor discusses now, a summary so far, and the recommendations, kept by the moderator. */
-  focus?: { topic: string; summary: string; recommendations: { by: string; text: string }[] };
+  focus?: {
+    topic: string;
+    summary: string;
+    recommendations: { by: string; text: string }[];
+    /** Artifacts the moderator proposes for the floor; one with a source is made. */
+    artifacts?: { kind: string; title: string; node?: string; why?: string; source?: string }[];
+  };
   /** False when features skip this floor (the `floors` setting). */
   on?: boolean;
 }

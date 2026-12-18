@@ -66,7 +66,7 @@ fn tools() -> Vec<Tool> {
             name: "session_act",
             about: "Do something in the feature session, as the session's buttons do. The action is an object with \"do\": \
                     feature {title, why}; switch {feature}; spec {section, add|remove|replace, level?}; crew {role, who, level?} (who: a name, proxy:Name for their cat, or an agent id); \
-                    invite {person, why, cat?}; participants {add?, remove?, level?}; gate {override_reason?} (pass the floor's gate and ride down); \
+                    invite {person, why, cat?}; participants {add?, remove?, level?}; gate {override_reason?} (pass the floor's gate and ride down; on the last floor it completes the feature); complete {override_reason?} (the feature is done); \
                     level {level}; up; down; skip {level?}; sendback {level, why}; promote {number, why?}; demote {number}; review {decision}; \
                     implement; check; ship {to: main|pr}; restart; architecture.merge; architecture.discard. Only ship or restart when people ask.",
             args: json!({"action": {"type": "object", "description": "For example {\"do\": \"crew\", \"role\": \"Owner\", \"who\": \"Sofie\"}"}}),
@@ -80,8 +80,8 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "focus_set",
-            about: "Say what the open feature's floor is discussing now, with a short summary of what was said before, and the recommendations on the table (from people, cats or agents). People see this at the top of the session; keep it current after each exchange. Fields left out stay as they are.",
-            args: json!({"topic": s("What the discussion is about now, as one line"), "summary": s("What was said and settled so far, in two to four sentences"), "recommendations": {"type": "array", "description": "Replaces the list; [] clears it", "items": {"type": "object", "properties": {"by": {"type": "string"}, "text": {"type": "string"}}, "required": ["by", "text"]}}, "level": {"type": "string", "enum": ["idea", "domain", "context", "container", "component", "code"], "description": "The floor; the current one when left out."}}),
+            about: "Say what the open feature's floor is discussing now, with a short summary of what was said before, the recommendations on the table (from people, cats or agents), and the artifacts you propose for this floor (screenshots, videos or GIFs). People see this at the top of the session; keep it current after each exchange. Fields left out stay as they are.",
+            args: json!({"topic": s("What the discussion is about now, as one line"), "summary": s("What was said and settled so far, in two to four sentences"), "recommendations": {"type": "array", "description": "Replaces the list; [] clears it", "items": {"type": "object", "properties": {"by": {"type": "string"}, "text": {"type": "string"}}, "required": ["by", "text"]}}, "artifacts": {"type": "array", "description": "The artifacts you propose for this floor, which would show its change to reviewers; replaces the list, so keep the ones already made (with their source)", "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["screenshot", "video", "gif"]}, "title": {"type": "string"}, "node": {"type": "string", "description": "The element id it shows"}, "why": {"type": "string"}, "source": {"type": "string", "description": "A file or URL, once made"}}, "required": ["kind", "title"]}}, "level": {"type": "string", "enum": ["idea", "domain", "context", "container", "component", "code"], "description": "The floor; the current one when left out."}}),
             required: &[],
         },
         Tool {
