@@ -10,7 +10,7 @@ use speculos_core::interpret::{self, Command, Context};
 use speculos_core::session::Session as Meeting;
 use speculos_core::spec::Spec;
 use speculos_core::{lint, ops, Model, Op, ViewKind};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -542,6 +542,18 @@ impl Style {
     }
 }
 
+/// The file in a feature's folder that keeps each floor's agenda and focus.
+const ROOM_FILE: &str = "room.json";
+
+/// One floor's agenda and focus, as saved in `room.json`.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct FloorRoom {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    agenda: Vec<AgendaItem>,
+    #[serde(default)]
+    focus: Focus,
+}
+
 /// What a floor is discussing, kept by the moderator.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Focus {
@@ -708,7 +720,7 @@ pub struct Session {
     pub tts: Option<crate::tts::Handle>,
     /// The moderator's agenda, per feature and floor.
     pub agendas: HashMap<(u32, Level), Vec<AgendaItem>>,
-    /// The topic, summary and recommendations per feature floor; in memory, like the agenda.
+    /// The topic, summary and recommendations per feature floor; saved with the agenda in `room.json`.
     pub focus: HashMap<(u32, Level), Focus>,
     /// People asked to join, per feature.
     pub invites: Vec<Invite>,
@@ -741,6 +753,23 @@ impl Session {
         let features = load_md(&records_dir(&file, "features"), Feature::parse);
         let sessions = load_md(&records_dir(&file, "sessions"), Meeting::parse);
         let tracks = crate::tracks::load(&file);
+        let mut agendas = HashMap::new();
+        let mut focus = HashMap::new();
+        for f in &features {
+            let path = records_dir(&file, "features").join(f.folder()).join(ROOM_FILE);
+            let floors: BTreeMap<Level, FloorRoom> = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            for (l, r) in floors {
+                if !r.agenda.is_empty() {
+                    agendas.insert((f.number, l), r.agenda);
+                }
+                if r.focus != Focus::default() {
+                    focus.insert((f.number, l), r.focus);
+                }
+            }
+        }
         Session {
             file,
             model,
@@ -771,8 +800,8 @@ impl Session {
             remote: None,
             agent: None,
             tts: None,
-            agendas: HashMap::new(),
-            focus: HashMap::new(),
+            agendas,
+            focus,
             invites: vec![],
             send_back: None,
             openrouter: None,
@@ -1790,6 +1819,7 @@ impl Session {
                 if let Some(r) = recommendations {
                     focus.recommendations = r;
                 }
+                self.save_room(f);
                 self.broadcast_features();
             }
             Action::Demote { number, by } => self.set_scope(number, Scope::Feature, None, by.as_deref())?,
@@ -1987,7 +2017,28 @@ impl Session {
             return;
         }
         self.agendas.insert((f, level), items);
+        self.save_room(f);
         self.broadcast_features();
+    }
+
+    /// Writes a feature's agendas and focus per floor to its `room.json`.
+    fn save_room(&self, number: u32) {
+        let Some(f) = self.features.iter().find(|f| f.number == number) else { return };
+        let floors: BTreeMap<Level, FloorRoom> = Level::ALL
+            .iter()
+            .filter_map(|&l| {
+                let r = FloorRoom {
+                    agenda: self.agendas.get(&(number, l)).cloned().unwrap_or_default(),
+                    focus: self.focus.get(&(number, l)).cloned().unwrap_or_default(),
+                };
+                (!r.agenda.is_empty() || r.focus != Focus::default()).then_some((l, r))
+            })
+            .collect();
+        let dir = self.feature_dir(f);
+        let text = serde_json::to_string_pretty(&floors).unwrap_or_default();
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(ROOM_FILE), text)) {
+            eprintln!("room: cannot write {}: {e}", dir.display());
+        }
     }
 
     /// Asks a person to join the floor the room is on, or to send their cat.
@@ -3041,6 +3092,22 @@ mod tests {
         assert_eq!(s.level(), Some(Level::Idea));
         assert!(s.send_back.is_none());
         assert!(s.act(Action::ConfirmSendBack { floor: None }).is_err());
+    }
+
+    #[test]
+    fn the_agenda_and_focus_survive_a_restart() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature { title: "Digest".into(), why: "leads want one overview".into(), what: None, issue: None }).unwrap();
+        let l = s.level().unwrap();
+        let agenda: Action = serde_json::from_value(json!({"do": "agenda", "items": [{"item": "Who reads it", "who": "Sofie"}]})).unwrap();
+        s.act(agenda).unwrap();
+        let focus: Action = serde_json::from_value(json!({"do": "focus", "topic": "Who reads it", "summary": "Leads, weekly.", "recommendations": [{"by": "proxy:Jan", "text": "Mail it"}]})).unwrap();
+        s.act(focus).unwrap();
+        let text = workspace::save(&s.file, &s.model).unwrap();
+        let again = Session::new(s.file.clone(), s.model.clone(), text);
+        assert_eq!(again.agendas[&(1, l)][0].item, "Who reads it");
+        assert_eq!(again.focus[&(1, l)].summary, "Leads, weekly.");
+        assert_eq!(again.focus[&(1, l)].recommendations[0].text, "Mail it");
     }
 
     pub(crate) fn session() -> (tempdir::Dir, Session) {
