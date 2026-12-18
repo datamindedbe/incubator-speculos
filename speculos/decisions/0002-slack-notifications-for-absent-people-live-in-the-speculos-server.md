@@ -10,6 +10,7 @@ session: 1
 participants:
 - security
 - domain-expert
+scope: architecture
 ---
 
 # Slack notifications for absent people live in the speculos server
