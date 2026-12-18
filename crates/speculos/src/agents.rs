@@ -101,6 +101,10 @@ pub struct Def {
     /// For `claude`: the tools it may use, as Claude Code permission rules.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<String>,
+    /// For `claude`: `tools` is all it may use. Your own Claude Code settings
+    /// and the server's environment, with its keys, stay out (decision 0025).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted: bool,
     #[serde(default)]
     pub workspace: Workspace,
     /// The C4 levels it takes part in; every level when empty.
@@ -1322,6 +1326,43 @@ fn agents_dir(repo: &Path) -> PathBuf {
     repo.with_file_name(format!("{name}-agents"))
 }
 
+/// The environment a restricted agent gets: what a shell and Claude Code's own
+/// login need. A list of what may pass, so a new key never leaks by default.
+const PLAIN_ENV: [&str; 7] = ["HOME", "USER", "LOGNAME", "TERM", "TMPDIR", "LANG", "LC_ALL"];
+
+/// Commands that get around a restricted agent's list: pushing, and running
+/// any program through jj.
+const DENIED: [&str; 4] = [
+    "Bash(jj *git push*)",
+    "Bash(jj *util exec*)",
+    "Bash(jj *--config*)",
+    "Bash(jj *--tool*)",
+];
+
+/// The Claude Code flags for what an agent may do.
+fn permission_args(def: &Def) -> Vec<String> {
+    let mut args: Vec<String> = vec![];
+    if def.restricted {
+        // Only the tools its rules name exist at all: `Bash(jj *)` gives Bash.
+        let mut names: Vec<&str> = def.tools.iter().filter_map(|t| t.split('(').next()).collect();
+        names.sort_unstable();
+        names.dedup();
+        args.extend(["--restricted", "--permission-mode", "dontAsk", "--tools"].map(String::from));
+        args.push(names.join(","));
+        args.push("--disallowedTools".into());
+        args.extend(DENIED.map(String::from));
+    } else {
+        // Your own Claude Code settings: permissions, hooks, CLAUDE.md. A tool
+        // list in the agent file only adds to them.
+        args.extend(["--setting-sources", "user,project,local"].map(String::from));
+    }
+    if !def.tools.is_empty() {
+        args.push("--allowedTools".into());
+        args.extend(def.tools.iter().cloned());
+    }
+    args
+}
+
 async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usage: &mut llm::Usage) -> Result<String> {
     let cwd = match (def.workspace, event.decision) {
         // Building a feature: one workspace per feature.
@@ -1346,23 +1387,21 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usag
     cmd.arg("-p")
         .arg(&prompt)
         .args(["--output-format", "stream-json", "--verbose"])
-        // Your own Claude Code settings: permissions, hooks, CLAUDE.md. A tool
-        // list in the agent file only adds to them.
-        .args([
-            "--setting-sources",
-            "user,project,local",
-            "--strict-mcp-config",
-            "--no-session-persistence",
-        ])
-        .current_dir(&cwd)
-        .env("PATH", path_with_speculos())
+        .args(["--strict-mcp-config", "--no-session-persistence"])
+        .args(permission_args(def))
+        .current_dir(&cwd);
+    if def.restricted {
+        cmd.env_clear()
+            .envs(PLAIN_ENV.iter().filter_map(|k| Some((k, std::env::var_os(k)?))))
+            // Not your own shell: zsh reads ~/.zshenv for every command, and
+            // keys exported there would come back in.
+            .env("SHELL", "/bin/bash");
+    }
+    cmd.env("PATH", path_with_speculos())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if !def.tools.is_empty() {
-        cmd.arg("--allowedTools").args(&def.tools);
-    }
     if let Some(m) = &def.model {
         cmd.args(["--model", m]);
     }
@@ -1601,6 +1640,41 @@ mod tests {
         assert!(d.enabled && d.watches && !d.moderates);
         assert_eq!(d.on, [Trigger::DecisionAccepted, Trigger::Conversation]);
         assert_eq!(d.model.as_deref(), Some("anthropic/claude-haiku-5.5"));
+    }
+
+    #[test]
+    fn the_implementer_gets_only_its_list() {
+        let text = include_str!("../../../speculos/agents/implementer.md");
+        let args = permission_args(&parse("implementer.md", text).unwrap());
+        assert!(args.contains(&"--restricted".to_string()) && !args.contains(&"--setting-sources".to_string()));
+        let allowed = &args[args.iter().position(|a| a == "--allowedTools").unwrap() + 1..];
+        let commands: Vec<&str> = allowed
+            .iter()
+            .filter(|a| a.starts_with("Bash") || a.starts_with("Web"))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                "Bash(npm ci --ignore-scripts)",
+                "Bash(npm test)",
+                "Bash(npm test *)",
+                "Bash(tsc *)",
+                "Bash(npx --no-install tsc *)",
+                "Bash(jj *)",
+                "WebFetch(domain:registry.npmjs.org)",
+            ]
+        );
+        assert!(PLAIN_ENV.iter().all(|k| !k.contains("KEY") && !k.contains("TOKEN")));
+    }
+
+    #[test]
+    fn an_agent_without_restricted_keeps_your_settings() {
+        let d = parse("t.md", "---\nname: T\nruntime: claude\ntools: [Read]\n---\n").unwrap();
+        assert_eq!(
+            permission_args(&d),
+            ["--setting-sources", "user,project,local", "--allowedTools", "Read"]
+        );
     }
 
     #[test]

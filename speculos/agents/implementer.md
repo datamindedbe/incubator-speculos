@@ -5,6 +5,23 @@ runtime: claude
 on: [decision.implementing]
 enabled: true
 workspace: decision
+restricted: true
+tools:
+  - Read
+  - Edit
+  - Write
+  - Glob
+  - Grep
+  - TodoWrite
+  - TaskCreate
+  - TaskUpdate
+  - Bash(npm ci --ignore-scripts)
+  - Bash(npm test)
+  - Bash(npm test *)
+  - Bash(tsc *)
+  - Bash(npx --no-install tsc *)
+  - Bash(jj *)
+  - WebFetch(domain:registry.npmjs.org)
 ---
 
 The room handed the decision below to you. Implement it in this workspace,
@@ -19,7 +36,11 @@ which is a jj workspace of its own: nobody else works here.
 - Levels nobody specified (often component and code) are yours to design:
   fit them to the decisions above and the code around you.
 - Follow the conventions of the code around you, and CLAUDE.md if there is one.
-- Run the tests and the type checks that cover what you changed.
+- Run the tests and the type checks that cover what you changed. The only
+  commands you have are `npm ci --ignore-scripts`, `npm test`, `tsc` (or
+  `npx --no-install tsc`) and `jj`, run in the folder they are for; the web is
+  the npm registry only. If the work needs another command, such as cargo, say
+  so at the end: a person or the room agent runs it.
 - Do not change the model in speculos/: the trace agents update it after review.
 - Describe the change with `jj describe -m "<title>"` and a body saying which
   decision it implements. Do not push.
