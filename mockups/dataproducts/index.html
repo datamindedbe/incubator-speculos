@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS · data products</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffd9; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee; --soft:#eef0f6;
+  --accent:#5b5bf6; --glow:#8b7bff55; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14; color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23d9; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36; --soft:#1d212c;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn{border:1px solid var(--line);background:var(--solid);border-radius:10px;padding:6px 11px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{padding:2px 9px;font-size:12px;border-radius:8px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.source{color:#0369a1}.tag.aggregate{color:#b45309}.tag.consumer{color:#7c3aed}
+[data-theme=dark] .tag.source{color:#7dd3fc}[data-theme=dark] .tag.aggregate{color:#fcd34d}[data-theme=dark] .tag.consumer{color:#c4b5fd}
+header.top{height:56px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);position:relative;z-index:4}
+header.top h1{font-size:15px;margin:0;font-weight:700;letter-spacing:-.01em}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:3px;gap:2px}
+.seg button{border:0;background:transparent;padding:4px 11px;border-radius:9px;font-size:13px;color:var(--mute)}
+.seg.sm button{font-size:12px;padding:1px 8px}
+.seg button[aria-pressed=true]{background:var(--solid);color:var(--ink);box-shadow:var(--shadow);font-weight:600}
+.sp{flex:1}
+#app{height:calc(100% - 56px);position:relative}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;z-index:70}
+
+/* avatars */
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid),0 2px 6px #0002;flex:none;position:relative}
+.av.sm{width:22px;height:22px;font-size:9px}
+.ag{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:15px;color:#fff;background:linear-gradient(135deg,#6d5efc,#a78bfa);box-shadow:0 0 0 2px var(--solid),0 0 16px 2px var(--glow);flex:none;position:relative}
+.ag.sm{width:22px;height:22px;font-size:10px;border-radius:7px}
+.ag.fac{background:linear-gradient(135deg,#334155,#64748b);box-shadow:0 0 0 2px var(--solid),0 2px 6px #0003}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#eab308,#f97316)}
+.c5{background:linear-gradient(135deg,#334155,#64748b)}.c6{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.speaking{animation:pulse 1.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 2px var(--solid),0 0 0 2px #22c55e99}100%{box-shadow:0 0 0 2px var(--solid),0 0 0 14px #22c55e00}}
+
+/* ---------- building ---------- */
+.building{height:100%;overflow:auto;padding:22px 26px 30px}
+.bhead{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.bhead h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.bhead span{color:var(--mute)}
+.tower{display:grid;gap:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:14px 16px 16px;box-shadow:var(--shadow);position:relative}
+.flabel{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;border-top:1px solid var(--line);padding-right:6px}
+.flabel i{width:9px;height:9px;border-radius:3px;display:inline-block;flex:none}
+.flabel small{display:block;color:var(--mute);font-weight:400;font-size:11px;line-height:1.3}
+.fline{border-top:1px solid var(--line)}
+.shaft{border-radius:12px;background:var(--soft);margin-top:4px}
+.roof{padding:4px 4px 10px;min-height:76px;display:flex;flex-direction:column;gap:4px}
+.roof b{font-size:13px;line-height:1.25}
+.roof .why{font-size:11.5px;color:var(--mute);line-height:1.3}
+.roof .badges{display:flex;gap:4px;flex-wrap:wrap}
+.car{margin:6px 6px;border-radius:12px;background:var(--solid);border:1.5px solid var(--fc);box-shadow:var(--shadow),0 0 0 4px color-mix(in srgb,var(--fc) 15%,transparent);display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:pointer;transition:transform .15s;position:relative;z-index:1}
+.car:hover{transform:translateY(-2px)}
+.car .ppl{display:flex;gap:5px;padding-right:6px}
+.car .go{margin-left:auto;font-size:11px;color:var(--mute)}
+.done-dot{align-self:center;justify-self:center;width:7px;height:7px;border-radius:50%;opacity:.8}
+.cellmark{align-self:end;justify-self:end;margin:0 8px 4px 0;font-size:11px;display:flex;gap:4px;color:var(--mute);z-index:2}
+.archive{margin-top:14px;border-radius:18px;padding:14px 16px;background:linear-gradient(180deg,#1f2433,#151924);color:#e6e8ef}
+.archive h3{margin:0 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#a5acc0}
+.archive .row{display:flex;gap:8px;flex-wrap:wrap}
+.vchip{display:flex;gap:8px;align-items:center;background:#ffffff0d;border:1px solid #ffffff1a;border-radius:10px;padding:6px 10px;font-size:12.5px}
+.vchip .vv{font-weight:700;color:#a5b4fc;font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:12px;margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- landscape ---------- */
+.landwrap{height:100%;overflow:auto;padding:22px 26px 30px;display:flex;flex-direction:column}
+.land{position:relative;flex:1;min-height:640px;background:var(--panel);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+.land svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.colhead{position:absolute;top:10px;transform:translateX(-50%);font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.bound{position:absolute;border:1.5px dashed var(--line);border-radius:16px;background:color-mix(in srgb,var(--dc) 5%,transparent)}
+.bound span{position:absolute;left:10px;top:-9px;padding:0 6px;background:var(--solid);font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dc);border-radius:6px}
+.lnode{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:5px;cursor:pointer}
+.lnode .box{min-width:130px;max-width:200px;background:var(--solid);border:1.5px solid var(--line);border-radius:10px;padding:5px 8px;box-shadow:var(--shadow);font-size:12px}
+.lnode .box b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lnode .box small{display:flex;gap:6px;align-items:center;font-size:10.5px;color:var(--mute)}
+.lnode .box small i{width:8px;height:8px;border-radius:3px;flex:none}
+.lnode.design .box{border-style:dashed;border-color:var(--accent)}
+.lnode.sel .box{border-color:var(--accent);box-shadow:var(--shadow),0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}
+.lnode.dim{opacity:.35}
+.ports{display:flex;flex-direction:column;gap:3px}
+.port{font-size:10.5px;padding:0 7px;border-radius:6px;background:var(--soft);border:1px solid var(--line);white-space:nowrap;line-height:17px}
+.port.new{border-style:dashed;border-color:var(--accent);color:var(--accent)}
+.sysn{position:absolute;transform:translate(-50%,-50%);width:110px;text-align:center;font-size:12px;padding:6px 8px;border-radius:10px;background:var(--soft);border:1.5px dashed var(--line)}
+.sysn small{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.capn{position:absolute;transform:translate(-50%,-50%);width:92px;text-align:center;font-size:12px;font-weight:600;padding:6px 8px;border-radius:22px;background:var(--solid);border:1.5px solid var(--line);box-shadow:var(--shadow)}
+.detail{position:absolute;right:14px;bottom:14px;width:290px;background:var(--solid);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;font-size:13px;z-index:3}
+.kv{display:grid;grid-template-columns:62px 1fr;gap:3px 10px;font-size:12.5px;margin:8px 0 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+
+/* ---------- ride overlay ---------- */
+.ride{position:fixed;inset:0;z-index:50;pointer-events:none}
+.door{position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(90deg,#c9cede,#e8ebf2 60%,#c9cede);transition:transform .45s cubic-bezier(.6,0,.3,1)}
+[data-theme=dark] .door{background:linear-gradient(90deg,#1b1f2b,#2a3040 60%,#1b1f2b)}
+.door.l{left:0;transform:translateX(-100%);border-right:1px solid #0002}
+.door.r{right:0;transform:translateX(100%);border-left:1px solid #0002}
+.ride.shut .door{transform:none}
+.ride .ind{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .2s}
+.ride.shut .ind{opacity:1}
+.ind .num{font:800 64px/1 ui-monospace,monospace;color:var(--accent);text-shadow:0 0 24px var(--glow)}
+.ind .nm{font-size:18px;font-weight:600;margin-top:6px}
+
+/* ---------- room ---------- */
+.room{height:100%;display:grid;grid-template-columns:1fr 410px}
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0}
+.rbar{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);min-width:0}
+.rbar>*{flex:none}
+.rbar .title{font-weight:700;font-size:15px}
+.fpill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-weight:600;font-size:12.5px;background:color-mix(in srgb,var(--fc) 14%,var(--solid));border:1px solid color-mix(in srgb,var(--fc) 45%,transparent)}
+.roomwrap{flex:1;position:relative;overflow:hidden;background:radial-gradient(1200px 500px at 30% 0%,color-mix(in srgb,var(--fc) 9%,transparent),transparent 60%)}
+.wall{position:absolute;left:24px;right:24px;top:18px;height:calc(100% - 250px);min-height:300px;background:var(--solid);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;display:grid;grid-template-columns:1fr 360px}
+.wall .wt{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+.wall .left{padding:12px 14px;overflow:auto;min-width:0}
+.wall .right{padding:12px 14px;border-left:1px solid var(--line);overflow:auto;background:var(--bg)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-content:start}
+.card{border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:var(--bg)}
+.card h4{margin:0 0 4px;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;display:flex;gap:6px;align-items:center}
+.card h4 i{width:8px;height:8px;border-radius:3px}
+.item{font-size:12.5px;padding:4px 8px;border-radius:8px;margin:3px 0;background:var(--soft)}
+.item small{display:block;color:var(--mute);font-size:11px}
+.item.miss{border:1.5px dashed var(--bad);background:transparent}
+.item.over{border-left:3px solid var(--warn)}
+.table{position:absolute;left:50%;bottom:-120px;width:min(720px,86%);height:260px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 12%,var(--solid)),color-mix(in srgb,var(--accent) 6%,var(--solid)));border:1px solid var(--line);box-shadow:inset 0 10px 30px #0000000d}
+.seat{position:absolute;transform:translate(-50%,-50%);text-align:center}
+.seat .nm{font-size:10.5px;color:var(--mute);margin-top:5px;white-space:nowrap;line-height:1.2}
+.seat .av,.seat .ag{width:44px;height:44px;margin:auto;font-size:14px}
+.seat .ag{font-size:18px;border-radius:14px}
+.seat.guest .av{opacity:.75}
+.bubble{position:absolute;z-index:3;max-width:340px;background:var(--solid);border:1px solid var(--line);border-left:4px solid #8b5cf6;border-radius:14px;padding:8px 12px;box-shadow:var(--shadow);font-size:13px;transform:translate(-50%,-100%);animation:pop .25s ease-out}
+.bubble .who{font-size:11px;color:var(--mute);font-weight:600;margin-bottom:2px}
+.bubble .acts{display:flex;gap:6px;margin-top:8px}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-92%)}}
+
+/* product canvas: the product as a box with three spaces */
+.pc{border:1.5px dashed var(--line);border-radius:16px;padding:10px 8px 8px;position:relative;margin-top:16px}
+.pc > .lbl{position:absolute;left:10px;top:-9px;padding:0 6px;background:var(--bg);font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.pc .roles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 8px}
+.pc .roles > div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:var(--mute);text-align:center;line-height:1.15}
+.pc .roles .ghost .av{background:var(--soft);color:var(--mute);box-shadow:0 0 0 1.5px var(--line) inset}
+.pc .spaces{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+.pc .sbox{border:1.5px solid var(--line);border-radius:10px;background:var(--solid);padding:6px;min-height:116px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.pc .sbox.share{border-color:var(--accent)}
+.pc .sbox > small{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);line-height:1.2;margin-bottom:2px}
+.bc{font-size:10.5px;padding:1px 5px;border-radius:6px;background:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bc.port{background:color-mix(in srgb,var(--accent) 12%,var(--solid));color:var(--accent);font-weight:600}
+.bc.ghost{background:transparent;border:1px dashed var(--line);color:var(--mute)}
+.bc.concept{background:#3b82f61f;color:#2563eb}
+[data-theme=dark] .bc.concept{color:#93c5fd}
+.pc .caps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px}
+.pc .caps div{border:1.5px dashed var(--line);border-radius:10px;text-align:center;font-size:11px;padding:4px 0;color:var(--mute)}
+.pc .caps div.on{border:1.5px solid var(--accent);color:var(--ink);font-weight:600;background:var(--solid)}
+.pc .note{font-size:11px;color:var(--mute);margin-top:6px}
+
+/* ---------- side panel ---------- */
+aside.side{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0;min-width:0}
+.tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:transparent;padding:7px 8px;border-bottom:2px solid transparent;color:var(--mute);font-weight:600;font-size:13px;position:relative}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
+.tabs .dot{position:absolute;top:5px;right:1px;width:7px;height:7px;border-radius:50%;background:var(--bad)}
+.pane{flex:1;overflow:auto;padding:14px 16px 20px}
+.pane h3{margin:0;font-size:15px}
+.pane .sub{color:var(--mute);font-size:12.5px;margin:2px 0 12px}
+.sh{margin:14px 0 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:6px}
+.qs{margin:0;padding:0;list-style:none}
+.qs li{display:flex;gap:8px;align-items:baseline;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+.qs li .d{width:14px;flex:none;color:var(--ok);font-weight:700}
+.qs li .d.o{color:var(--mute)}
+.qs li .tag{margin-left:auto}
+.rule{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.rule .bx{width:17px;height:17px;border-radius:5px;border:1.5px solid var(--line);flex:none;display:grid;place-items:center;font-size:11px;margin-top:1px}
+.rule.ok .bx{background:var(--ok);border-color:var(--ok);color:#fff}
+.rule.open .bx{border-color:var(--bad);color:var(--bad)}
+.rule.over .bx{background:var(--warn);border-color:var(--warn);color:#fff}
+.rule .body{flex:1;min-width:0}
+.rule .by{color:var(--mute);font-size:11.5px;display:block}
+.rule .acts{display:flex;gap:6px;margin-top:6px}
+.rule input{width:100%;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--solid);color:var(--ink);font:inherit;font-size:12.5px}
+.files .tabs2{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.files pre{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--solid);font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow:auto;max-height:380px}
+.files pre .cm{color:var(--mute)}
+.task{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:12px 0;background:var(--solid)}
+.task ol{margin:6px 0 0;padding-left:20px;font-size:12.5px}
+.task li{margin:3px 0}
+.task li.done{color:var(--ok)}
+.task code{font-size:11.5px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>SpeculOS</h1>
+  <div class="seg" id="views"><button data-v="building">Building</button><button data-v="landscape">Landscape</button></div>
+  <span class="tag">Data products · Dataminded</span>
+  <span class="sp"></span>
+  <span class="tag" title="Names and dialogue are invented">mockup</span>
+  <button class="btn ghost" id="theme" title="Light / dark">◐</button>
+</header>
+<div id="app"></div>
+
+<script>
+// =============================================================
+// Floors: ride down one at a time; every floor ends in a gate
+// =============================================================
+const FLOORS = [
+  {id:'crew',     name:'Crew',     c:'#ec4899', ask:'Who is in the room?',                            signer:['ana'],        expert:'Facilitator',     spec:'Roles'},
+  {id:'purpose',  name:'Purpose',  c:'#10b981', ask:'What is it for, and where does it stop?',        signer:['ana'],        expert:'Product coach',   spec:'Purpose & scope'},
+  {id:'concepts', name:'Concepts', c:'#3b82f6', ask:'Which words does it speak?',                     signer:['ana'],        expert:'Glossary keeper', spec:'Glossary'},
+  {id:'inputs',   name:'Inputs',   c:'#f59e0b', ask:'Where does the data come from, may we read it?', signer:['kris'],       expert:'Source scout',    spec:'Inputs & access'},
+  {id:'contract', name:'Contract', c:'#8b5cf6', ask:'What does it promise to share?',                 signer:['ana','kris'], expert:'Contract writer', spec:'ODPS + ODCS'},
+];
+const TYPES = {source:'Source-aligned', aggregate:'Aggregate', consumer:'Consumer-aligned'};
+const PEOPLE = {
+  ana:{n:'Ana',i:'AM',c:'c1',role:'Functional owner',t:'Staffing manager'},
+  kris:{n:'Kris',i:'KV',c:'c2',role:'Technical owner',t:'Data engineer'},
+  tom:{n:'Tom',i:'TP',c:'c3',role:'Member',t:'Analytics engineer'},
+  lien:{n:'Lien',i:'LD',c:'c4',role:'Analyst',t:'Practice leads'},
+  ruben:{n:'Ruben',i:'RB',c:'c6',role:'Data architect',t:'rides along'},
+  pieter:{n:'Pieter',i:'PH',c:'c5',role:'Input owner',t:'harvest',guest:1},
+  els:{n:'Els',i:'EW',c:'c5',role:'Input owner',t:'consultant_allocation',guest:1},
+  bram:{n:'Bram',i:'BS',c:'c5',role:'Input owner',t:'hubspot',guest:1},
+};
+// who sits at the table, per floor
+const SEATS = {
+  crew:['ana','kris','tom','lien','ruben'], purpose:['ana','lien','tom','ruben'], concepts:['ana','lien','tom','ruben'],
+  inputs:['kris','tom','ruben','pieter','els','bram'], contract:['ana','kris','tom','ruben'],
+};
+
+// Key questions per floor: "all" for every type, otherwise only for that type
+const Q = {
+  crew:[['all','Who is accountable for what it means? (functional owner)'],['all','Who is accountable for it running? (technical owner)'],['all','Who builds it, and who uses it every week?'],
+    ['source','Who owns the source system? They join the room.'],['aggregate','Who owns each product we combine?'],['consumer','Who takes the decisions it serves?']],
+  purpose:[['all','In one sentence: what is it for?'],['all','Source-aligned, aggregate or consumer-aligned?'],['all','What is out of scope? What do we split off, what do we grow elsewhere?'],
+    ['source','Which single system does it mirror?'],['aggregate','Which concept does it make reusable, for which consumers?'],
+    ['consumer','Which personas, which decisions, how often?'],['consumer','Which capabilities: dashboard, app, API, MCP? Which KPIs?']],
+  concepts:[['all','Which concepts do the decisions need?'],['all','Which are in the glossary already (common), which are ours (local)?'],['all','How do you recognise one: what is its ID?'],
+    ['all','Is the title the word the business uses?'],['aggregate','Where do the inputs disagree, and whose definition wins?']],
+  inputs:[['all','Where does each concept come from?'],['all','Is there personal data? Who grants access?'],['all','Until when does each input exist?'],
+    ['source','API, database, file or stream? Full or incremental?'],['aggregate','Which output port of which product, under which contract?'],['consumer','Which output port of which product, under which contract?']],
+  contract:[['all','Which output ports does it share, and what is in each?'],['all','Who may read each port?'],['all','How fresh and how complete must it be?'],
+    ['all','Which quality checks block a release?'],['all','What stays private?']],
+};
+
+// House rules per floor. An override needs a reason and a name; it lands in that floor's spec.
+const RULES = [
+  {f:'crew', id:'C1', for:'all', t:'One functional owner and one technical owner, both named people'},
+  {f:'crew', id:'C2', for:'all', t:'The data architect rides along on every floor'},
+  {f:'crew', id:'C3', for:'all', t:'The owner of every input is invited'},
+  {f:'purpose', id:'P1', for:'all', t:'The purpose fits in one sentence'},
+  {f:'purpose', id:'P2', for:'source', t:'Exactly one source system; a second system is a second product'},
+  {f:'purpose', id:'P3', for:'aggregate', t:'At least two inputs and two consumers; otherwise fold it into the consumer'},
+  {f:'purpose', id:'P4', for:'consumer', t:'One persona group, one owner; a decision for another group is a new product'},
+  {f:'purpose', id:'P5', for:'consumer', t:'Logic a second product needs lives in an aggregate'},
+  {f:'concepts', id:'K1', for:'all', t:'Every concept has a definition and an ID'},
+  {f:'concepts', id:'K2', for:'all', t:'A common concept is used as the glossary defines it, never redefined'},
+  {f:'concepts', id:'K3', for:'all', t:'A local concept a second product needs is promoted to common'},
+  {f:'inputs', id:'I1', for:'source', t:'Reads its one source system as is, nothing else'},
+  {f:'inputs', id:'I2', for:'aggregate', t:'Reads other products only through their output ports'},
+  {f:'inputs', id:'I2', for:'consumer', t:'Reads other products only through their output ports'},
+  {f:'inputs', id:'I3', for:'all', t:'Personal data is flagged, and its owner grants access'},
+  {f:'inputs', id:'I4', for:'consumer', t:'No personal data in a consumer-aligned product'},
+  {f:'contract', id:'O1', for:'all', t:'The private space holds staging and intermediate, nothing else'},
+  {f:'contract', id:'O2', for:'all', t:'Staging: one input per model, no joins; renames, casts, filters, dedup only'},
+  {f:'contract', id:'O3', for:'all', t:'Every output port has one ODCS contract: schema, quality, SLA, readers'},
+  {f:'contract', id:'O4', for:'all', t:'Only output ports are shared; private objects are never granted'},
+];
+
+// =============================================================
+// The product in the room: utilisation
+// =============================================================
+const P = {
+  id:'utilisation', type:'consumer', domain:'consulting', at:2,
+  purpose:'See who is free, overbooked or on the bench, so staffing managers can assign consultants every week.',
+  caps:['Dashboard','MCP'],
+  state:{
+    C3:{s:'ok',n:'Pieter, Els and Bram invited for the Inputs floor'},
+    P4:{s:'ok',n:'"Forecast revenue" is Finance\'s decision → split off as revenue_forecast'},
+    P5:{s:'ok',n:'Available hours per consultant → grow consultant_allocation'},
+    K1:{s:'open',n:'Bench day has no ID yet'},
+    K3:{s:'ok',n:'Available hour promoted: revenue_forecast needs it too'},
+    I3:{s:'ok',n:'available_hours carries names (P); Els granted read'},
+    I4:{s:'over',n:'Staffing needs names: only name and team, no contract or salary data',by:'Ana and Ruben',d:'2026-12-17'},
+  },
+};
+const it = (t, s, cls) => `<div class="item ${cls||''}">${h(t)}${s ? `<small>${h(s)}</small>` : ''}</div>`;
+const card = (t, items, c) => `<div class="card"><h4>${c ? `<i style="background:${c}"></i>` : ''}${t}</h4>${items.join('')}</div>`;
+const BOARD = {
+  crew:()=>[
+    card('Owners',[it('Ana · functional owner','Staffing manager: what it means'),it('Kris · technical owner','Data engineer: that it runs')]),
+    card('Team',[it('Tom · member','Analytics engineer'),it('Lien · analyst','Practice leads'),it('Ruben · data architect','rides along on every floor')]),
+    card('Invited input owners',[it('Pieter','harvest'),it('Els','consultant_allocation'),it('Bram','hubspot')]),
+    card('Agents',[it('One expert per floor','facilitator, product coach, glossary keeper, source scout, contract writer'),it('Agent worker','builds it after the contract')]),
+  ],
+  purpose:()=>[
+    card('Purpose',[it(P.purpose)]),
+    card('Personas & decisions',[it('Staffing manager · ~4','Assign consultants · weekly'),it('Practice lead · ~6','Spot the bench early · weekly')]),
+    card('Capabilities & KPIs',[it('Dashboard','Monday staffing meeting'),it('MCP','"who is free next week?"'),it('KPIs','utilisation %, bench days')]),
+    card('Scope',[it('In: assign, spot the bench'),it('Grow: consultant_allocation','new port available_hours'),it('Split: revenue_forecast','Finance\'s decision, other owner'),it('Out: salary and cost data')]),
+  ],
+  concepts:()=>[
+    card('Common · from the glossary',[it('Consultant','people · ID employee id'),it('Client','sales · ID hubspot company id'),it('Project','consulting · ID harvest project id'),it('Available hour','consulting · promoted from local')],'#3b82f6'),
+    card('Local · only here',[it('Billable hour','an hour on a billable task · ID time entry id'),it('Bench day','working day with < 2 billable hours, no leave · '+(S.fixed?'ID consultant + date':'no ID'),S.fixed?'':'miss'),it('Utilisation rate','billable ÷ available, per week · ID consultant + week')],'#93c5fd'),
+  ],
+  inputs:()=>[
+    card('Output ports we read',[it('harvest · time_entries','consulting · contract v1.2 · Pieter · 🔑 granted'),it('consultant_allocation · available_hours','consulting · new port · P · Els · 🔑 granted','over'),it('hubspot · deals','sales · contract v2.0 · Bram · ⏳ requested')]),
+    card('Pains & gains',[it('☹ Staffing sheet by hand','every Monday, 2 h'),it('☹ Deals have no start date','the bench is spotted late'),it('☺ Harvest hours are trusted','daily')]),
+  ],
+  contract:()=>[
+    card('Private · staging',[it('stg_harvest__time_entries'),it('stg_allocation__available_hours'),it('stg_hubspot__deals'),it('one input each, no joins','renames, casts, filters, dedup')]),
+    card('Private · intermediate',[it('int_billable_hours'),it('int_bench_days'),it('int_open_deals'),it('joins and business logic')]),
+    card('Shareable · output ports',[it('utilisation_weekly','per consultant per week · Dashboard'),it('bench','who is on the bench today · MCP')],'#5b5bf6'),
+    card('Quality & SLA',[it('Fresh by 06:00, Mon–Fri'),it('No duplicates: consultant + week'),it('Utilisation ≤ 150%, else no release')]),
+  ],
+};
+const BUBBLE = {
+  crew:'Both owners are named and Ruben rides along. I invited the three input owners for the Inputs floor.',
+  purpose:'"Forecast revenue" is Finance\'s decision: I suggest a separate product. Available hours are needed twice, so they belong in consultant_allocation.',
+  concepts:'Bench day has no ID yet. Is a bench day recognised by consultant + date?',
+  inputs:'available_hours carries names. That breaks I4, but the override by Ana and Ruben is in the spec.',
+  contract:'I wrote one ODPS file and an ODCS contract per output port. Ready for both signatures.',
+};
+
+// =============================================================
+// Building: products in the elevator, live products in the archive
+// =============================================================
+const IN_DESIGN = [
+  {id:'utilisation', type:'consumer', dom:'consulting', why:'Who is free, overbooked or on the bench', floor:()=>Math.min(P.at,4), crew:['ana','kris','tom'], demo:true},
+  {id:'consultant_allocation', type:'aggregate', dom:'consulting', why:'Growing: a new port available_hours', floor:()=>1, crew:['els','kris'], badge:'grows'},
+  {id:'revenue_forecast', type:'consumer', dom:'consulting', why:'Split off from utilisation: Finance\'s decision', floor:()=>0, crew:['ruben'], badge:'split off'},
+  {id:'cledara', type:'source', dom:'consulting', why:'cledara_copy + cledara_clean become one product', floor:()=>3, crew:['kris'], badge:'refactor'},
+];
+const LIVE = [['harvest','v1.2'],['hubspot','v2.0'],['officient','v1.0'],['exactonline','v0.9'],['academy_stats','v1.1'],['platform_usage','v0.3'],['consultant_allocation','v0.3'],['client_presence','v0.2']];
+
+// =============================================================
+// Landscape
+// =============================================================
+const DOMAINS = [{id:'consulting',c:'#8b5cf6',y:5,h:39},{id:'sales',c:'#f59e0b',y:47,h:13},{id:'people',c:'#ec4899',y:63,h:13},{id:'knowledge',c:'#10b981',y:79,h:19}];
+const COLS = {sys:7, source:27, aggregate:52, consumer:75, cap:94};
+const SYSTEMS = [{id:'harvest',n:'Harvest',y:11},{id:'exact',n:'Exact Online',y:24},{id:'cledara',n:'Cledara',y:37},{id:'hubspot',n:'HubSpot',y:53},{id:'officient',n:'Officient',y:69},{id:'academy',n:'Academy site',y:84},{id:'bqjobs',n:'BigQuery jobs',y:93}];
+const PRODUCTS = [
+  {id:'harvest',type:'source',dom:'consulting',y:11,sys:'harvest',ports:['time_entries','projects']},
+  {id:'exactonline',type:'source',dom:'consulting',y:24,sys:'exact',ports:['invoices']},
+  {id:'cledara',type:'source',dom:'consulting',y:37,sys:'cledara',ports:['subscriptions'],design:1},
+  {id:'hubspot',type:'source',dom:'sales',y:53,sys:'hubspot',ports:['deals','companies']},
+  {id:'officient',type:'source',dom:'people',y:69,sys:'officient',ports:['people','leave']},
+  {id:'academy_stats',type:'source',dom:'knowledge',y:84,sys:'academy',ports:['traffic']},
+  {id:'platform_usage',type:'source',dom:'knowledge',y:93,sys:'bqjobs',ports:['jobs']},
+  {id:'consultant_allocation',type:'aggregate',dom:'consulting',y:13,ports:['allocations'],newPorts:['available_hours'],in:[['harvest','time_entries'],['officient','people'],['officient','leave']],design:1},
+  {id:'client_presence',type:'aggregate',dom:'consulting',y:33,ports:['event_presence'],in:[['hubspot','companies'],['harvest','projects']]},
+  {id:'utilisation',type:'consumer',dom:'consulting',y:12,ports:['utilisation_weekly','bench'],in:[['consultant_allocation','available_hours'],['harvest','time_entries'],['hubspot','deals']],design:1},
+  {id:'revenue_forecast',type:'consumer',dom:'consulting',y:33,ports:['forecast_monthly'],in:[['consultant_allocation','available_hours'],['exactonline','invoices'],['hubspot','deals']],design:1},
+];
+const CAPS = [{id:'dash',n:'Dashboard',y:20},{id:'app',n:'App',y:40},{id:'api',n:'API',y:60},{id:'mcp',n:'MCP',y:80}];
+const CAPLINKS = [['utilisation','utilisation_weekly','dash'],['utilisation','bench','mcp'],['revenue_forecast','forecast_monthly','dash'],['client_presence','event_presence','app'],['academy_stats','traffic','dash'],['platform_usage','jobs','dash']];
+
+// =============================================================
+// State & helpers
+// =============================================================
+let S = {view:'building', floor:2, tab:'questions', qtype:'consumer', file:'odps', worker:0, fixed:false, overriding:null, sel:'utilisation', bubble:true};
+const app = document.getElementById('app');
+const h = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const av = (k, sm) => `<div class="av ${PEOPLE[k].c}${sm ? ' sm' : ''}" title="${PEOPLE[k].n} · ${PEOPLE[k].role}">${PEOPLE[k].i}</div>`;
+const toast = (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2400); };
+const rulesFor = (floor, type) => RULES.filter(r => r.f === floor && (r.for === 'all' || r.for === type));
+const ruleState = (r) => r.id === 'K1' && S.fixed ? {s:'ok', n:'Bench day: ID is consultant + date'} : (P.state[r.id] || {s:'ok'});
+const openRules = (fid) => rulesFor(fid, P.type).filter(r => ruleState(r).s === 'open');
+
+// =============================================================
+// Building
+// =============================================================
+function renderBuilding() {
+  const cols = `180px repeat(${IN_DESIGN.length},minmax(190px,1fr))`;
+  let o = `<div class="building"><div class="bhead"><h2>The building</h2><span>Every data product in design is an elevator. It rides down five floors and leaves with a contract. Click a car to open its doors.</span></div>
+    <div class="tower" style="grid-template-columns:${cols};grid-template-rows:auto repeat(${FLOORS.length},74px)"><div style="grid-row:1;grid-column:1"></div>`;
+  IN_DESIGN.forEach((p, i) => {
+    o += `<div class="roof" style="grid-row:1;grid-column:${i + 2}"><b>${p.id}</b><div class="badges"><span class="tag ${p.type}">${TYPES[p.type]}</span><span class="tag">${p.dom}</span>${p.badge ? `<span class="tag">${p.badge}</span>` : ''}</div><span class="why">${h(p.why)}</span></div>
+      <div class="shaft" style="grid-row:2/${FLOORS.length + 2};grid-column:${i + 2}"></div>`;
+  });
+  FLOORS.forEach((f, r) => {
+    o += `<div class="flabel" style="grid-row:${r + 2};grid-column:1"><i style="background:${f.c}"></i><div>${r + 1} · ${f.name}<small>${f.expert} · ${f.spec}</small></div></div>
+      <div class="fline" style="grid-row:${r + 2};grid-column:2/${IN_DESIGN.length + 2}"></div>`;
+  });
+  IN_DESIGN.forEach((p, i) => {
+    const k = p.floor();
+    FLOORS.forEach((f, r) => {
+      if (r < k || (p.demo && P.at >= 5)) o += `<div class="done-dot" title="${f.name} signed" style="grid-row:${r + 2};grid-column:${i + 2};background:${f.c}"></div>`;
+      if (p.demo && (r < k || P.at >= 5)) { const ov = rulesFor(f.id, P.type).filter(x => ruleState(x).s === 'over').length; if (ov) o += `<div class="cellmark" style="grid-row:${r + 2};grid-column:${i + 2}" title="${ov} rule overridden, see the spec">↷${ov}</div>`; }
+    });
+    const f = FLOORS[k], open = p.demo && P.at < 5 ? openRules(f.id).length : 0;
+    o += `<div class="car" data-car="${p.id}" style="--fc:${f.c};grid-row:${k + 2};grid-column:${i + 2}" title="Open the doors">
+      <div class="ppl">${p.crew.map(c => av(c, 1)).join('')}</div><div class="ag sm" title="${f.expert}">✦</div><div class="ag sm fac" title="Data architect agent">◎</div>
+      <span class="go">${open ? `<span style="color:var(--bad)">${open} open</span>` : p.demo && P.at >= 5 ? '✓ contract' : '⇄'}</span></div>`;
+  });
+  o += `</div><div class="archive"><h3>Live · every signed contract is a version</h3><div class="row">${LIVE.map(([n, v]) => `<div class="vchip"><span class="vv">${v}</span>${n}</div>`).join('')}</div></div>
+    <div class="legend"><span>${av('ana', 1)} person in the room</span><span><span class="ag sm">✦</span> floor expert</span><span><span class="ag sm fac">◎</span> data architect agent, rides along</span><span><span class="done-dot" style="background:#10b981;display:inline-block"></span> floor signed</span><span>↷ rule overridden</span><span><span style="color:var(--bad)">n open</span> rules still open on the floor</span></div></div>`;
+  app.innerHTML = o;
+}
+
+// =============================================================
+// Landscape
+// =============================================================
+function related(id) {
+  const out = new Set(), p = PRODUCTS.find(x => x.id === id); if (!p) return out;
+  (p.in || []).forEach(([a]) => out.add(a));
+  PRODUCTS.forEach(q => (q.in || []).forEach(([a]) => a === id && out.add(q.id)));
+  return out;
+}
+function renderLandscape() {
+  const sel = PRODUCTS.find(p => p.id === S.sel), rel = related(S.sel);
+  let o = `<div class="landwrap"><div class="bhead"><h2>Landscape</h2><span>Products by type, grouped by domain. Lines run from an output port to whoever reads it.</span></div><div class="land" id="land"><svg class="wires" id="wires"></svg>`;
+  o += [['Systems', COLS.sys], ['Source-aligned', COLS.source], ['Aggregate', COLS.aggregate], ['Consumer-aligned', COLS.consumer], ['Capabilities', COLS.cap]].map(([n, x]) => `<div class="colhead" style="left:${x}%">${n}</div>`).join('');
+  o += DOMAINS.map(d => `<div class="bound" style="--dc:${d.c};left:16%;width:70%;top:${d.y}%;height:${d.h}%"><span>${d.id}</span></div>`).join('');
+  o += SYSTEMS.map(s => `<div class="sysn" id="s-${s.id}" style="left:${COLS.sys}%;top:${s.y}%"><small>system</small>${s.n}</div>`).join('');
+  o += PRODUCTS.map(p => {
+    const d = DOMAINS.find(x => x.id === p.dom), lit = !S.sel || S.sel === p.id || rel.has(p.id);
+    return `<div class="lnode${p.design ? ' design' : ''}${S.sel === p.id ? ' sel' : ''}${lit ? '' : ' dim'}" id="b-${p.id}" data-sel="${p.id}" style="left:${COLS[p.type]}%;top:${p.y}%">
+      <div class="box"><b>${p.id}</b><small><i style="background:${d.c}"></i>${p.design ? 'in design' : 'live'}</small></div>
+      <div class="ports">${p.ports.map(x => `<span class="port" id="p-${p.id}-${x}">${x}</span>`).join('')}${(p.newPorts || []).map(x => `<span class="port new" id="p-${p.id}-${x}">+ ${x}</span>`).join('')}</div></div>`;
+  }).join('');
+  o += CAPS.map(c => `<div class="capn" id="c-${c.id}" style="left:${COLS.cap}%;top:${c.y}%">${c.n}</div>`).join('');
+  if (sel) o += `<div class="detail"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${sel.id}</b><span class="tag ${sel.type}">${TYPES[sel.type]}</span></div>
+    <dl class="kv"><dt>Domain</dt><dd>${sel.dom}</dd><dt>Reads</dt><dd>${sel.in ? sel.in.map(([a, b]) => `${a}.${b}`).join(', ') : `system ${SYSTEMS.find(s => s.id === sel.sys).n}`}</dd>
+    <dt>Shares</dt><dd><div class="chips">${sel.ports.map(x => `<span class="port">${x}</span>`).join('')}${(sel.newPorts || []).map(x => `<span class="port new">+ ${x}</span>`).join('')}</div></dd>
+    <dt>Status</dt><dd>${sel.design ? 'in design' : 'live'}</dd></dl>
+    ${sel.id === 'utilisation' ? `<button class="btn primary" style="margin-top:10px;width:100%" data-car="utilisation">Open its room</button>` : ''}</div>`;
+  o += `</div><div class="legend"><span><span class="port">port</span> output port, one ODCS contract each</span><span><span class="port new">+ port</span> growing</span><span>dashed box: in design</span><span>dashed frame: domain</span></div></div>`;
+  app.innerHTML = o;
+  requestAnimationFrame(wires);
+}
+function wires() {
+  const st = document.getElementById('land'); if (!st) return;
+  const r = st.getBoundingClientRect(), svg = document.getElementById('wires');
+  const pt = (id, side) => { const e = document.getElementById(id); if (!e) return null; const b = e.getBoundingClientRect(); return [side === 'r' ? b.right - r.left : b.left - r.left, b.top + b.height / 2 - r.top]; };
+  const boxL = (id) => { const b = document.querySelector(`#b-${id} .box`).getBoundingClientRect(); return [b.left - r.left, b.top + b.height / 2 - r.top]; };
+  const curve = ([x1, y1], [x2, y2], on, dash) => { const m = (x1 + x2) / 2;
+    return `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}" fill="none" stroke="${on ? 'var(--accent)' : 'var(--mute)'}" stroke-width="${on ? 1.8 : 1.1}" opacity="${on ? 1 : .35}" ${dash ? 'stroke-dasharray="5 4"' : ''}/>`; };
+  let o = '';
+  PRODUCTS.forEach(p => {
+    if (p.sys) o += curve(pt(`s-${p.sys}`, 'r'), boxL(p.id), S.sel === p.id);
+    (p.in || []).forEach(([a, port]) => o += curve(pt(`p-${a}-${port}`, 'r'), boxL(p.id), S.sel === p.id || S.sel === a, p.design));
+  });
+  CAPLINKS.forEach(([p, port, c]) => o += curve(pt(`p-${p}-${port}`, 'r'), pt(`c-${c}`, 'l'), S.sel === p, PRODUCTS.find(x => x.id === p).design));
+  svg.innerHTML = o;
+}
+
+// =============================================================
+// Ride (doors close, the floor counter runs, doors open)
+// =============================================================
+function ride(from, to, after) {
+  const r = document.createElement('div'); r.className = 'ride';
+  r.innerHTML = `<div class="door l"></div><div class="door r"></div><div class="ind"><div class="num"></div><div class="nm"></div></div>`;
+  document.body.append(r);
+  const num = r.querySelector('.num'), nm = r.querySelector('.nm');
+  requestAnimationFrame(() => requestAnimationFrame(() => r.classList.add('shut')));
+  let cur = from ?? to; const step = to > cur ? 1 : -1;
+  const tick = () => {
+    num.textContent = cur + 1; num.style.color = FLOORS[cur].c;
+    nm.textContent = (from == null || from === to ? '' : to > from ? '▼ ' : '▲ ') + FLOORS[cur].name;
+    if (cur === to) { setTimeout(() => { after(); r.classList.remove('shut'); setTimeout(() => r.remove(), 500); }, 380); return; }
+    cur += step; setTimeout(tick, 260);
+  };
+  setTimeout(tick, 450);
+}
+
+// =============================================================
+// Room
+// =============================================================
+function renderRoom() {
+  const fi = S.floor, F = FLOORS[fi], fid = F.id;
+  const signed = fi < P.at, open = openRules(fid);
+  const canDown = fi < FLOORS.length - 1;
+  const ready = signed || !open.length;
+  app.innerHTML = `<div class="room" style="--fc:${F.c}">
+  <div class="stage">
+    <div class="rbar">
+      <button class="btn ghost" data-go="building">← Building</button>
+      <span class="title">utilisation</span><span class="tag consumer">${TYPES[P.type]}</span><span class="tag">consulting</span>
+      <span class="fpill"><span style="width:8px;height:8px;border-radius:3px;background:${F.c}"></span>${fi + 1} · ${F.name} floor</span>
+      <span class="sp"></span>
+      <button class="btn" data-move="-1" ${fi ? '' : 'disabled'} title="Ride up to refine; the change is logged">▲</button>
+      <button class="btn ${ready && canDown ? 'primary' : ''}" data-move="1" ${canDown ? '' : 'disabled'} title="${signed ? 'Already signed' : ready ? 'Sign the gate and ride down' : 'The gate is not green yet'}">▼ ${canDown ? FLOORS[fi + 1].name : ''}</button>
+    </div>
+    <div class="roomwrap" id="rw">
+      <div class="wall">
+        <div class="left"><div class="wt">${F.name} · ${F.ask}</div><div class="cards">${BOARD[fid]().join('')}</div></div>
+        <div class="right"><div class="wt">The product so far</div>${canvas(fi)}</div>
+      </div>
+      <div class="table"></div>
+      <div id="seats"></div>
+    </div>
+  </div>
+  <aside class="side">
+    <div class="tabs" role="tablist">${[['questions', 'Questions'], ['rules', 'Rules'], ['spec', 'Spec'], ['gate', 'Gate'], ...(fid === 'contract' ? [['out', 'Contract']] : [])].map(([k, t]) =>
+      `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'rules' && open.length && !signed ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>
+    <div class="pane">${pane(fi)}</div>
+  </aside></div>`;
+  requestAnimationFrame(seats);
+}
+
+// the product as a box with three spaces; it fills up as the floors are passed
+function canvas(fi) {
+  const at = (k) => fi >= FLOORS.findIndex(f => f.id === k);
+  const roles = [['ana', 'Functional owner'], ['kris', 'Technical owner'], ['tom', 'Member'], ['lien', 'Analyst']].map(([k, r]) => `<div class="${at('crew') ? '' : 'ghost'}">${av(k, 1)}${r}</div>`).join('');
+  const inputs = at('inputs') ? ['🔑 available_hours · P', '🔑 time_entries', '⏳ deals'].map(t => `<span class="bc">${t}</span>`).join('') : `<span class="bc ghost">filled on Inputs</span>`;
+  const priv = at('contract') ? ['stg_harvest__time_…', 'stg_allocation__…', 'stg_hubspot__deals', 'int_billable_hours', 'int_bench_days', 'int_open_deals'].map(t => `<span class="bc">${t}</span>`).join('') : `<span class="bc ghost">staging</span><span class="bc ghost">intermediate</span>`;
+  const share = at('contract') ? ['utilisation_weekly', 'bench'].map(t => `<span class="bc port">${t}</span>`).join('')
+    : at('concepts') ? ['Consultant', 'Billable hour', 'Bench day', 'Utilisation rate'].map(t => `<span class="bc concept">${t}</span>`).join('') : `<span class="bc ghost">filled on Concepts</span>`;
+  const caps = ['Dashboard', 'App', 'API', 'MCP'].map(c => `<div class="${at('purpose') && P.caps.includes(c) ? 'on' : ''}">${c}</div>`).join('');
+  return `<div class="pc"><span class="lbl">utilisation · consulting</span>
+    <div class="roles">${roles}</div>
+    <div class="spaces"><div class="sbox"><small>Inputs &amp; permissions</small>${inputs}</div><div class="sbox"><small>Private</small>${priv}</div><div class="sbox share"><small>Shareable</small>${share}</div></div>
+    <div class="caps">${caps}</div>
+    <div class="note">${fi < 4 ? `Up to ${FLOORS[fi].name}. The rest is filled on the floors below.` : 'Complete. The contract floor turns this into ODPS + ODCS.'}</div></div>`;
+}
+
+function seats() {
+  const rw = document.getElementById('rw'), box = document.getElementById('seats'); if (!rw) return;
+  const W = rw.clientWidth, H = rw.clientHeight, F = FLOORS[S.floor];
+  const list = [...SEATS[F.id].map(k => ({k, html: av(k), nm: `${PEOPLE[k].n}<br>${PEOPLE[k].role}`, guest: PEOPLE[k].guest})),
+    {k: 'expert', html: '<div class="ag">✦</div>', nm: `${F.expert}<br>agent`}, {k: 'arch', html: '<div class="ag fac">◎</div>', nm: 'Architect<br>agent'}];
+  const n = list.length, tw = Math.min(720, W * .86), cx = W / 2, cy = H + 10, rx = tw / 2 + 10, ry = 160;
+  box.innerHTML = list.map((s, i) => {
+    const t = Math.PI * (0.9 - 0.8 * i / (n - 1));
+    return `<div class="seat${s.guest ? ' guest' : ''}" data-k="${s.k}" style="left:${cx + rx * Math.cos(t)}px;top:${cy - ry * Math.sin(t)}px">${s.html}<div class="nm">${s.nm}</div></div>`;
+  }).join('');
+  if (S.bubble && P.at < 5) {
+    const el = box.querySelector('[data-k="expert"]'); el.querySelector('.ag').classList.add('speaking');
+    const x = Math.max(190, Math.min(W - 190, parseFloat(el.style.left))), y = parseFloat(el.style.top) - 34;
+    const act = F.id === 'concepts' && !S.fixed ? `<div class="acts"><button class="btn sm primary" data-fix="K1">Yes, consultant + date</button><button class="btn sm" data-tab="rules">Discuss</button></div>` : '';
+    box.insertAdjacentHTML('beforeend', `<div class="bubble" style="left:${x}px;top:${y}px"><div class="who">${F.expert} · agent</div>${h(S.fixed && F.id === 'concepts' ? 'Done: Bench day is recognised by consultant + date. The gate is green.' : BUBBLE[F.id])}${act}</div>`);
+  }
+}
+
+function pane(fi) {
+  const F = FLOORS[fi], fid = F.id, signed = fi < P.at;
+  if (S.tab === 'questions') {
+    const preview = S.qtype !== P.type;
+    const qs = Q[fid].filter(([t]) => t === 'all' || t === S.qtype).map(([t, q], i) => {
+      const done = !preview && (signed || (fi === P.at && i < 3));
+      return `<li><span class="d${done ? '' : ' o'}">${preview ? '·' : done ? '✓' : '○'}</span>${h(q)}${t !== 'all' ? `<span class="tag ${t}">${t}</span>` : ''}</li>`;
+    }).join('');
+    return `<h3>Key questions</h3><p class="sub">The ${F.expert.toLowerCase()} leads the room through these. Some only apply to one product type.</p>
+      <div class="seg sm" style="margin-bottom:8px">${Object.keys(TYPES).map(t => `<button data-qt="${t}" aria-pressed="${S.qtype === t}">${TYPES[t]}${t === P.type ? ' ●' : ''}</button>`).join('')}</div>
+      <ul class="qs">${qs}</ul>${preview ? `<p class="sub" style="margin-top:10px">Preview of a ${TYPES[S.qtype].toLowerCase()} product. utilisation is consumer-aligned (●).</p>` : ''}`;
+  }
+  if (S.tab === 'rules') {
+    return `<h3>House rules on this floor</h3><p class="sub">Every floor has rules for its product type. You can override one with a reason and a name. The override is saved in this floor's spec.</p>` +
+      rulesFor(fid, P.type).map(r => {
+        const st = ruleState(r), ed = S.overriding === r.id;
+        return `<div class="rule ${st.s}"><span class="bx">${st.s === 'ok' ? '✓' : st.s === 'open' ? '!' : '↷'}</span><div class="body"><b>${r.id}</b> ${h(r.t)}
+          ${st.n ? `<span class="by">${st.s === 'over' ? `Override by ${st.by}, ${st.d}: ` : ''}${h(st.n)}</span>` : ''}
+          ${ed ? `<input placeholder="Why does this product need an exception?">` : ''}
+          ${st.s === 'open' ? `<div class="acts">${ed ? `<button class="btn sm primary" data-overdo="${r.id}">Save override</button>` : `<button class="btn sm primary" data-fix="${r.id}">Fix</button><button class="btn sm" data-over="${r.id}">Override</button>`}</div>` : ''}</div></div>`;
+      }).join('');
+  }
+  if (S.tab === 'spec') {
+    const over = rulesFor(fid, P.type).filter(r => ruleState(r).s === 'over');
+    const items = [...document.createRange().createContextualFragment(BOARD[fid]().join('')).querySelectorAll('.card')].map(c =>
+      `<div class="sh">${c.querySelector('h4').textContent}</div>` + [...c.querySelectorAll('.item')].map(i => `<div class="item">${i.innerHTML}</div>`).join('')).join('');
+    return `<h3>Spec · ${F.spec}</h3><p class="sub">specs/utilisation/${fid}.md · ${signed ? `signed by ${F.signer.map(k => PEOPLE[k].n).join(' and ')}` : 'draft'}</p>${items}
+      ${over.length ? `<div class="sh">Overrides</div>${over.map(r => `<div class="item over">↷ ${r.id}: ${h(ruleState(r).n)}<small>${ruleState(r).by}, ${ruleState(r).d}</small></div>`).join('')}` : ''}`;
+  }
+  if (S.tab === 'gate') {
+    const rs = rulesFor(fid, P.type), open = rs.filter(r => ruleState(r).s === 'open'), who = F.signer.map(k => PEOPLE[k].n).join(' and ');
+    return `<h3>Gate · ${F.name}</h3><p class="sub">The car only rides down once every rule is green or overridden, and ${who} ${F.signer.length > 1 ? 'sign' : 'signs'}.</p>
+      ${rs.map(r => { const st = ruleState(r); return `<div class="rule ${st.s}"><span class="bx">${st.s === 'ok' ? '✓' : st.s === 'open' ? '!' : '↷'}</span><div class="body">${r.id} ${h(r.t)}</div></div>`; }).join('')}
+      <div class="rule ${signed ? 'ok' : ''}"><span class="bx">${signed ? '✓' : ''}</span><div class="body">Signed by ${who}<span class="by">${F.signer.map(k => PEOPLE[k].role.toLowerCase()).join(' and ')}</span></div></div>
+      ${signed ? '' : `<button class="btn ${open.length ? '' : 'primary'}" style="margin-top:12px;width:100%" data-sign ${open.length ? 'disabled' : ''}>${fid === 'contract' ? 'Sign the contract' : `Sign as ${who} and ride down`}</button>`}`;
+  }
+  // contract output
+  const tabs = [['odps', 'product.odps.yaml'], ['weekly', 'utilisation_weekly.odcs.yaml'], ['bench', 'bench.odcs.yaml']];
+  return `<h3>What comes out</h3><p class="sub">One ODPS file for the product, one ODCS contract per output port.</p>
+    <div class="files"><div class="tabs2">${tabs.map(([k, n]) => `<button class="btn sm${S.file === k ? ' primary' : ''}" data-file="${k}">${n}</button>`).join('')}</div><pre>${YAML[S.file]}</pre></div>
+    <div class="task"><div style="display:flex;align-items:center;gap:8px"><div class="ag sm">✦</div><b style="flex:1">Agent worker</b>
+      ${S.worker ? `<span class="tag">${S.worker >= WORK.length ? 'pull request open' : `working · ${S.worker} of ${WORK.length}`}</span>` : `<button class="btn primary sm" data-work ${P.at < 5 ? 'disabled' : ''}>Hand over</button>`}</div>
+      <ol>${WORK.map((w, i) => `<li class="${i < S.worker ? 'done' : ''}">${i < S.worker ? '✓ ' : ''}${w}</li>`).join('')}</ol>
+      ${P.at < 5 ? '<p class="sub" style="margin:8px 0 0">Opens once Ana and Kris sign the contract (Gate tab).</p>' : ''}</div>`;
+}
+
+const YAML = {
+odps:`<span class="cm"># product.odps.yaml · Open Data Product Standard v1</span>
+apiVersion: v1.0.0
+kind: DataProduct
+id: consulting.utilisation
+name: utilisation
+version: 0.1.0
+status: draft
+domain: consulting
+description:
+  purpose: See who is free, overbooked or on the bench,
+    so staffing managers can assign consultants every week.
+  limitations: Not for revenue forecasting (see revenue_forecast).
+team:
+  members:
+    - { username: ana,   role: functional owner }
+    - { username: kris,  role: technical owner }
+    - { username: tom,   role: member }
+    - { username: lien,  role: analyst }
+    - { username: ruben, role: data architect }
+inputPorts:
+  - { name: time_entries, version: 1.2.0,
+      contractId: consulting.harvest.time_entries }
+  - { name: available_hours, version: 0.1.0,
+      contractId: consulting.consultant_allocation.available_hours }
+  - { name: deals, version: 2.0.0,
+      contractId: sales.hubspot.deals }
+outputPorts:
+  - { name: utilisation_weekly, type: tables, version: 0.1.0,
+      contractId: consulting.utilisation.utilisation_weekly }
+  - { name: bench, type: tables, version: 0.1.0,
+      contractId: consulting.utilisation.bench }
+customProperties:
+  - { property: productType,  value: consumer-aligned }
+  - { property: capabilities, value: [dashboard, mcp] }
+  - property: ruleOverrides
+    value:
+      - { rule: I4, by: [ana, ruben], date: 2026-12-17,
+          reason: "Staffing needs names: only name and team" }`,
+weekly:`<span class="cm"># utilisation_weekly.odcs.yaml · Open Data Contract Standard v3</span>
+apiVersion: v3.0.2
+kind: DataContract
+id: consulting.utilisation.utilisation_weekly
+name: utilisation_weekly
+version: 0.1.0
+status: draft
+domain: consulting
+dataProduct: utilisation
+schema:
+  - name: utilisation_weekly
+    physicalType: table
+    description: One row per consultant per ISO week.
+    properties:
+      - { name: consultant_id, logicalType: string, primaryKey: true,
+          businessName: Consultant }        <span class="cm"># common · people</span>
+      - { name: week, logicalType: date, primaryKey: true }
+      - { name: consultant_name, logicalType: string,
+          classification: restricted }      <span class="cm"># P · override I4</span>
+      - { name: billable_hours, logicalType: number,
+          businessName: Billable hour }     <span class="cm"># local</span>
+      - { name: available_hours, logicalType: number,
+          businessName: Available hour }    <span class="cm"># common · consulting</span>
+      - { name: utilisation_rate, logicalType: number,
+          businessName: Utilisation rate }  <span class="cm"># local</span>
+    quality:
+      - { type: library, rule: duplicateCount, mustBe: 0 }
+      - type: sql
+        description: utilisation above 150% blocks the release
+        query: SELECT COUNT(*) FROM \${object} WHERE utilisation_rate > 1.5
+        mustBe: 0
+servers:
+  - { server: prod, type: bigquery, dataset: consulting_utilisation }
+roles:
+  - { role: utilisation_reader, access: read, firstLevelApprovers: ana }
+slaProperties:
+  - { property: frequency, value: 1, unit: d }
+  - { property: latency, value: 6, unit: h }  <span class="cm"># fresh by 06:00</span>`,
+bench:`<span class="cm"># bench.odcs.yaml · Open Data Contract Standard v3</span>
+apiVersion: v3.0.2
+kind: DataContract
+id: consulting.utilisation.bench
+name: bench
+version: 0.1.0
+status: draft
+domain: consulting
+dataProduct: utilisation
+schema:
+  - name: bench
+    physicalType: table
+    description: Consultants on the bench today, and since when.
+    properties:
+      - { name: consultant_id, logicalType: string, primaryKey: true,
+          businessName: Consultant }
+      - { name: consultant_name, logicalType: string, classification: restricted }
+      - { name: bench_since, logicalType: date, businessName: Bench day }
+      - { name: next_deal, logicalType: string, businessName: Client }
+roles:
+  - { role: bench_reader, access: read, firstLevelApprovers: ana }
+slaProperties:
+  - { property: frequency, value: 1, unit: d }`,
+};
+const WORK = [
+  'Apply template <code>bigquery_ingest_transform</code> → <code>data-products/consulting/utilisation/</code>',
+  'Staging: three <code>stg_</code> models, one per input port (O2: no joins, checked)',
+  'Intermediate: <code>int_billable_hours</code>, <code>int_bench_days</code>, <code>int_open_deals</code>',
+  'Output ports <code>utilisation_weekly</code> and <code>bench</code> from the ODCS schemas',
+  'dbt tests from each contract\'s quality block',
+  'Portal: <code>dp_config/utilisation.yaml</code> with both ports and their readers',
+  'Pull request; tests and row counts ride back up to Ana and Kris',
+];
+
+// =============================================================
+// Render & events
+// =============================================================
+function render() {
+  document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.view || (S.view === 'room' && b.dataset.v === 'building')));
+  if (S.view === 'room') renderRoom(); else if (S.view === 'landscape') renderLandscape(); else renderBuilding();
+}
+function enter(id) {
+  if (id !== 'utilisation') return toast('Only utilisation has a demo room');
+  S.floor = Math.min(P.at, 4); S.tab = 'questions';
+  ride(null, S.floor, () => { S.view = 'room'; render(); });
+}
+function move(d) {
+  const fi = S.floor, to = fi + d;
+  if (to < 0 || to >= FLOORS.length) return;
+  if (d > 0 && fi >= P.at) {
+    if (openRules(FLOORS[fi].id).length) { S.tab = 'gate'; render(); return toast('The gate is not green yet'); }
+    P.at = fi + 1;
+  }
+  S.overriding = null;
+  ride(fi, to, () => { S.floor = to; if (S.tab === 'out') S.tab = 'questions'; render(); });
+}
+document.getElementById('theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? '' : 'dark'; render(); };
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-v],[data-car],[data-sel],[data-go],[data-move],[data-tab],[data-qt],[data-fix],[data-over],[data-overdo],[data-sign],[data-file],[data-work]'); if (!t) return;
+  const d = t.dataset;
+  if (d.v) { S.view = d.v; return render(); }
+  if (d.car) return enter(d.car);
+  if (d.sel) { S.sel = S.sel === d.sel ? null : d.sel; return render(); }
+  if (d.go) { S.view = d.go; return render(); }
+  if (d.move) return move(+d.move);
+  if ('sign' in d) {
+    if (S.floor < 4) return move(1);
+    P.at = 5; S.tab = 'out'; toast('Contract signed by Ana and Kris'); return render();
+  }
+  if (d.tab) S.tab = d.tab;
+  else if (d.qt) S.qtype = d.qt;
+  else if (d.fix) { S.fixed = true; toast('Bench day: ID is consultant + date'); }
+  else if (d.over) S.overriding = d.over;
+  else if (d.overdo) { const v = document.querySelector('.rule input')?.value || 'Accepted for now'; P.state[d.overdo] = {s:'over', n:v, by:'Ruben', d:'2026-12-18'}; S.overriding = null; }
+  else if (d.file) S.file = d.file;
+  else if ('work' in d) { S.worker = 1; const tick = setInterval(() => { S.worker++; render(); if (S.worker >= WORK.length) clearInterval(tick); }, 650); }
+  render();
+});
+addEventListener('resize', () => { if (S.view === 'landscape') wires(); if (S.view === 'room') seats(); });
+render();
+</script>
+</body>
+</html>

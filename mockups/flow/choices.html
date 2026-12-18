@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS one flow · pick a direction</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffcc; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee;
+  --accent:#5b5bf6; --glow:#8b7bff55; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+  --f1:#f59e0b; --f2:#8b5cf6; --f3:#3b82f6; --f4:#10b981;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14;
+  color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23cc; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:14px 28px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:-.01em}
+header .sub{color:var(--mute);font-size:13px}
+header .sp{flex:1}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:7px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:1180px;margin:0 auto;padding:28px 28px 120px}
+.intro{color:var(--mute);max-width:780px;margin:0 0 10px}
+.case{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 30px;font-size:13px}
+.case .tag{font-size:12px;padding:3px 10px}
+section.q{margin:0 0 44px}
+.q h2{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+.q h2 .n{color:var(--accent);margin-right:8px}
+.q p.why{margin:0 0 14px;color:var(--mute);max-width:820px}
+.q p.why q{font-style:italic}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.opt{position:relative;text-align:left;border:1.5px solid var(--line);background:var(--solid);border-radius:16px;padding:0;overflow:hidden;box-shadow:var(--shadow);color:inherit;transition:border-color .15s, transform .15s}
+.opt:hover{transform:translateY(-2px)}
+.opt[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 4px var(--glow),var(--shadow)}
+.opt[aria-pressed=true]::after{content:"✓ chosen";position:absolute;top:10px;right:10px;background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px}
+.opt .pic{height:220px;position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 60%,transparent),var(--bg));border-bottom:1px solid var(--line);overflow:hidden;font-size:11px}
+.opt .txt{padding:12px 14px 14px}
+.opt .txt b{display:block;font-size:14.5px}
+.opt .txt span{color:var(--mute);font-size:13px}
+.note{margin-top:10px;width:100%;border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px}
+.open{background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.open label{display:block;font-weight:600;margin:14px 0 6px}
+.open label:first-child{margin-top:0}
+.open small{color:var(--mute);font-weight:400}
+.open textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+footer.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:12px;align-items:center;padding:12px 28px;background:var(--panel);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+footer .count{color:var(--mute);font-size:13px}
+
+/* ---------- mini pieces ---------- */
+.av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:9px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid);flex:none}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.ag{width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;font-size:10px;color:#fff;background:linear-gradient(135deg,#6d5efc,#9f7aea);box-shadow:0 0 0 2px var(--solid),0 0 10px 1px var(--glow);flex:none}
+.ag.mod{background:linear-gradient(135deg,#334155,#64748b)}
+.tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.scr{position:absolute;inset:12px;background:var(--solid);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}
+.pane{position:absolute;top:0;bottom:0;border-right:1px solid var(--line);padding:6px}
+.h{font-size:8.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);margin-bottom:4px}
+.row{display:flex;align-items:center;gap:5px;font-size:10px;padding:2px 0;white-space:nowrap}
+.lamp{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line);flex:none;display:inline-block}
+.lamp.on{background:var(--ok);border-color:var(--ok)}
+.lamp.here{border-color:var(--accent);background:var(--accent);animation:blink 1.4s ease-in-out infinite}
+.lamp.wait{background:var(--warn);border-color:var(--warn)}
+.lamp.bad{background:var(--bad);border-color:var(--bad)}
+@keyframes blink{50%{opacity:.25}}
+.node{position:absolute;border-radius:6px;border:1.5px solid var(--f3);background:color-mix(in srgb,var(--f3) 10%,var(--solid));font-size:9px;font-weight:600;display:grid;place-items:center;text-align:center;line-height:1.1}
+.node.dim{opacity:.35}
+.num{position:absolute;width:14px;height:14px;border-radius:50%;background:var(--accent);color:#fff;font-size:8px;font-weight:700;display:grid;place-items:center}
+.mono{font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.add{color:#16a34a}.del{color:#dc2626}
+.bub{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:12px;padding:5px 9px;font-size:10.5px;box-shadow:var(--shadow)}
+.float{animation:float 5s ease-in-out infinite}.float.d1{animation-delay:-1.6s}.float.d2{animation-delay:-3.2s}
+@keyframes float{50%{transform:translateY(-5px)}}
+@media (prefers-reduced-motion:reduce){.float,.lamp.here{animation:none}}
+@media (max-width:900px){.opts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>SpeculOS · one flow</h1><span class="sub">After the 18 Dec whiteboard: pick a direction per question</span>
+  <span class="sp"></span>
+  <button class="btn" id="theme">◐ Theme</button>
+</header>
+<main>
+<p class="intro">One opinionated flow, end to end, before any templates. Each question has three options, drawn small. Pick one (or none), add a note, answer the open questions at the bottom, then <b>Copy my choices</b> and paste them back to Claude.</p>
+<div class="case"><span style="color:var(--mute)">Running example:</span><span class="tag">Knowledge Hub · #81 Ping owners of stale assets</span><span style="color:var(--mute)">Floors:</span>
+  <span class="tag"><span class="lamp" style="background:var(--f1);border-color:var(--f1);width:7px;height:7px"></span> Idea</span>
+  <span class="tag"><span class="lamp" style="background:var(--f2);border-color:var(--f2);width:7px;height:7px"></span> Context</span>
+  <span class="tag"><span class="lamp" style="background:var(--f3);border-color:var(--f3);width:7px;height:7px"></span> Container</span>
+  <span class="tag"><span class="lamp" style="background:var(--f4);border-color:var(--f4);width:7px;height:7px"></span> Code</span>
+</div>
+
+<!-- 1 main screen -->
+<section class="q" data-q="Main screen">
+<h2><span class="n">1</span>What is the main screen?</h2>
+<p class="why">The current UI is too busy: building, rooms and lift panels compete. We want overview and active session apart, and one obvious place to start.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Three panes (whiteboard)">
+    <div class="pic"><div class="scr">
+      <div class="pane" style="left:0;width:30%">
+        <div class="h">Sessions</div>
+        <div class="row"><span class="lamp here"></span>#81 Ping owners</div>
+        <div class="row"><span class="lamp wait"></span>#106 Filter</div>
+        <div class="row"><span class="lamp bad"></span>#58 Inno days</div>
+        <div class="row"><span class="lamp on"></span>#77 Tags</div>
+      </div>
+      <div class="pane" style="left:30%;width:44%;border-right:1px solid var(--line)">
+        <div class="node" style="left:10px;top:20px;width:44px;height:24px">Web</div>
+        <div class="node" style="left:70px;top:20px;width:44px;height:24px">API</div>
+        <div class="node" style="left:40px;top:70px;width:50px;height:24px;border-style:dashed">Notifier</div>
+        <div class="num" style="left:58px;top:24px">1</div><div class="num" style="left:72px;top:52px">2</div>
+        <div style="position:absolute;left:8px;bottom:8px;display:flex;gap:3px"><span class="av c1">JD</span><span class="av c2">JV</span><span class="ag">✦</span><span class="ag mod">◎</span></div>
+      </div>
+      <div class="pane" style="left:74%;right:0;border:0">
+        <div class="h">Decisions</div><div class="row">✓ Slack ping</div>
+        <div class="h" style="margin-top:4px">Gate</div><div class="row"><span class="lamp on"></span><span class="lamp on"></span><span class="lamp"></span></div>
+        <div class="h" style="margin-top:4px">Spec</div><div class="row">context.md</div>
+        <div class="h" style="margin-top:4px">PR · ADR</div><div class="row">#212 · ADR-4</div>
+      </div>
+    </div></div>
+    <div class="txt"><b>A · Three panes</b><span>Sessions with lamps on the left, the context view in the middle with who's in, decisions, gate, spec and PR/ADR on the right. As drawn.</span></div>
+  </button>
+  <button class="opt" data-v="B · Overview that zooms">
+    <div class="pic">
+      <div class="card" style="left:14px;top:14px;width:62px;height:44px;opacity:.5;padding:5px">#106<br><span class="lamp wait"></span></div>
+      <div class="card" style="left:14px;top:64px;width:62px;height:44px;opacity:.5;padding:5px">#58<br><span class="lamp bad"></span></div>
+      <div class="card" style="left:14px;top:114px;width:62px;height:44px;opacity:.5;padding:5px">#77<br><span class="lamp on"></span></div>
+      <div class="card" style="left:84px;top:14px;right:14px;bottom:14px;border:1.5px solid var(--accent);padding:8px">
+        <b style="font-size:11px">#81 Ping owners</b> <span class="tag">Context</span>
+        <div class="node" style="left:16px;top:40px;width:50px;height:26px">Web</div>
+        <div class="node" style="left:90px;top:40px;width:50px;height:26px">API</div>
+        <div class="node" style="left:52px;top:96px;width:56px;height:26px;border-style:dashed">Notifier</div>
+        <div style="position:absolute;right:8px;bottom:8px;font-size:9px;color:var(--mute)">click again to shrink ↙</div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Overview that zooms</b><span>Start on a grid of features. Click one: its box grows and pushes the rest aside. No lift animation.</span></div>
+  </button>
+  <button class="opt" data-v="C · Lift strip on top">
+    <div class="pic"><div class="scr">
+      <div style="display:flex;gap:6px;padding:6px;border-bottom:1px solid var(--line);background:var(--bg)">
+        <div class="card" style="position:relative;padding:3px 6px;font-size:9px;border-color:var(--accent)">#81 <span class="lamp on"></span><span class="lamp here"></span><span class="lamp"></span><span class="lamp"></span></div>
+        <div class="card" style="position:relative;padding:3px 6px;font-size:9px">#106 <span class="lamp on"></span><span class="lamp on"></span><span class="lamp wait"></span><span class="lamp"></span></div>
+        <div class="card" style="position:relative;padding:3px 6px;font-size:9px">#58 <span class="lamp bad"></span><span class="lamp"></span></div>
+      </div>
+      <div style="position:absolute;left:8px;right:8px;top:40px;bottom:8px">
+        <div class="h">#81 · Context floor · session</div>
+        <div class="row"><span class="ag mod">◎</span> Two decisions open, Jan is needed for the API.</div>
+        <div class="row"><span class="av c1">JD</span> Slack or mail?</div>
+        <div class="row"><span class="ag">✦</span> Slack: ADR-4 says so.</div>
+        <div class="card" style="right:0;bottom:0;padding:4px 8px;font-size:9.5px">📎 artefact drawer ▸</div>
+      </div>
+    </div></div>
+    <div class="txt"><b>C · Lift strip on top</b><span>A row of small lift panels, one per feature, always visible. Below: the session, full width. Artefacts in a drawer.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 2 status -->
+<section class="q" data-q="Status in the overview">
+<h2><span class="n">2</span>How do you see status at a glance?</h2>
+<p class="why">Per feature: where it is, who is involved, what blocks it. Simple lamps were the favourite in the meeting.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Lamps">
+    <div class="pic" style="padding:16px">
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;font-size:11px">
+        <b>#81 Ping owners</b><span><span class="lamp on"></span> <span class="lamp here"></span> <span class="lamp"></span> <span class="lamp"></span></span>
+        <b>#106 Filter search</b><span><span class="lamp on"></span> <span class="lamp on"></span> <span class="lamp wait"></span> <span class="lamp"></span></span>
+        <b>#58 Innovation days</b><span><span class="lamp bad"></span> <span class="lamp"></span> <span class="lamp"></span> <span class="lamp"></span></span>
+        <b>#77 Tags</b><span><span class="lamp on"></span> <span class="lamp on"></span> <span class="lamp on"></span> <span class="lamp on"></span></span>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><span class="tag">● done</span><span class="tag" style="color:var(--accent)">● here</span><span class="tag" style="color:var(--warn)">● waits for a human</span><span class="tag" style="color:var(--bad)">● blocked</span></div>
+    </div>
+    <div class="txt"><b>A · Lamps</b><span>Four lamps per feature, one per floor. Nothing else.</span></div>
+  </button>
+  <button class="opt" data-v="B · Lamps + who">
+    <div class="pic" style="padding:16px">
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <div class="card" style="position:relative;padding:7px 9px;display:flex;gap:8px;align-items:center"><b style="flex:1">#81 Ping owners</b><span class="lamp on"></span><span class="lamp here"></span><span class="lamp"></span><span class="lamp"></span><span style="display:flex"><span class="ag">✦</span><span class="ag mod" style="margin-left:-4px">◎</span></span></div>
+        <div class="card" style="position:relative;padding:7px 9px;display:flex;gap:8px;align-items:center;border-color:var(--warn)"><b style="flex:1">#106 Filter</b><span class="lamp on"></span><span class="lamp on"></span><span class="lamp wait"></span><span class="lamp"></span><span class="av c2">JV</span></div>
+        <div style="font-size:10px;color:var(--warn);margin:-6px 0 0 10px">↳ needs Jan: the API changes shape</div>
+        <div class="card" style="position:relative;padding:7px 9px;display:flex;gap:8px;align-items:center"><b style="flex:1">#77 Tags</b><span class="lamp on"></span><span class="lamp on"></span><span class="lamp on"></span><span class="lamp on"></span><span class="tag">ran alone</span></div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Lamps + who</b><span>Lamps plus who is in it now, and one line saying why it waits. Agent-only work shows "ran alone".</span></div>
+  </button>
+  <button class="opt" data-v="C · Board by floor">
+    <div class="pic" style="padding:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
+      <div><div class="h" style="color:var(--f1)">Idea</div><div class="card" style="position:relative;padding:4px;font-size:9.5px;border-left:3px solid var(--bad)">#58 ⛔</div></div>
+      <div><div class="h" style="color:var(--f2)">Context</div><div class="card" style="position:relative;padding:4px;font-size:9.5px;border-left:3px solid var(--accent)">#81</div></div>
+      <div><div class="h" style="color:var(--f3)">Container</div><div class="card" style="position:relative;padding:4px;font-size:9.5px;border-left:3px solid var(--warn)">#106 ✋</div></div>
+      <div><div class="h" style="color:var(--f4)">Code</div><div class="card" style="position:relative;padding:4px;font-size:9.5px;border-left:3px solid var(--ok)">#77 ✓</div><div class="card" style="position:relative;padding:4px;font-size:9.5px;margin-top:4px">#90</div></div>
+    </div>
+    <div class="txt"><b>C · Board by floor</b><span>Columns are floors, cards are features. Feels like a kanban; the lift is implied.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 3 centre view -->
+<section class="q" data-q="Centre view">
+<h2><span class="n">3</span>What sits in the middle of a session?</h2>
+<p class="why">Not always the full C4 diagram. Show what the conversation is about; keep the full architecture one click away.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Collaboration diagram">
+    <div class="pic">
+      <div class="node" style="left:20px;top:30px;width:64px;height:30px">Hub web</div>
+      <div class="node" style="left:130px;top:30px;width:64px;height:30px">Hub API</div>
+      <div class="node" style="left:240px;top:30px;width:64px;height:30px">Slack</div>
+      <div class="node" style="left:130px;top:120px;width:64px;height:30px;border-style:dashed">Notifier</div>
+      <svg style="position:absolute;inset:0" width="100%" height="100%"><g stroke="var(--accent)" stroke-width="1.5" fill="none"><path d="M162 60 V120"/><path d="M194 135 C230 135 260 90 270 60"/><path d="M84 45 H130"/></g></svg>
+      <div class="num" style="left:100px;top:36px">1</div><div class="num" style="left:166px;top:84px">2</div><div class="num" style="left:236px;top:100px">3</div>
+      <div style="position:absolute;left:20px;bottom:14px;font-size:10px;color:var(--mute)">1 owner opens asset · 2 nightly scan · 3 ping after 14 days</div>
+    </div>
+    <div class="txt"><b>A · Collaboration diagram</b><span>Only the parts this feature touches, with numbered steps of the flow.</span></div>
+  </button>
+  <button class="opt" data-v="B · Full C4, highlighted">
+    <div class="pic">
+      <div class="node dim" style="left:16px;top:20px;width:54px;height:24px">Portal</div>
+      <div class="node" style="left:86px;top:20px;width:54px;height:24px">Hub web</div>
+      <div class="node dim" style="left:156px;top:20px;width:54px;height:24px">Search</div>
+      <div class="node dim" style="left:226px;top:20px;width:54px;height:24px">Auth</div>
+      <div class="node" style="left:86px;top:70px;width:54px;height:24px">Hub API</div>
+      <div class="node dim" style="left:16px;top:70px;width:54px;height:24px">Catalog</div>
+      <div class="node dim" style="left:156px;top:70px;width:54px;height:24px">Events</div>
+      <div class="node" style="left:86px;top:120px;width:54px;height:24px;border-style:dashed">Notifier</div>
+      <div class="node dim" style="left:226px;top:120px;width:54px;height:24px">DB</div>
+      <div class="node dim" style="left:16px;top:120px;width:54px;height:24px">Jobs</div>
+    </div>
+    <div class="txt"><b>B · Full C4, highlighted</b><span>The whole container view stays; the touched parts light up, new parts are dashed.</span></div>
+  </button>
+  <button class="opt" data-v="C · Artefact tabs">
+    <div class="pic">
+      <div style="position:absolute;left:12px;top:12px;display:flex;gap:4px"><span class="tag">Diagram</span><span class="tag">Sequence</span><span class="tag on">UI diff</span><span class="tag">Tests</span><span class="tag">Arch diff</span></div>
+      <div class="card" style="left:12px;top:42px;width:46%;bottom:14px;padding:6px"><div class="h">Before</div><div style="height:10px;background:var(--line);border-radius:3px;margin:4px 0"></div><div style="height:30px;background:var(--bg);border-radius:4px"></div></div>
+      <div class="card" style="right:12px;top:42px;width:46%;bottom:14px;padding:6px;border-color:var(--ok)"><div class="h">After</div><div style="height:10px;background:var(--line);border-radius:3px;margin:4px 0"></div><div style="height:30px;background:var(--bg);border-radius:4px"></div><div style="margin-top:6px;font-size:9.5px;background:color-mix(in srgb,var(--ok) 15%,var(--solid));border-radius:4px;padding:3px">🔔 Stale for 14 days. Still yours?</div></div>
+    </div>
+    <div class="txt"><b>C · Artefact tabs</b><span>The view switches with the topic: sequence, UI diff, architecture diff, test results. The moderator picks the tab.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 4 gate -->
+<section class="q" data-q="Gate">
+<h2><span class="n">4</span>What does a gate look like?</h2>
+<p class="why">It says what is missing before the next floor: information, decisions, artefacts. Overrides stay possible. It ends in a new, approved spec.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Checklist + override">
+    <div class="pic"><div class="card" style="left:30px;right:30px;top:18px;padding:10px 12px;font-size:11px;line-height:1.85">
+      <b>Gate · Context → Container</b><br>
+      ☑ Every actor named<br>☑ Decisions have a reason<br>☐ Scenario for owner on leave<br>
+      <div style="display:flex;gap:6px;margin-top:6px"><span class="tag" style="opacity:.6">↓ Ride down</span><span class="tag">Override, with reason…</span></div>
+    </div></div>
+    <div class="txt"><b>A · Checklist + override</b><span>A fixed list per floor. Green opens the doors; override asks for one sentence why.</span></div>
+  </button>
+  <button class="opt" data-v="B · Moderator asks for what's missing">
+    <div class="pic">
+      <div class="ag mod float" style="position:absolute;left:22px;top:40px;width:32px;height:32px;font-size:14px">◎</div>
+      <div class="bub" style="left:64px;top:26px;width:220px">Before Container I still need: <b>who gets pinged when the owner left</b>. Pieter, you know HR rules: can you answer?</div>
+      <div style="position:absolute;left:64px;top:106px;display:flex;gap:6px"><span class="tag on">Answer</span><span class="tag">Let the agent assume</span><span class="tag">Skip</span></div>
+      <div style="position:absolute;left:64px;top:138px;font-size:10px;color:var(--mute)">2 of 3 gate items done</div>
+    </div>
+    <div class="txt"><b>B · Moderator asks</b><span>No list on screen. The moderator turns each missing item into a question to the right person.</span></div>
+  </button>
+  <button class="opt" data-v="C · Gate = approve the spec">
+    <div class="pic" style="padding:14px"><div class="card mono" style="position:relative;padding:8px 10px">
+      <div style="color:var(--mute)">context.md · v2 → v3</div>
+      <div class="add">+ Actor: Asset owner (may have left)</div>
+      <div class="add">+ Rule: ping after 14 days, via Slack</div>
+      <div class="del">- Rule: mail the author</div>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:10px;align-items:center;font-size:11px"><span class="av c1">JD</span>✓ <span class="av c2">JV</span>✓ <span class="ag">✦</span>✓ <span style="flex:1"></span><span class="tag on">Approve v3 ↓</span></div></div>
+    <div class="txt"><b>C · Approve the spec</b><span>The gate is a review of the spec diff, like a PR. Approve it and you ride down.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 5 proof up -->
+<section class="q" data-q="Going back up">
+<h2><span class="n">5</span>How does work come back up?</h2>
+<p class="why">Specs go down, proof comes up: tests, a deployment, a screenshot, a review. When blocked or something needs to change, the flow returns to the right floor.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Proof card">
+    <div class="pic"><div class="card" style="left:22px;right:22px;top:16px;padding:10px 12px">
+      <b style="font-size:11.5px">↑ Proof for Container</b>
+      <div class="row" style="margin-top:6px"><span class="lamp on"></span>12 tests green <span class="tag">verifiable</span></div>
+      <div class="row"><span class="lamp on"></span>Deployed to dev <span class="tag">verifiable</span></div>
+      <div class="row"><span class="lamp wait"></span>Screenshot of the ping <span class="tag">reviewable</span></div>
+      <div class="row"><span class="lamp"></span>Jan reviews the API</div>
+      <div style="margin-top:6px;display:flex;gap:6px"><span class="tag on">Accept</span><span class="tag">Send back down</span></div>
+    </div></div>
+    <div class="txt"><b>A · Proof card</b><span>Each floor up gets a card with its proof, split into machine-checked and human-reviewed.</span></div>
+  </button>
+  <button class="opt" data-v="B · Infinity loop">
+    <div class="pic">
+      <svg style="position:absolute;left:50%;top:26px;margin-left:-110px" width="220" height="120" viewBox="0 0 220 120"><path d="M110 60 C70 10 20 10 20 60 C20 110 70 110 110 60 C150 10 200 10 200 60 C200 110 150 110 110 60Z" fill="none" stroke="var(--line)" stroke-width="10"/><path d="M110 60 C70 10 20 10 20 60" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round"/></svg>
+      <div style="position:absolute;left:calc(50% - 82px);top:76px;font-weight:700;font-size:11px">spec</div>
+      <div style="position:absolute;left:calc(50% + 50px);top:76px;font-weight:700;font-size:11px">build</div>
+      <div style="position:absolute;left:0;right:0;bottom:16px;text-align:center;font-size:10.5px;color:var(--mute)">round 3 · proof → spec ↑ · blocked → change ↓</div>
+    </div>
+    <div class="txt"><b>B · Infinity loop</b><span>Spec and build as one loop. A dot runs around it; each lap is a round with proof or a change.</span></div>
+  </button>
+  <button class="opt" data-v="C · Wave over time">
+    <div class="pic">
+      <svg style="position:absolute;inset:16px 16px 34px 60px" width="calc(100% - 76px)" height="170" viewBox="0 0 260 170" preserveAspectRatio="none">
+        <g stroke="var(--line)"><line x1="0" y1="20" x2="260" y2="20"/><line x1="0" y1="62" x2="260" y2="62"/><line x1="0" y1="104" x2="260" y2="104"/><line x1="0" y1="146" x2="260" y2="146"/></g>
+        <path d="M0 20 C20 20 25 146 45 146 C60 146 65 62 80 62 C95 62 100 146 120 146 C140 146 145 104 160 104 C175 104 180 146 200 146 C220 146 230 20 260 20" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+        <circle cx="80" cy="62" r="5" fill="var(--warn)"/><circle cx="160" cy="104" r="5" fill="var(--warn)"/>
+      </svg>
+      <div style="position:absolute;left:12px;top:28px;font-size:9px;line-height:42px;color:var(--mute)">Idea<br>Context<br>Container<br>Code</div>
+      <div style="position:absolute;left:60px;right:16px;bottom:10px;display:flex;justify-content:space-between;font-size:10px;color:var(--mute)"><span>⏱ 2 days</span><span>💶 €14 of tokens</span></div>
+    </div>
+    <div class="txt"><b>C · Wave over time</b><span>The feature's path through the floors over time. Orange dots are where a human sent it back. Time and cost below.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 6 involvement -->
+<section class="q" data-q="Who gets involved">
+<h2><span class="n">6</span>Who gets pulled into a session?</h2>
+<p class="why">No fixed teams per floor. Small or low-risk changes go through without anyone; rooms should never start empty or too wide.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Agents first, then invite">
+    <div class="pic" style="padding:14px">
+      <div class="row"><span class="ag">✦</span><span class="ag" style="margin-left:-6px">✦</span><b>Round 1 · agents only</b><span class="tag">done</span></div>
+      <div style="font-size:10.5px;color:var(--mute);margin:4px 0 10px 30px">Found: new API field, a Slack dependency, an HR rule we don't know.</div>
+      <div class="row"><span class="ag mod">◎</span><b>Moderator invites</b></div>
+      <div class="row" style="margin-left:30px"><span class="av c2">JV</span>Jan · API owner <span class="tag on">invited</span></div>
+      <div class="row" style="margin-left:30px"><span class="av c3">PV</span>Pieter · HR rule <span class="tag on">invited</span></div>
+      <div class="row" style="margin-left:30px;opacity:.45"><span class="av c4">AK</span>An · UI <span class="tag">not needed</span></div>
+    </div>
+    <div class="txt"><b>A · Agents first</b><span>Agents do a first round and list what needs a human. The moderator invites only those.</span></div>
+  </button>
+  <button class="opt" data-v="B · Watch rules">
+    <div class="pic" style="padding:14px">
+      <div class="card" style="position:relative;padding:8px 10px">
+        <div class="row"><span class="av c2">JV</span><b>Jan wants to be in when…</b></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><span class="tag on">an API changes shape</span><span class="tag on">a new container</span><span class="tag">UI copy</span><span class="tag">cost &gt; €50/month</span></div>
+        <div class="row" style="margin-top:8px;color:var(--mute)">Otherwise: <span class="ag" style="margin-left:4px">✦</span> my proxy decides with my rules</div>
+      </div>
+      <div style="margin-top:10px;font-size:10.5px;color:var(--accent)">→ #81 adds a field to the API: Jan is pinged.</div>
+    </div>
+    <div class="txt"><b>B · Watch rules</b><span>Each person says which kinds of change need them. Their proxy covers the rest.</span></div>
+  </button>
+  <button class="opt" data-v="C · Risk dial">
+    <div class="pic">
+      <svg style="position:absolute;left:50%;top:20px;margin-left:-80px" width="160" height="90" viewBox="0 0 160 90"><path d="M15 80 A65 65 0 0 1 145 80" fill="none" stroke="var(--line)" stroke-width="14"/><path d="M15 80 A65 65 0 0 1 60 20" fill="none" stroke="var(--ok)" stroke-width="14"/><path d="M60 20 A65 65 0 0 1 112 22" fill="none" stroke="var(--warn)" stroke-width="14"/><line x1="80" y1="80" x2="96" y2="22" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/></svg>
+      <div style="position:absolute;left:0;right:0;top:118px;text-align:center;font-size:11px"><b>Medium risk</b> · touches an API</div>
+      <div style="position:absolute;left:0;right:0;top:140px;text-align:center;font-size:10px;color:var(--mute)">low: runs alone · medium: one reviewer · high: full room</div>
+    </div>
+    <div class="txt"><b>C · Risk dial</b><span>Each change gets a risk score. The score decides how many people must look.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 7 moderator -->
+<section class="q" data-q="Moderator">
+<h2><span class="n">7</span>Where does the moderator live?</h2>
+<p class="why">It finds who is involved, which decisions are open and what comes next. It can propose, apply rules and speed things up.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Agenda panel">
+    <div class="pic"><div class="card" style="right:14px;top:14px;bottom:14px;width:62%;padding:9px">
+      <div class="row"><span class="ag mod">◎</span><b>Moderator</b></div>
+      <div class="h" style="margin-top:6px">Open decisions</div>
+      <div class="row">① Who if the owner left? <span class="av c3">PV</span></div>
+      <div class="row">② Snooze allowed? <span class="av c1">JD</span></div>
+      <div class="h" style="margin-top:6px">Next</div>
+      <div class="row">→ Gate to Container</div>
+    </div>
+    <div style="position:absolute;left:14px;top:14px;bottom:14px;width:28%;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;color:var(--mute);font-size:10px">session</div></div>
+    <div class="txt"><b>A · Agenda panel</b><span>A quiet side panel: open decisions with an owner each, and the next step.</span></div>
+  </button>
+  <button class="opt" data-v="B · Rules it applies">
+    <div class="pic" style="padding:14px">
+      <div class="row"><span class="av c1">JD</span>Let's mail the owners.</div>
+      <div class="card" style="position:relative;margin:8px 0 8px 20px;padding:7px 9px;border-left:4px solid #64748b">
+        <div class="row"><span class="ag mod">◎</span><b>ADR-4 applies</b></div>
+        <div style="font-size:10.5px;color:var(--mute)">"Notifications go through Slack." Follow it or propose a change to the ADR?</div>
+        <div style="display:flex;gap:6px;margin-top:6px"><span class="tag on">Follow</span><span class="tag">Challenge ADR-4</span></div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Rules it applies</b><span>It mostly shows up when a rule or ADR applies, with the rule and a choice.</span></div>
+  </button>
+  <button class="opt" data-v="C · Voice">
+    <div class="pic">
+      <div class="ag mod float" style="position:absolute;left:50%;top:32px;margin-left:-22px;width:44px;height:44px;font-size:20px">◎</div>
+      <div style="position:absolute;left:50%;top:86px;margin-left:-60px;width:120px;display:flex;gap:3px;justify-content:center;align-items:end;height:20px">
+        <i style="width:4px;height:8px;background:var(--accent);border-radius:2px"></i><i style="width:4px;height:16px;background:var(--accent);border-radius:2px"></i><i style="width:4px;height:11px;background:var(--accent);border-radius:2px"></i><i style="width:4px;height:19px;background:var(--accent);border-radius:2px"></i><i style="width:4px;height:9px;background:var(--accent);border-radius:2px"></i><i style="width:4px;height:14px;background:var(--accent);border-radius:2px"></i>
+      </div>
+      <div class="bub" style="left:20px;right:20px;top:120px;text-align:center">"Two things open. Pieter, the HR rule first?"</div>
+      <div style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:10px;color:var(--mute)">"go to Container" · "show the diff" · "who's missing?"</div>
+    </div>
+    <div class="txt"><b>C · Voice</b><span>You talk to it and it navigates for you. The screen follows the conversation.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 8 decisions vs adr -->
+<section class="q" data-q="Decisions and ADRs">
+<h2><span class="n">8</span>How do decisions and ADRs differ on screen?</h2>
+<p class="why">Feature decisions (a UI choice, a flow) live with the feature. ADRs are system-wide rules; they can be born in a session but don't belong to one feature.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Two lists">
+    <div class="pic" style="padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="card" style="position:relative;padding:8px"><div class="h">Feature decisions</div><div class="row">✓ Slack, not mail</div><div class="row">✓ 14 days</div><div class="row">✓ Snooze 1×</div></div>
+      <div class="card" style="position:relative;padding:8px;border-color:#64748b"><div class="h">ADRs · system</div><div class="row">ADR-4 Slack</div><div class="row">ADR-7 No PII</div><div class="row" style="color:var(--accent)">+ draft ADR-9</div></div>
+    </div>
+    <div class="txt"><b>A · Two lists</b><span>Side by side in the right rail, always apart. Different colour, different home.</span></div>
+  </button>
+  <button class="opt" data-v="B · Promote to ADR">
+    <div class="pic" style="padding:16px">
+      <div class="card" style="position:relative;padding:8px 10px">
+        <div class="row">✓ <b>Every nightly job logs its owner</b></div>
+        <div style="font-size:10.5px;color:var(--mute);margin:2px 0 6px 14px">taken in #81 · Context · today</div>
+        <div class="row" style="margin-left:14px"><span class="ag mod">◎</span><span style="font-size:10.5px">This affects more than #81.</span><span class="tag on">Promote to ADR ↑</span></div>
+      </div>
+      <div style="margin-top:12px;font-size:10.5px;color:var(--mute)">Promoted ADRs move to <code>.speculoos/adr/</code> and link back to this session.</div>
+    </div>
+    <div class="txt"><b>B · Promote to ADR</b><span>Everything starts as a decision. The moderator suggests promoting the ones with wider impact.</span></div>
+  </button>
+  <button class="opt" data-v="C · House rules bar">
+    <div class="pic">
+      <div style="position:absolute;left:12px;right:12px;top:12px;display:flex;gap:5px;padding:6px;background:color-mix(in srgb,#64748b 12%,var(--solid));border-radius:8px;font-size:10px;align-items:center"><b>House rules</b><span class="tag">ADR-4 ✓</span><span class="tag">ADR-7 ✓</span><span class="tag" style="border-color:var(--bad);color:var(--bad)">ADR-2 ✗</span></div>
+      <div style="position:absolute;left:16px;top:56px;right:16px;font-size:10.5px;color:var(--mute)">This feature's own decisions are just part of its spec.</div>
+      <div class="card mono" style="left:16px;right:16px;top:84px;padding:6px 8px">## Decisions<br>- Slack, not mail (because ADR-4)<br>- 14 days</div>
+    </div>
+    <div class="txt"><b>C · House rules bar</b><span>ADRs sit as a bar on top, each checked live against the session. Decisions are only a spec section.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 9 storage -->
+<section class="q" data-q="Where specs live">
+<h2><span class="n">9</span>Where do specs and their history live?</h2>
+<p class="why">Each floor's spec must carry enough context for the next, and keep its links to sessions, PRs and other artefacts.</p>
+<div class="opts">
+  <button class="opt" data-v="A · .speculoos folder">
+    <div class="pic" style="padding:14px"><div class="card mono" style="position:relative;padding:8px 10px">
+      .speculoos/<br>
+      ├ adr/ADR-004-slack.md<br>
+      └ features/81-ping-owners/<br>
+      &nbsp;&nbsp;├ idea.md · context.md<br>
+      &nbsp;&nbsp;├ container.md<br>
+      &nbsp;&nbsp;├ decisions.md<br>
+      &nbsp;&nbsp;└ sessions/2026-12-18.md<br>
+      src/ · tests/
+    </div></div>
+    <div class="txt"><b>A · .speculoos folder</b><span>Next to the code. One folder per feature, a file per floor, session logs beside them.</span></div>
+  </button>
+  <button class="opt" data-v="B · Issue is the home">
+    <div class="pic" style="padding:14px"><div class="card" style="position:relative;padding:9px 11px">
+      <b style="font-size:11.5px">#81 Ping owners of stale assets</b>
+      <div style="display:flex;gap:4px;margin:5px 0"><span class="tag" style="color:var(--f2)">floor:context</span><span class="tag">needs:jan</span></div>
+      <div class="row">📄 context.md v3 <span class="tag">linked</span></div>
+      <div class="row">🎙 Session 18 Dec <span class="tag">linked</span></div>
+      <div class="row">🔀 PR #212 <span class="tag">open</span></div>
+    </div></div>
+    <div class="txt"><b>B · Issue is the home</b><span>The GitHub issue is the feature. Labels say the floor; specs and sessions hang off it.</span></div>
+  </button>
+  <button class="opt" data-v="C · Specs are tests">
+    <div class="pic" style="padding:14px"><div class="card mono" style="position:relative;padding:8px 10px">
+      <span style="color:var(--mute)"># features/ping_owners.feature</span><br>
+      <b>Scenario:</b> owner left the company<br>
+      &nbsp;<b>Given</b> an asset untouched for 14 days<br>
+      &nbsp;<b>And</b> its owner is no longer employed<br>
+      &nbsp;<b>When</b> the nightly scan runs<br>
+      &nbsp;<b>Then</b> the team lead gets a Slack ping
+    </div></div>
+    <div class="txt"><b>C · Specs are tests</b><span>The lower floors write executable specs (BDD) in the repo. Proof going up is: they pass.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 10 start -->
+<section class="q" data-q="How it starts">
+<h2><span class="n">10</span>How does a new feature start?</h2>
+<p class="why">Forms are the risk (Portal asks too much up front). Start from a conversation, a proposal or what's already there.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Talk it in">
+    <div class="pic">
+      <div style="position:absolute;left:20px;right:20px;top:20px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--solid);border-radius:99px;padding:6px 10px;box-shadow:var(--shadow)">🎙 <span style="font-size:11px">"Owners never hear their assets are stale…"</span></div>
+      <div class="card" style="left:20px;right:20px;top:66px;padding:8px 10px">
+        <div class="row"><span class="ag">✦</span><b>Proposal</b></div>
+        <div style="font-size:10.5px">Ping owners of stale assets · Idea floor drafted · 2 open questions</div>
+        <div style="margin-top:6px;display:flex;gap:6px"><span class="tag on">Start</span><span class="tag">Edit</span></div>
+      </div>
+    </div>
+    <div class="txt"><b>A · Talk it in</b><span>Say or type the problem. An agent drafts the Idea spec and asks only what's missing.</span></div>
+  </button>
+  <button class="opt" data-v="B · One flow, template later">
+    <div class="pic">
+      <div style="position:absolute;left:50%;top:44px;transform:translateX(-50%);display:flex;flex-direction:column;gap:10px;align-items:center">
+        <div class="btn primary" style="padding:10px 18px;font-weight:600">+ New feature</div>
+        <div style="font-size:10px;color:var(--mute)">Idea → Context → Container → Code</div>
+        <div class="tag" style="opacity:.7">Use template… (later)</div>
+      </div>
+    </div>
+    <div class="txt"><b>B · One button</b><span>One opinionated flow behind one button. "Use template" sits next to it, greyed for now.</span></div>
+  </button>
+  <button class="opt" data-v="C · From an issue or PR">
+    <div class="pic" style="padding:16px">
+      <div class="card" style="position:relative;padding:8px 10px;font-size:11px"><b>#81</b> Owners don't know their assets are stale<div style="color:var(--mute);font-size:10px">opened by Pieter · 3 comments</div></div>
+      <div style="text-align:center;margin:8px 0;color:var(--accent)">↓</div>
+      <div class="card" style="position:relative;padding:8px 10px;font-size:11px;border-color:var(--accent)">Agents read the issue + comments, place it on the right floor, invite who commented.</div>
+    </div>
+    <div class="txt"><b>C · From an issue</b><span>Label an issue or PR and it enters the lift at the floor that fits.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 11 data product proof -->
+<section class="q" data-q="Data product proof">
+<h2><span class="n">11</span>Data product variant: how do we prove it works?</h2>
+<p class="why">Not "the query runs" but "the user gets their answer". Example: HR wants to know who doesn't fill in their monthly timesheet.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Contract checks">
+    <div class="pic" style="padding:16px">
+      <div class="card" style="position:relative;padding:8px 10px">
+        <b style="font-size:11px">timesheet_compliance · contract</b>
+        <div class="row" style="margin-top:4px"><span class="lamp on"></span>schema matches</div>
+        <div class="row"><span class="lamp on"></span>fresh &lt; 24 h</div>
+        <div class="row"><span class="lamp on"></span>no nulls in employee_id</div>
+        <div class="row"><span class="lamp wait"></span>owner: HR ops</div>
+      </div>
+    </div>
+    <div class="txt"><b>A · Contract checks</b><span>The data contract is the proof: schema, freshness, quality. Easy, but says little about use.</span></div>
+  </button>
+  <button class="opt" data-v="B · Given / When / Then">
+    <div class="pic" style="padding:14px"><div class="card mono" style="position:relative;padding:8px 10px">
+      <b>Scenario:</b> missing timesheets<br>
+      <b>Given</b> November closed on 5 Dec<br>
+      <b>And</b> 3 people filled in nothing<br>
+      <b>When</b> HR asks who is missing<br>
+      <b>Then</b> exactly those 3 are listed <span class="add">✓</span>
+    </div></div>
+    <div class="txt"><b>B · Given / When / Then</b><span>Acceptance scenarios with known test data, run on every change.</span></div>
+  </button>
+  <button class="opt" data-v="C · Ask it the real question">
+    <div class="pic" style="padding:14px">
+      <div class="row"><span class="av c3">HR</span><span style="font-size:11px">Who didn't fill in November?</span></div>
+      <div class="card" style="position:relative;margin:8px 0 0 20px;padding:7px 9px;font-size:10.5px">
+        <div class="row"><span class="ag">✦</span><b>Analyst agent</b></div>
+        3 people: A. D., K. M., S. V.<br><span style="color:var(--mute)">from timesheet_compliance · prod · today</span>
+      </div>
+      <div style="margin:8px 0 0 20px;display:flex;gap:6px"><span class="tag on">✓ That's right</span><span class="tag">✗ Wrong</span></div>
+    </div>
+    <div class="txt"><b>C · Ask it the real question</b><span>An agent asks the product the user's real question on real data; the user confirms the answer.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- open questions -->
+<section class="q">
+<h2><span class="n">12</span>Open questions</h2>
+<div class="open" id="open">
+  <label>Which slice do we mock first? <small>Knowledge Hub "ping owners", or a Portal wizard change?</small></label>
+  <textarea data-q="First slice"></textarea>
+  <label>Are these the floors for the one flow? <small>Idea · Context · Container · Code, or keep Domain and Component too?</small></label>
+  <textarea data-q="Floors"></textarea>
+  <label>When a human disagrees with an agent, which floor does it go back to? <small>The floor where the spec says otherwise, the one above, or the moderator decides?</small></label>
+  <textarea data-q="Going back"></textarea>
+  <label>Who can override a gate? <small>Anyone in the room, the feature owner, or only with a second person?</small></label>
+  <textarea data-q="Override"></textarea>
+  <label>Do we show cost and time per round? <small>Tokens, hours, number of laps up and down.</small></label>
+  <textarea data-q="Cost and time"></textarea>
+  <label>Where is the line between architecture artefacts and code artefacts in the repo?</label>
+  <textarea data-q="Repo split"></textarea>
+</div>
+</section>
+</main>
+
+<footer class="bar">
+  <span class="count" id="count">0 of 11 picked</span>
+  <span style="flex:1"></span>
+  <button class="btn" id="reset">Reset</button>
+  <button class="btn primary" id="copy">Copy my choices</button>
+</footer>
+
+<script>
+const root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
+
+const KEY='flow-choices';
+const saved=JSON.parse(store.get(KEY)||'{}');
+const qs=[...document.querySelectorAll('section.q[data-q]')];
+function count(){document.getElementById('count').textContent=`${qs.filter(s=>s.querySelector('[aria-pressed=true]')).length} of ${qs.length} picked`}
+function save(){
+  const o={};
+  qs.forEach(s=>{const p=s.querySelector('[aria-pressed=true]');o[s.dataset.q]={pick:p?p.dataset.v:'',note:s.querySelector('.note').value}});
+  document.querySelectorAll('#open textarea').forEach(t=>o[t.dataset.q]={answer:t.value});
+  store.set(KEY,JSON.stringify(o));count();
+  return o;
+}
+qs.forEach(s=>{
+  const opts=[...s.querySelectorAll('.opt')];
+  opts.forEach(b=>{
+    b.setAttribute('aria-pressed',saved[s.dataset.q]?.pick===b.dataset.v?'true':'false');
+    b.onclick=()=>{const on=b.getAttribute('aria-pressed')==='true';opts.forEach(o=>o.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed',on?'false':'true');save()};
+  });
+  const n=s.querySelector('.note');n.value=saved[s.dataset.q]?.note||'';n.oninput=save;
+});
+document.querySelectorAll('#open textarea').forEach(t=>{t.value=saved[t.dataset.q]?.answer||'';t.oninput=save});
+count();
+
+document.getElementById('reset').onclick=()=>{store.set(KEY,'{}');location.reload()};
+document.getElementById('copy').onclick=async()=>{
+  const o=save();
+  const lines=Object.entries(o).map(([k,v])=>v.answer!==undefined?(v.answer?`- ${k}: ${v.answer}`:''):`- ${k}: ${v.pick||'(no pick)'}${v.note?` — ${v.note}`:''}`).filter(Boolean);
+  const txt='My choices for the one-flow mockup:\n'+lines.join('\n');
+  const btn=document.getElementById('copy');
+  try{await navigator.clipboard.writeText(txt);btn.textContent='Copied ✓'}
+  catch{const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();btn.textContent='Copied ✓'}
+  setTimeout(()=>btn.textContent='Copy my choices',1800);
+};
+</script>
+</body>
+</html>
