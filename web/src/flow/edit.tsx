@@ -15,7 +15,7 @@ import '../room/room.css';
 // Diff
 // ---------------------------------------------------------------------------
 
-export function DiffSheet({ f, level, floors, model, onClose }: { f: Feature; level: Level; floors: Level[]; model: Model | null; onClose: () => void }) {
+export function DiffSheet({ f, level, floors, model, decisions, onClose }: { f: Feature; level: Level; floors: Level[]; model: Model | null; decisions: Decision[]; onClose: () => void }) {
   const [floor, setFloor] = useState<Level>(level);
   const [what, setWhat] = useState<'stage' | 'spec'>('stage');
   const [since, setSince] = useState<'gate' | 'commit'>('gate');
@@ -25,6 +25,8 @@ export function DiffSheet({ f, level, floors, model, onClose }: { f: Feature; le
     level: floor,
     view: viewForFloor(floor, model),
     intake: { owner: [...new Set(owner)], why: f.why, what: [f.what, f.issue].filter((x): x is string => !!x) },
+    decisions: decisions.filter((d) => d.feature === f.number),
+    model,
   };
   return (
     <div className="fw-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>

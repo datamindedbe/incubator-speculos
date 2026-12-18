@@ -150,3 +150,18 @@
 .rm-beforeafter figure { margin: 0; }
 .rm-beforeafter img { width: 100%; border-radius: 4px; border: 1px solid var(--line); }
 .rm-beforeafter figcaption { font-size: 11px; color: var(--muted); }
+
+.rm-dhead { font-size: 15px; margin-bottom: 12px; }
+.rm-dnode { border-left: 3px solid var(--line); padding: 6px 10px; margin: 0 0 10px; border-radius: 0 6px 6px 0; background: var(--surface); }
+.rm-dnode.add { border-left-color: var(--added-fg); }
+.rm-dnode.chg { border-left-color: var(--changed-fg, #b7791f); }
+.rm-dnode.del { border-left-color: var(--removed-fg, #c0392b); }
+.rm-dname { font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
+.rm-dname .rm-muted { font-weight: 400; font-size: 12px; }
+.rm-dsign { width: 1ch; }
+.rm-dtag { margin-left: auto; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rm-dnode.add .rm-dtag { color: var(--added-fg); }
+.rm-dnode.chg .rm-dtag { color: var(--changed-fg, #b7791f); }
+.rm-dnode.del .rm-dtag { color: var(--removed-fg, #c0392b); }
+.rm-dwhy { font-size: 13px; margin-top: 4px; line-height: 1.4; }
+.rm-dnum { font-size: 11px; color: var(--muted); margin-right: 4px; white-space: nowrap; }

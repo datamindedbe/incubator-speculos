@@ -8,7 +8,7 @@ import { api } from '../api';
 import { featureView, focusOnChanges } from '../flow/arch';
 import { layoutView, type Layout } from '../layout';
 import { makePaint } from '../theme';
-import type { Level, Track, TrackArtifact, TrackLevel, View } from '../types';
+import type { Decision, Level, Model, Track, TrackArtifact, TrackLevel, View } from '../types';
 
 const paint = makePaint(null, 'plain');
 
@@ -18,6 +18,9 @@ export interface DiffInput {
   level: Level | 'intake';
   view?: string | null;
   intake: { owner: string[]; why: string; what: string[] };
+  /** The feature's decisions: they say which elements change when the model does not. */
+  decisions?: Decision[];
+  model?: Model | null;
 }
 
 /** The diff input of a track's stage. */
@@ -41,7 +44,7 @@ export function StageDiff({ input }: { input: DiffInput }) {
   if (!feature) return <p className="rm-muted rm-pad">No feature to compare with main.</p>;
   if (level === 'code') return <CodeDiff feature={feature} />;
   if (level === 'domain') return <TermsDiff feature={feature} />;
-  return <ModelDiff feature={feature} level={level} view={input.view ?? null} />;
+  return <ModelDiff feature={feature} level={level} view={input.view ?? null} decisions={input.decisions} model={input.model} />;
 }
 
 /** The intake: who owns it, why we build it, what is required. New, so all added. */
@@ -94,17 +97,50 @@ function TermsDiff({ feature }: { feature: number }) {
   );
 }
 
-/** Context and Container: the C4 view with changes marked. Component: its interfaces and new types. */
-function ModelDiff({ feature, level, view: key }: { feature: number; level: Level; view: string | null }) {
+/** Decisions that record that nothing changes. */
+const NO_CHANGE = /\b(no (component |code |container )?changes?|unchanged|has no components|keeps (its|no) (components|containers))\b/i;
+
+/** Which of a feature's decisions alter each element, counting an element's descendants as part of it. */
+function decisionsByElement(ds: Decision[], model: Model | null | undefined): Map<string, Decision[]> {
+  const parent = new Map((model?.elements ?? []).map((e) => [e.id, e.parent ?? null] as const));
+  const out = new Map<string, Decision[]>();
+  for (const d of ds)
+    for (const el of d.elements) {
+      const seen = new Set<string>();
+      for (let id: string | null | undefined = el; id && !seen.has(id); id = parent.get(id)) {
+        seen.add(id);
+        const list = out.get(id) ?? [];
+        if (!list.includes(d)) out.set(id, [...list, d]);
+      }
+    }
+  return out;
+}
+
+/** Context, Container and Component: the C4 view with what changes marked, and per element what alters it. */
+function ModelDiff({ feature, level, view: key, decisions = [], model }: { feature: number; level: Level; view: string | null; decisions?: Decision[]; model?: Model | null }) {
   const [view, setView] = useState<View | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
   const [error, setError] = useState('');
   const [types, setTypes] = useState<string[]>([]);
+  // Decisions still in play first; built ones count too, the diff is against main.
+  // ponytail: a title check for "no change" decisions; a field on the decision if this misfires.
+  const ds = decisions.filter((d) => d.status !== 'rejected' && d.status !== 'superseded' && !NO_CHANGE.test(d.title));
+  const byEl = decisionsByElement(ds, model);
+  const byKey = [...byEl.keys()].sort().join(',');
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
     featureView(key, feature)
-      .then(focusOnChanges)
+      .then((v) => {
+        // The model diff when there is one; else the elements the feature's decisions alter, marked changed.
+        const marked = v.diff && Object.values(v.diff.nodes).some((c) => c.change !== 'inside');
+        if (marked) return focusOnChanges(v);
+        const nodes: NonNullable<View['diff']>['nodes'] = {};
+        // A box drawn around others is not changed itself: its contents are.
+        const boxes = new Set(v.nodes.map((n) => n.boundary).filter((b): b is string => !!b));
+        for (const n of v.nodes) if (byEl.has(n.id) && !boxes.has(n.id)) nodes[n.id] = { change: 'changed' };
+        return focusOnChanges({ ...v, diff: { nodes, edges: v.diff?.edges ?? {} } });
+      })
       .then(async (v) => {
         await document.fonts.ready;
         const l = await layoutView(v);
@@ -116,77 +152,81 @@ function ModelDiff({ feature, level, view: key }: { feature: number; level: Leve
     return () => {
       cancelled = true;
     };
-  }, [key, feature, level]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, feature, level, byKey]);
   if (!key) return <p className="rm-muted rm-pad">No view chosen for this stage yet.</p>;
   if (error) return <p className="rm-error rm-pad">{error}</p>;
-  const name = (id: string) => view?.nodes.find((n) => n.id === id)?.name ?? id;
-  const nodes = Object.entries(view?.diff?.nodes ?? {}).filter(([, c]) => c.change !== 'inside');
-  const edges = Object.entries(view?.diff?.edges ?? {}).filter(([, c]) => c !== 'inside');
-  const edge = (id: string) => view?.edges.find((e) => e.id === id);
-  const none = !nodes.length && !edges.length;
+  if (!view) return <p className="rm-muted rm-pad">Loading…</p>;
+  const name = (id: string) => view.nodes.find((n) => n.id === id)?.name ?? id;
+  const kind = (id: string) => view.nodes.find((n) => n.id === id)?.kind ?? '';
+  const nodes = Object.entries(view.diff?.nodes ?? {}).filter(([, c]) => c.change !== 'inside');
+  const edges = Object.entries(view.diff?.edges ?? {}).filter(([, c]) => c !== 'inside');
+  const edge = (id: string) => view.edges.find((e) => e.id === id);
+  const order = (d: Decision) => (d.level === level ? 0 : 1) + (d.status === 'proposed' || d.status === 'accepted' ? 0 : 2);
   return (
     <div className="rm-diffsplit">
-      {level !== 'component' && (
-        <div className="rm-diffcanvas">
-          <Canvas layout={layout} layoutKey={view?.key} viewKey={view?.key ?? key} paint={paint} selected={null} flowStep={0} diff={view?.diff} onSelect={() => {}} onZoom={() => {}} />
-        </div>
-      )}
+      <div className="rm-diffcanvas">
+        <Canvas layout={layout} layoutKey={view.key} viewKey={view.key} paint={paint} selected={null} flowStep={0} diff={view.diff} onSelect={() => {}} onZoom={() => {}} />
+      </div>
       <div className="rm-diff rm-pad">
-        <p className="rm-muted">{view?.title ?? key} against main.</p>
-        {none && <p>No changes at this stage.</p>}
-        {level === 'component' ? (
-          <>
-            <h4>Interfaces</h4>
-            {edges.length ? (
-              edges.map(([id, c]) => {
-                const e = edge(id);
-                return (
-                  <div key={id} className={`rm-dl ${mark(c)}`}>
-                    {sign(c)} {name(e?.from ?? '')} → {name(e?.to ?? '')}: {e?.label ?? 'uses'}
-                    {e?.technology ? ` [${e.technology}]` : ''}
-                  </div>
-                );
-              })
-            ) : (
-              <p className="rm-muted">No interface changes.</p>
-            )}
-            <h4>Components</h4>
-            {nodes.map(([id, c]) => (
-              <NodeLine key={id} name={name(id)} c={c} />
-            ))}
-            <h4>New types</h4>
-            {types.length ? types.map((t) => <div key={t} className="rm-dl add">+ {t}</div>) : <p className="rm-muted">None in the code yet.</p>}
-          </>
-        ) : (
-          <>
-            {nodes.map(([id, c]) => (
-              <NodeLine key={id} name={name(id)} c={c} />
-            ))}
-            {edges.map(([id, c]) => {
-              const e = edge(id);
-              return (
-                <div key={id} className={`rm-dl ${mark(c)}`}>
-                  {sign(c)} {name(e?.from ?? '')} → {name(e?.to ?? '')}
-                  {e?.label ? `: ${e.label}` : ''}
+        <div className="rm-dhead">
+          {nodes.length || edges.length ? (
+            <>
+              <b>
+                {nodes.length} {nodes.length === 1 ? 'element changes' : 'elements change'}
+                {edges.length ? `, ${edges.length} ${edges.length === 1 ? 'relation' : 'relations'}` : ''}
+              </b>
+              <span className="rm-muted"> in {view.title ?? key}</span>
+            </>
+          ) : (
+            <b>Nothing changes in {view.title ?? key}</b>
+          )}
+        </div>
+        {nodes.map(([id, c]) => {
+          const why = (byEl.get(id) ?? []).slice().sort((a, b) => order(a) - order(b));
+          return (
+            <section key={id} className={`rm-dnode ${mark(c.change)}`}>
+              <div className="rm-dname">
+                <span className="rm-dsign">{sign(c.change)}</span> {name(id)} <span className="rm-muted">{kind(id)}</span>
+                <span className="rm-dtag">{c.change}</span>
+              </div>
+              {c.fields?.map((f) => (
+                <div key={f.field} className="rm-dfield">
+                  {f.field}: <del>{f.old ?? '—'}</del> → <ins>{f.new ?? '—'}</ins>
                 </div>
-              );
-            })}
+              ))}
+              {why.slice(0, 4).map((d) => (
+                <div key={d.number} className="rm-dwhy">
+                  <span className="rm-dnum">DR {d.number}</span> {d.title}
+                  {d.status !== 'implemented' && <span className="rm-muted"> · {d.status}</span>}
+                </div>
+              ))}
+              {why.length > 4 && <div className="rm-muted rm-dwhy">and {why.length - 4} more decisions</div>}
+            </section>
+          );
+        })}
+        {edges.length > 0 && <h4>{level === 'component' ? 'Interfaces' : 'Relations'}</h4>}
+        {edges.map(([id, c]) => {
+          const e = edge(id);
+          return (
+            <div key={id} className={`rm-dl ${mark(c)}`}>
+              {sign(c)} {name(e?.from ?? '')} → {name(e?.to ?? '')}
+              {e?.label ? `: ${e.label}` : ''}
+              {e?.technology ? ` [${e.technology}]` : ''}
+            </div>
+          );
+        })}
+        {level === 'component' && types.length > 0 && (
+          <>
+            <h4>New types in the code</h4>
+            {types.map((t) => (
+              <div key={t} className="rm-dl add">
+                + {t}
+              </div>
+            ))}
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-function NodeLine({ name, c }: { name: string; c: { change: string; fields?: { field: string; old?: string | null; new?: string | null }[] } }) {
-  return (
-    <div className={`rm-dl ${mark(c.change)}`}>
-      {sign(c.change)} {name}
-      {c.fields?.map((f) => (
-        <div key={f.field} className="rm-dfield">
-          {f.field}: <del>{f.old ?? '—'}</del> → <ins>{f.new ?? '—'}</ins>
-        </div>
-      ))}
     </div>
   );
 }
@@ -234,7 +274,7 @@ function CodeDiff({ feature }: { feature: number }) {
   return (
     <div className="rm-diff rm-pad">
       <p className="rm-muted">
-        {files.length} files changed{from ? `, in ${from}` : ''}.
+        {files.length} files changed{from ? `, ${from}` : ''}.
       </p>
       {files.map((f) => (
         <details key={f.file} open={files.length <= 6}>
