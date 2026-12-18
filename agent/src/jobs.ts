@@ -50,6 +50,8 @@ export type JobEvent =
       ms: number;
       tokens: { prompt: number; completion: number };
       costUsd: number;
+      /** The model the job ran on, to price its tokens when costUsd is missing. */
+      model: string;
       error?: string;
     };
 
@@ -222,6 +224,7 @@ export async function runImplement(job: ImplementJob, emit: (e: JobEvent) => voi
     ms: Date.now() - started,
     tokens,
     costUsd,
+    model: job.model ?? defaultModel,
     ...(error ? { error } : {}),
   });
 }

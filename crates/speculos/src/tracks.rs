@@ -625,7 +625,7 @@ pub fn people(model: &std::path::Path) -> Vec<serde_json::Value> {
             let text = std::fs::read_to_string(e.path()).ok()?;
             let front: serde_yaml::Value = serde_yaml::from_str(text.strip_prefix("---\n")?.split_once("\n---")?.0).ok()?;
             let name = front["name"].as_str().unwrap_or(&id).to_string();
-            Some(json!({"id": id, "name": name, "role": front["role"].as_str().unwrap_or("")}))
+            Some(json!({"id": id, "name": name, "role": front["role"].as_str().unwrap_or(""), "cat": front["cat"].as_bool().unwrap_or(false)}))
         })
         .collect();
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));

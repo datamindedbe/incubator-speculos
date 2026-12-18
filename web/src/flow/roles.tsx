@@ -27,8 +27,9 @@ function catOwner(id: string, agents: AgentInfo[]): string {
 }
 
 /** People who have a cat agent to send in their place. */
-function catPeople(agents: AgentInfo[]): string[] {
-  return agents.filter((a) => a.agent.id.startsWith('cat-')).map((a) => catOwner(a.agent.id, agents));
+function catPeople(agents: AgentInfo[], people: Live['people'] = []): string[] {
+  const own = agents.filter((a) => a.agent.id.startsWith('cat-')).map((a) => catOwner(a.agent.id, agents));
+  return [...new Set([...own, ...people.filter((p) => p.cat).map((p) => p.name)])];
 }
 
 /** Everyone the room knows by name: crews, participants, invites, speakers, and this browser's list. */
@@ -84,7 +85,7 @@ function RoleRow({ f, level, role, value, live, people, editable }: { f: Feature
       .then(() => api.act({ do: 'invite', person, why: `${role} on the ${FLOOR_NAME[level]} floor`, cat: true }))
       .then(() => (setOpen(false), setName('')), report);
   const agents = agentsFor(level, live.agents);
-  const cats = catPeople(live.agents);
+  const cats = catPeople(live.agents, live.people);
   const typed = name.trim();
   return (
     <li className={h.kind === 'empty' ? 'empty' : ''}>

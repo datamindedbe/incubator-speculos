@@ -15,7 +15,7 @@ import { AgentFace, Face, Icon, Lamps, ModFace, Ring } from './faces';
 import type { Live } from './FlowApp';
 import { GateSheet, SendBackBar } from './gate';
 import { Md } from './md';
-import { drLabel, FLOOR_NAME, isPrep, PREP_ID, scrubNames, shownName, floorInfo, floorsOf, gateOf, isAdr, isC4View, needOf, kindOf, lampsOf, MODERATORS, modImg, myName, num, peopleIn, styleOf, viewForFloor, whyLine } from './util';
+import { drLabel, eur, FLOOR_NAME, isPrep, PREP_ID, scrubNames, shownName, floorInfo, floorsOf, gateOf, isAdr, isC4View, needOf, kindOf, lampsOf, MODERATORS, modImg, myName, num, peopleIn, styleOf, viewForFloor, whyLine } from './util';
 
 /** The open feature the room works on (the server's current feature). */
 export const roomFeature = (features: Feature[]) => [...features].reverse().find((f) => f.status === 'open') ?? null;
@@ -50,6 +50,11 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
         <h3>
           <span className="fw-muted">{num(f.number)}</span> {f.title}
         </h3>
+        {f.spend && (
+          <a className="fw-sofar" href={`#/f/${f.number}/monitor`} title={`people ${eur(f.spend.people)} · agents ${eur(f.spend.agents, f.spend.estimated)}`}>
+            {eur(f.spend.total, f.spend.estimated)} so far
+          </a>
+        )}
         <span className="fw-sp" />
         <button className="fw-quietlink" onClick={() => setDiff(true)}>
           Diff

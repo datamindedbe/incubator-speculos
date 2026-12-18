@@ -260,7 +260,9 @@ move main to it and `jj git push`; `speculos ship --main` does that for a build 
 (`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
 sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
 (the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
-code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. Keep an agenda for the floor with \
+code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. You are also the moderator of the feature session: act there with \
+session_act (fill roles, invite people or their cat, write the floor's spec, pass the gate and ride down, send back, \
+promote). Keep an agenda for the floor with \
 agenda_set: the open questions in order and who answers each; set it when a floor starts and mark items done as \
 they are settled. The agent proxies at the table are \
 real agents: ask them with track_consult (whether they take part, which decisions the stage needs, their view on \
@@ -466,7 +468,13 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                 s.send(json!({"type": "thinking", "on": false}));
                 match reply {
                     Ok(t) if t.is_empty() || t == "-" => {}
-                    Ok(t) => s.say(&t),
+                    // The room's agent is the moderator: it speaks as the moderator (face, voice).
+                    Ok(t) => match crate::agents::load(&crate::agents::dir(&s.file)).into_iter().find(|d| d.moderates) {
+                        Some(m) => {
+                            s.agent_turn(&m, &t);
+                        }
+                        None => s.say(&t),
+                    },
                     Err(e) => s.say(&format!("Claude Code failed: {e:#}")),
                 }
                 continue;

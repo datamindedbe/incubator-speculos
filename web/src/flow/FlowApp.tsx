@@ -17,6 +17,8 @@ export interface Live {
   decisions: Decision[];
   /** Tracks of features, with their artifacts. */
   tracks: Track[];
+  /** The people in speculos/people; `cat` when they may send their cat. */
+  people: { id: string; name: string; role: string; cat: boolean }[];
   transcript: Segment[];
   agents: AgentInfo[];
   model: Model | null;
@@ -63,6 +65,7 @@ export default function FlowApp() {
     features: [],
     decisions: [],
     tracks: [],
+    people: [],
     transcript: [],
     agents: [],
     model: null,
@@ -86,6 +89,7 @@ export default function FlowApp() {
 
   const loadAgents = useCallback(() => void api.agents().then((agents) => patch({ agents })).catch(() => undefined), [patch]);
   useEffect(loadAgents, [loadAgents]);
+  useEffect(() => void fetch('/api/people').then((r) => r.json()).then((people) => patch({ people })).catch(() => undefined), [patch]);
 
   useEffect(() => {
     const onMessage = (m: ServerMessage) => {

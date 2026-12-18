@@ -351,6 +351,24 @@ export interface Feature {
   artifacts?: CodeArtifact[];
   /** What the Implementer built on the Code floor. */
   code?: CodeRecord;
+  /** What the feature cost so far, in €. */
+  spend?: Spend;
+}
+
+/** What a feature cost so far, in €: people for their time in the room, agents for their tokens. */
+export interface Spend {
+  people: number;
+  agents: number;
+  total: number;
+  /** Some agent cost is a guess: a model without a known price. */
+  estimated: boolean;
+}
+
+/** What people and agents cost (settings). */
+export interface Rates {
+  peopleEurPerDay: number;
+  hoursPerDay: number;
+  usdToEur: number;
 }
 
 /** One meeting: who took part, which features it worked on. */
@@ -390,6 +408,8 @@ export interface Settings {
   pauseMs?: number;
   /** Speak every agent's turns out loud, each with its own voice (text is always shown). */
   voice?: { agents: boolean };
+  /** What people and agents cost, for the spend on features. */
+  rates?: Rates;
   /** What the server offers; read-only. */
   offers?: { localVoiceUrl: string; scribeVoiceUrl?: string | null; llm: string; tts?: boolean };
   /** The Code floor's code repository; read-only. */
@@ -434,6 +454,11 @@ export interface ActivityFloor {
   agentMs: number;
   people: string[];
   agents: string[];
+  /** How long the room was on this floor, over all laps. */
+  roomSeconds?: number;
+  peopleEur?: number;
+  agentEur?: number;
+  estimated?: boolean;
 }
 
 export interface Activity {
@@ -441,7 +466,19 @@ export interface Activity {
   events: ActivityEvent[];
   floors: ActivityFloor[];
   /** laps: times the feature came back to a floor it had left. */
-  totals: { humanSeconds: number; agentTokens: number; agentMs: number; laps: number; elapsedSeconds: number };
+  totals: {
+    humanSeconds: number;
+    agentTokens: number;
+    agentMs: number;
+    laps: number;
+    elapsedSeconds: number;
+    roomSeconds?: number;
+    peopleEur?: number;
+    agentEur?: number;
+    eur?: number;
+    estimated?: boolean;
+  };
+  rates?: Rates;
 }
 
 export interface DiffLine {

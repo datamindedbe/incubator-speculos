@@ -467,6 +467,26 @@ button.fw-specrow { width: 100%; }
 .fw-frowtitle { font-size: 16px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .fw-frowintent { color: var(--f-mute); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 68ch; }
 .fw-frowwho { display: flex; gap: 10px; align-items: center; font-size: 13px; min-height: 24px; }
+.fw-frowside { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.fw-spend { display: flex; flex-direction: column; gap: 5px; padding: 0 4px; font-size: 13px; }
+.fw-spendtop { display: flex; gap: 6px; align-items: baseline; }
+.fw-spendtop b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fw-spendbar { display: flex; height: 4px; border-radius: 999px; overflow: hidden; background: var(--f-soft); }
+.fw-spendbar i { display: block; height: 100%; }
+.fw-spendbar i.p, .fw-legend i.p { background: var(--f-accent); }
+.fw-spendbar i.a, .fw-legend i.a { background: color-mix(in srgb, var(--f-ok) 70%, var(--f-soft)); }
+.fw-spendsplit { font-variant-numeric: tabular-nums; }
+.fw-spendsplit .p { color: var(--f-accent); }
+.fw-spendsplit .a { color: var(--f-ok-ink); }
+.fw-spendsplit { font-size: 13px; }
+.fw .fw-spendp { color: var(--f-accent); font-variant-numeric: tabular-nums; }
+.fw .fw-spenda { color: var(--f-ok-ink); font-variant-numeric: tabular-nums; }
+.fw-table tfoot td { font-weight: 600; border-top: 1px solid var(--f-line); }
+.fw-table td:first-child { white-space: nowrap; }
+.fw-ratesnote { margin: 10px 2px 24px; line-height: 1.5; }
+.fw-homespend { font-size: 15px; font-variant-numeric: tabular-nums; margin-left: 8px; align-self: baseline; padding-top: 10px; }
+.fw .fw-sofar { font-size: 14px; color: var(--f-mute); font-variant-numeric: tabular-nums; }
+.fw .fw-sofar:hover { color: var(--f-ink); }
 .fw-vbadge { font-size: 12px; font-weight: 600; color: var(--f-bad); border: 1px solid color-mix(in srgb, var(--f-bad) 40%, var(--f-line)); border-radius: 999px; padding: 0 8px; }
 .fw-elevator { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--f-line); border-radius: 12px; background: var(--f-soft); }
 .fw .fw-ebtn { position: relative; border: 1px solid transparent; background: none; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--f-mute); opacity: .6; cursor: pointer; }

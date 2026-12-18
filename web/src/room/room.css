@@ -119,3 +119,5 @@
 .rm-seatpanel { display: flex; flex-direction: column; gap: 6px; font-size: 12px; margin-bottom: 8px; }
 .rm-seatpanel select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
 .rm-seatacts { display: flex; flex-wrap: wrap; gap: 4px; }
+.rm-avatar.rm-cat { position: relative; border-radius: 50%; color: inherit; }
+.rm-avatar.rm-cat i { position: absolute; right: -7px; bottom: -6px; font-size: 12px; font-style: normal; line-height: 1; }

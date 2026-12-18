@@ -75,7 +75,7 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
   const unasked = track.participants.filter((p) => !p.answers?.[level]);
   const go = (l: TrackLevel) => (location.hash = `/room/${track.number}/${l}`);
   const here = level === track.stage;
-  const lastReply = [...transcript].reverse().find((t) => t.source === 'speculos');
+  const lastReply = [...transcript].reverse().find((t) => t.source === 'agent:moderator');
 
   // The moderator's recommendation and the buttons that carry it out.
   const active = (['stakeholders', 'proposals', 'decisions', 'spec'] as GateKind[]).find((g) => gate(g) === 'active');
@@ -412,7 +412,14 @@ function Table({ track, level, settings }: { track: Track; level: TrackLevel; se
               style={{ left: `${50 + 40 * Math.cos(angle)}%`, bottom: `${8 + 100 * Math.sin(angle)}px` }}
               title={`${p.name}, ${p.role}. ${a ? a.why : 'Not asked yet'}`}
             >
-              {p.id === 'moderator' ? <ModFace style={settings?.moderator?.style ?? 'wim'} small /> : <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>}
+              {p.id === 'moderator' ? <ModFace style={settings?.moderator?.style ?? 'wim'} small /> : p.id.startsWith('cat-') ? (
+                <span className="rm-avatar rm-cat" title={`${p.name}: an agent that answers from their rules`}>
+                  {p.name[0]}
+                  <i aria-hidden="true">🐈</i>
+                </span>
+              ) : (
+                <span className="rm-avatar">{p.kind === 'agent' ? '◆' : p.name[0]}</span>
+              )}
               <span className="rm-pname">{p.name}</span>
               <span className="rm-pstate">{s === 'in' ? 'takes part' : s === 'out' ? 'not needed' : '…'}</span>
             </div>

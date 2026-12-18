@@ -63,6 +63,16 @@ fn tools() -> Vec<Tool> {
             required: &["track", "gate"],
         },
         Tool {
+            name: "session_act",
+            about: "Do something in the feature session, as the session's buttons do. The action is an object with \"do\": \
+                    feature {title, why}; switch {feature}; spec {section, add|remove|replace, level?}; crew {role, who, level?} (who: a name, proxy:Name for their cat, or an agent id); \
+                    invite {person, why, cat?}; participants {add?, remove?, level?}; gate {override_reason?} (pass the floor's gate and ride down); \
+                    level {level}; up; down; skip {level?}; sendback {level, why}; promote {number, why?}; demote {number}; review {decision}; \
+                    implement; check; ship {to: main|pr}; restart; architecture.merge; architecture.discard. Only ship or restart when people ask.",
+            args: json!({"action": {"type": "object", "description": "For example {\"do\": \"crew\", \"role\": \"Owner\", \"who\": \"Sofie\"}"}}),
+            required: &["action"],
+        },
+        Tool {
             name: "agenda_set",
             about: "Set the moderator's agenda for the open feature's floor: the open questions in order, each with who answers it; mark settled ones done. People see it in the session.",
             args: json!({"items": {"type": "array", "items": {"type": "object", "properties": {"item": {"type": "string"}, "who": {"type": "string"}, "done": {"type": "boolean"}}, "required": ["item"]}}, "level": {"type": "string", "enum": ["idea", "domain", "context", "container", "component", "code"], "description": "The floor; the current one when left out."}}),
@@ -178,6 +188,13 @@ async fn call(http: &reqwest::Client, base: &str, name: &str, args: Value) -> Re
     let track = args.as_object_mut().and_then(|a| a.remove("track")).and_then(|t| t.as_u64());
     let req = match (name, track) {
         ("tracks_list", _) => http.get(format!("{base}/tracks")),
+        ("session_act", _) => {
+            let action = args.get("action").cloned().unwrap_or(Value::Null);
+            if !action.is_object() || action.get("do").is_none() {
+                anyhow::bail!("give an action object with \"do\"");
+            }
+            http.post(format!("{base}/act")).json(&action)
+        }
         ("agenda_set", _) => {
             args["do"] = json!("agenda");
             http.post(format!("{base}/act")).json(&args)
