@@ -2,7 +2,7 @@
 
 <!-- OpenSpec delta format. Rename the folder "capability" to the capability name.
 Requirements are written in EARS and use SHALL / MUST. Every requirement has at least
-one scenario. Scenario ids (S1..) match proposal.md.
+one scenario. Scenario ids (S1..) match 0-intent.md.
 
 EARS forms:
   ubiquitous:  THE <system> SHALL <response>

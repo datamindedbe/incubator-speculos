@@ -13,6 +13,7 @@ __pycache__/
 /mockups/flow/img/
 # The Knowledge Hub demo workspace lives in the private incubator-knowledge-hub repo.
 /examples/knowledge-hub/
+/examples/knowledge-hub-e2e/
 # Worktrees made by agents.
 /.claude/worktrees/
 /Mathias/

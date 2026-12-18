@@ -7,7 +7,7 @@ owner: <person>
 capabilities: [<capability>]   # which specs/<capability>/ this change touches
 ---
 
-# <title>
+# Floor 0 · Intent & language: <title>
 
 <!-- Floor 0 · Intent & language. Why, what success looks like, and the words we use.
 gate:

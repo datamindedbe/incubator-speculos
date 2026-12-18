@@ -33,14 +33,19 @@ A feature is a *change*, stored as an OpenSpec-compatible folder:
 
 ```
 speculos/changes/<id>-<slug>/
-  proposal.md            floor 0 · intent & language        (OpenSpec: proposal.md)
-  design.md              floors 1–3 · context, containers, components + decisions
+  0-intent.md            floor 0 · intent & language        (OpenSpec export: proposal.md)
+  1-context.md           floor 1                             (1–3 joined: design.md)
+  2-containers.md        floor 2 + decisions
+  3-components.md        floor 3
+  4-code.md              floor 4 · operations, term attributes, example tables
   specs/<capability>/spec.md   requirements (EARS) + scenarios, as ADDED/MODIFIED/REMOVED deltas
-  examples.md            floor 4 · operations, term attributes, example tables
   tasks.md               derived from the delta, not written by hand
   model.delta.json       the architecture change set (the overlay we already have)
   review.md              per-floor approvals, pinned comments, at which commit
 ```
+
+One file per floor (as the app does today) keeps per-floor diff and approval
+simple; `proposal.md` and `design.md` are produced on export.
 
 - On merge (`speculos archive <id>`, like `openspec archive`), the spec deltas go into `speculos/specs/<capability>/spec.md`. The model delta goes into the model. The change folder stays as the decision record.
 - One source and several outputs: the same change exports as an OpenSpec change, a Spec Kit set (spec/plan/tasks), a Kiro set (requirements/design/tasks) or a PR text. Mathias's "Export the same change as".
@@ -68,6 +73,21 @@ speculos/changes/<id>-<slug>/
 - **A · Cockpit** becomes the session's right pane: Where, plus the computed checks with Clarify, Parked and Assumptions.
 - **B · Living document** becomes the Details page: the whole change as one readable document, with lenses and export.
 - **D · Delta review** becomes the Diff and the gate: per-floor review and approval.
+
+## Decided (18 Dec, from the choices page)
+
+- Mathias's five floors; floor 0 is **Intent & language**; Code is spec only, the build comes after.
+- One file per floor in an OpenSpec-shaped change folder; export to **OpenSpec** only.
+- Requirements in **EARS** with Given/When/Then scenarios.
+- Gate: **computed checks, then one human confirms**.
+- Clarify: the **moderator asks in the room** (max 5, recommended answer, written back).
+- A **Later / Reopen / Assumed** pane in the session.
+- **S1 S2 badges** on diagram elements; uncovered elements flagged.
+- **Approval per floor at a commit**; reviewers per floor as in the templates README.
+- Diagram diff: a **toggle** between before/after and overlay.
+- Living document: a **Details page with reader lenses** (Product owner / Architect / Agent).
+- Language lint: **off** for now.
+- Each floor's **artifacts are shown in the feature as that stage's output**.
 
 ## Order of work
 

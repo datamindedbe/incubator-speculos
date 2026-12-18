@@ -4,19 +4,19 @@ floor: 4-code
 status: draft
 ---
 
-# Code spec: <title>
+# Floor 4 · Code (spec only): <title>
 
 <!-- Floor 4 · Code, spec only. Operations, term attributes and example tables.
 Nothing is built here; this is what the build must make pass.
 gate:
   - every operation has a signature, a precondition and a postcondition
   - every operation has at least one example row, including one error row
-  - every term from proposal.md › Language that is stored has its attributes
+  - every term from 0-intent.md › Language that is stored has its attributes
   - every scenario in specs/ is executable (maps to example rows or a .feature file)
 -->
 
 ## Terms and attributes
-<!-- One block per stored term from proposal.md › Language, with its DDD kind. -->
+<!-- One block per stored term from 0-intent.md › Language, with its DDD kind. -->
 ### <Term> · Aggregate | Entity | Value object
 | Attribute | Type | Rule |
 |---|---|---|

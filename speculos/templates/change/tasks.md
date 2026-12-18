@@ -10,4 +10,4 @@ what it makes pass. The build agent works through these on the change branch. --
 
 ## 2. Checks
 - [ ] 2.1 Architecture test for D1: <check>
-- [ ] 2.2 All example rows in examples.md pass
+- [ ] 2.2 All example rows in 4-code.md pass
