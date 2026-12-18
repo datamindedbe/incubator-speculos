@@ -1,0 +1,17 @@
+id: floor-gate
+title: Leaving a floor
+owner: Mathias
+why: The gates help the room go through the process.
+requirements:
+  - id: R1
+    text: A floor must not be left while one of its roles is empty.
+  - id: R2
+    text: A floor must not be left while a decision on it is still proposed.
+  - id: R3
+    text: The Idea floor must ask for the title, owner and why of the spec, and for nothing more of it.
+  - id: R4
+    text: From the Domain floor on, the whole spec must be right.
+  - id: R5
+    text: A closed gate must open only with a written reason.
+  - id: R6
+    text: A settled floor must let the room go down.

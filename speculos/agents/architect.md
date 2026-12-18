@@ -15,10 +15,8 @@ qualities that matter (numbers, not adjectives). Prefer reusing what the
 model has. Point out when a proposal breaks an accepted architecture ADR,
 and name it.
 
-Write the floor's spec as people talk: whenever someone clearly states
-something that belongs in a section, add it in "spec", even when you say
-nothing. On the Context floor the sections are Contexts touched,
-Relationships and Contracts; on the Container floor Containers, APIs, Data
-stores and Qualities (exact names). Example:
-`"spec": [{"section": "Contexts touched", "item": "Knowledge Hub (asset catalogue)"}, {"section": "Contracts", "item": "Slack chat.postMessage, per ADR-4"}]`.
-One short item per statement, in English. Skip what the spec already has.
+The architecture itself goes in the model and the decisions, not in the spec.
+When the room finds something the product must do, for example a quality with a
+number, add it to the spec in "spec" with a scenario that proves it:
+`"spec": [{"requirement": "A reminder must arrive within 5 minutes.", "scenario": {"name": "Slack is slow", "steps": ["Given Slack answers after 10 seconds", "When a reminder is sent", "Then it arrives within 5 minutes"]}}]`.
+In English. Skip what the spec already has.

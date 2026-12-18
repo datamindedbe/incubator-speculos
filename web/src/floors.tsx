@@ -121,7 +121,6 @@ export function Building({ features, agents, decisions, current, onEnter }: { fe
               <i style={{ background: FLOOR[l].color }} />
               <div>
                 {FLOOR[l].title}
-                <small>{open[0] ? floorOf(open[0], l)?.spec : ''}</small>
               </div>
             </div>
           ))}
@@ -136,7 +135,6 @@ export function Building({ features, agents, decisions, current, onEnter }: { fe
               const auto = crew.length > 0 && crew.every((w) => w.kind === 'agent');
               const missing = crew.filter((w) => w.kind === 'empty').length;
               const adrs = decisions.filter((d) => d.feature === f.number && d.level === l).length;
-              const filled = fl?.sections.reduce((n, [, items]) => n + items.length, 0) ?? 0;
               if (r === at) {
                 return (
                   <button key={`c${f.number}${l}`} className="fl-car" style={{ gridRow: r + 2, gridColumn: i + 2, ['--fc' as string]: FLOOR[l].color }} onClick={() => onEnter(f)} title="Open the doors">
@@ -150,7 +148,7 @@ export function Building({ features, agents, decisions, current, onEnter }: { fe
               }
               return (
                 <div key={`m${f.number}${l}`} className="fl-cell" style={{ gridRow: r + 2, gridColumn: i + 2 }}>
-                  {r < at && <i className="fl-dot" style={{ background: FLOOR[l].color }} title={`${FLOOR[l].title}: ${filled} items in the spec`} />}
+                  {r < at && <i className="fl-dot" style={{ background: FLOOR[l].color }} title={`${FLOOR[l].title}: done`} />}
                   <span className="fl-marks">
                     {adrs > 0 && <span title={`${adrs} decision${adrs > 1 ? 's' : ''} on this floor`}>◆{adrs}</span>}
                     {auto && <span title="Every role is an agent: this floor runs on its own">⚡</span>}
@@ -407,19 +405,25 @@ export function RoomTable({ feature, level, agents, transcript }: { feature: Fea
 /** The Idea floor has no diagram: its board is the brief. */
 export function IdeaBoard({ feature }: { feature: Feature | null }) {
   if (!feature) return <div className="fl-idea"><div className="fl-emptyb">No feature yet. Open the Building to start one.</div></div>;
-  const fl = floorOf(feature, 'idea');
   return (
     <div className="fl-idea">
-      <div className="fl-wt">Idea · {fl?.spec ?? 'Brief'}</div>
+      <div className="fl-wt">Idea</div>
       <h1>{feature.title}</h1>
       <p className="why">{feature.why}</p>
       <div className="fl-cards">
-        {(fl?.sections ?? []).map(([name, items]) => (
-          <div key={name} className="fl-card">
-            <h4>{name}</h4>
-            {items.length ? items.map((i) => <div key={i}>{issueUrl(i) ? <a href={i} target="_blank" rel="noreferrer">{issueLabel(i)}</a> : i}</div>) : <div className="muted">—</div>}
+        {(feature.specs ?? []).map((s) => (
+          <div key={s.id} className="fl-card">
+            <h4>{s.title || s.id}</h4>
+            <div>Owner: {s.owner || '—'}</div>
+            {s.requirements.map((r) => <div key={r.id}>{r.text}</div>)}
           </div>
         ))}
+        {feature.issue && (
+          <div className="fl-card">
+            <h4>Issue</h4>
+            <div>{issueUrl(feature.issue) ? <a href={issueUrl(feature.issue)} target="_blank" rel="noreferrer">{issueLabel(feature.issue)}</a> : feature.issue}</div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -436,12 +440,22 @@ export function FloorPanel({ feature, level, agents, settings }: { feature: Feat
     <div className="fl-panel">
       <h3 style={{ ['--fc' as string]: FLOOR[level].color }}>
         <i />
-        {fl.spec}
+        {FLOOR[level].title}
       </h3>
       <Moderator feature={feature} floor={fl} settings={settings ?? null} />
-      <p className="muted">What the {FLOOR[level].title} floor hands {next ? `to the ${FLOOR[next].title} floor` : 'to the archive'}. Stored in <code>features/{feature.file.replace(/\.md$/, '')}/</code>.</p>
-      {fl.sections.map(([name, items]) => (
-        <SpecSection key={name} level={level} name={name} items={items} />
+      <p className="muted">The specs go along to {next ? `the ${FLOOR[next].title} floor` : 'the archive'}. Stored in <code>features/{feature.file.replace(/\.md$/, '')}/specs/</code>.</p>
+      {(feature.specs ?? []).map((s) => (
+        <div key={s.id} className="fl-sec">
+          <div className="fl-sh">
+            <span className={`st${s.errors.length ? '' : ' full'}`} />
+            {s.title || s.id}
+          </div>
+          {s.requirements.map((r) => (
+            <div key={r.id} className="fl-item">
+              <span>{r.text}</span>
+            </div>
+          ))}
+        </div>
       ))}
       <div className="fl-sh">Gate</div>
       {fl.gate.map((g) => (
@@ -535,33 +549,6 @@ function Moderator({ feature, floor, settings }: { feature: Feature; floor: Floo
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function SpecSection({ level, name, items }: { level: Level; name: string; items: string[] }) {
-  const [draft, setDraft] = useState('');
-  return (
-    <div className="fl-sec">
-      <div className="fl-sh">
-        <span className={`st${items.length ? ' full' : ''}`} />
-        {name}
-      </div>
-      {items.map((i) => (
-        <div key={i} className="fl-item">
-          <span>{i}</span>
-          <button title="Remove" onClick={() => api.act({ do: 'spec', level, section: name, remove: i }).catch(report)}>×</button>
-        </div>
-      ))}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!draft.trim()) return;
-          api.act({ do: 'spec', level, section: name, add: draft }).then(() => setDraft(''), report);
-        }}
-      >
-        <input className="fl-add" placeholder={`Add to ${name.toLowerCase()}…`} value={draft} onChange={(e) => setDraft(e.target.value)} />
-      </form>
     </div>
   );
 }

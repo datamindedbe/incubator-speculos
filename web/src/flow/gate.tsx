@@ -11,7 +11,7 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
   const next = floors[floors.indexOf(fl.level) + 1];
   const ok = fl.gate.filter((g) => g.ok).length;
   const green = fl.gate.length > 0 && ok === fl.gate.length;
-  const filled = fl.sections.filter(([, items]) => items.length);
+  const specs = f.specs ?? [];
   const ride = (why?: string) => api.act(why ? { do: 'gate', override: why } : { do: 'gate' }).then(onClose, report);
   return (
     <div className="fw-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -49,13 +49,13 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
         </div>
         <details className="fw-gdiff">
           <summary>
-            What goes down · {fl.spec} · {filled.length} of {fl.sections.length} sections filled
+            What goes down · {specs.length === 1 ? '1 spec' : `${specs.length} specs`}
           </summary>
           <div className="fw-diff">
-            {fl.sections.map(([name, items]) => (
-              <div key={name}>
-                <b>{name}</b>
-                {items.length ? items.map((i) => <div key={i} className="fw-add">+ {i}</div>) : <div className="fw-muted">empty</div>}
+            {specs.map((s) => (
+              <div key={s.id}>
+                <b>{s.title || s.id}</b>
+                {s.requirements.length ? s.requirements.map((r) => <div key={r.id}>{r.id} {r.text}</div>) : <div className="fw-muted">no requirements yet</div>}
               </div>
             ))}
           </div>

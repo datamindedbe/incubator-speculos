@@ -1,46 +1,48 @@
-// The Specs page (one spec per feature per floor) and the Rules page (the ADRs).
-import { useState } from 'react';
-import type { Decision, DecisionStatus, Level } from '../types';
+// The Specs page (one spec per capability) and the Rules page (the ADRs).
+import { useEffect, useState } from 'react';
+import { api, report } from '../api';
+import type { Decision, DecisionStatus, Feature, SpecReport } from '../types';
 import { go, type Live } from './FlowApp';
-import { DecisionDetail, SpecSections } from './edit';
+import { DecisionDetail } from './edit';
 import { Md } from './md';
-import { FLOOR_COLOR, FLOOR_NAME, floorInfo, floorsOf, isAdr, num } from './util';
+import { SpecView, specState } from './spec';
+import { FLOOR_NAME, isAdr, num } from './util';
 
-export function SpecsPage({ live, sel }: { live: Live; sel?: string }) {
-  const floors = floorsOf(live.settings);
-  const features = [...live.features].sort((a, b) => b.number - a.number);
-  const [fn, fl] = (sel ?? '').split('.');
-  const cur = features.find((f) => String(f.number) === fn) ?? features[0];
-  const level = (floors.includes(fl as Level) ? fl : cur?.level && floors.includes(cur.level) ? cur.level : floors[0]) as Level;
-  const info = cur ? floorInfo(cur, level) : undefined;
-  const reached = (l: Level) => !!cur && (cur.status === 'done' || floors.indexOf(l) <= floors.indexOf(cur.level));
+/** The product's specs, and the drafts of the open features. `sel` is `<spec>` or `<feature>.<spec>`. */
+export function SpecsPage({ live, sel = '' }: { live: Live; sel?: string }) {
+  const [product, setProduct] = useState<SpecReport[]>([]);
+  useEffect(() => {
+    api.specs().then(setProduct, report);
+  }, []);
+  const groups = [
+    { name: 'The product', feature: undefined as Feature | undefined, specs: product },
+    ...live.features
+      .filter((f) => f.status === 'open')
+      .sort((a, b) => b.number - a.number)
+      .map((f) => ({ name: `${num(f.number)} ${f.title}`, feature: f as Feature | undefined, specs: f.specs ?? [] })),
+  ].filter((g) => g.specs.length);
+  const all = groups.flatMap((g) => g.specs.map((spec) => ({ spec, feature: g.feature, key: g.feature ? `${g.feature.number}.${spec.id}` : spec.id })));
+  const cur = all.find((x) => x.key === sel) ?? all.find((x) => String(x.feature?.number) === sel) ?? all[0];
   return (
     <div className="fw-wrap">
       <div className="fw-big">Specs</div>
-      <div className="fw-muted fw-intro">One spec per feature per floor, with fixed sections. Each goes down once its gate is green.</div>
+      <div className="fw-muted fw-intro">One spec per capability. A feature changes its own copy, which becomes the product's spec when the feature merges.</div>
       {!cur ? (
-        <div className="fw-card fw-pane fw-muted">No features yet.</div>
+        <div className="fw-card fw-pane fw-muted">No specs yet. A new feature starts with one.</div>
       ) : (
         <div className="fw-split">
           <div className="fw-card fw-list">
-            {features.map((f) => (
-              <div key={f.number}>
-                <div className={`fw-grp${f.number === cur.number ? ' cur' : ''}`} onClick={() => go(`specs/${f.number}`)}>
-                  {num(f.number)} {f.title}
-                </div>
-                {f.number === cur.number &&
-                  floors.map((l) => {
-                    const n = floorInfo(f, l)?.sections.reduce((a, [, i]) => a + i.length, 0) ?? 0;
+            {groups.map((g) => (
+              <div key={g.name}>
+                <div className="fw-grp">{g.name}</div>
+                {all
+                  .filter((x) => x.feature === g.feature)
+                  .map(({ key, spec }) => {
+                    const state = specState(spec);
                     return (
-                      <div key={l} className={`fw-lrow${l === level ? ' cur' : ''}`} onClick={() => go(`specs/${f.number}.${l}`)}>
-                        <span className="fw-ico" style={{ color: FLOOR_COLOR[l] }}>
-                          ↓
-                        </span>
-                        <span className="fw-xx">
-                          {FLOOR_NAME[l]}
-                          <small>{floorInfo(f, l)?.spec}</small>
-                        </span>
-                        <span className="fw-tag">{n ? `${n} items` : 'empty'}</span>
+                      <div key={key} className={`fw-lrow${key === cur.key ? ' cur' : ''}`} onClick={() => go(`specs/${key}`)}>
+                        <span className="fw-xx">{spec.title || spec.id}</span>
+                        <span className={`fw-tag ${state.tag}`}>{state.text}</span>
                       </div>
                     );
                   })}
@@ -48,34 +50,11 @@ export function SpecsPage({ live, sel }: { live: Live; sel?: string }) {
             ))}
           </div>
           <div className="fw-card fw-pane">
-            {info ? (
-              <>
-                <div className="fw-fhead">
-                  <b>
-                    {num(cur.number)} · {FLOOR_NAME[level]}
-                  </b>
-                  <span className="fw-tag">{info.spec}</span>
-                  <span className={`fw-tag ${info.gate.length && info.gate.every((g) => g.ok) ? 'fw-ok' : reached(level) ? 'fw-warn' : ''}`}>
-                    gate {info.gate.filter((g) => g.ok).length}/{info.gate.length}
-                  </span>
-                  <span className="fw-sp" />
-                  <a className="fw-link" href={`#/f/${cur.number}`}>
-                    open the session
-                  </a>
-                </div>
-                <div className="fw-muted fw-small fw-mb">
-                  <code>features/{cur.file.replace(/\.md$/, '')}/</code>
-                </div>
-                <div className="fw-spec">
-                  <h1>
-                    {FLOOR_NAME[level]} · {cur.title}
-                  </h1>
-                  {level === floors[0] && cur.why && <Md className="fw-lead" text={cur.why} />}
-                  <SpecSections f={cur} level={level} editable={cur.status === 'open'} />
-                </div>
-              </>
-            ) : (
-              <div className="fw-muted">No spec for this floor.</div>
+            <SpecView key={cur.key} spec={cur.spec} feature={cur.feature?.number} />
+            {cur.feature && (
+              <a className="fw-link" href={`#/f/${cur.feature.number}`}>
+                Open the session
+              </a>
             )}
           </div>
         </div>

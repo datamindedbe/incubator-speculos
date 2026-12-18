@@ -10,7 +10,7 @@ design and is updated as parts land. The clickable mockup is
 Every feature is an elevator. It starts on the top floor as an idea and rides
 down: Idea, Domain, Context, Container, Component, Code. On every floor a small
 crew (people, their proxies, agents) refines it in a room, with a facilitator.
-Leaving a floor produces that floor's spec, which the next floor starts from.
+The feature's specs go down with it, and every floor's gate checks them.
 On the Code floor agents implement the target state on a branch and open a
 draft pull request. Then the elevator rides back up: every floor checks the
 code against its spec, with proof, before the feature merges. A merged feature
@@ -18,19 +18,54 @@ is a new version of the application.
 
 ## Floors
 
-| Floor | Expert agent | Spec it hands down | Gate to leave |
+A feature takes its specs down with it: the same ones on every floor, each more
+complete than on the floor above.
+
+| Floor | Expert agent | What the room adds | Gate to leave |
 |---|---|---|---|
-| Idea | Product | Brief: problem, who, outcome, issues | outcome and problem filled |
-| Domain | Domain expert | Rules, terms, scenarios, open questions | rules and scenarios filled |
-| Context | Architect | Contexts touched, relationships, contracts | contexts touched filled |
-| Container | Architect, Operations | Containers, APIs, data stores, qualities | containers filled |
-| Component | Specifier | Responsibilities, interfaces, tests | tests filled |
-| Code | Implementer, Tester, Reviewer | Tasks, changes, evidence | evidence filled |
+| Idea | Product | Title, owner and why | all three filled |
+| Domain | Domain expert | Requirements and their scenarios | the spec is complete |
+| Context | Architect | Systems and contexts, in the model and the decisions | the spec is complete |
+| Container | Architect, Operations | Containers, in the model and the decisions | the spec is complete |
+| Component | Specifier | Components, in the model and the decisions | the spec is complete |
+| Code | Implementer, Tester, Reviewer | Code for every scenario step | the spec is complete; CI checks the scenarios |
 
 On every floor the gate also needs:
 
 - every must-have role filled (see Crew);
-- the ADRs taken on this floor accepted by the owner.
+- no decision of this floor still proposed.
+
+A closed gate can be passed with a written reason, which is kept in the
+feature's log. A failing check on the pull request cannot be passed.
+
+## Specs
+
+A spec says what one capability must do. It is a folder with two files:
+
+- `spec.yaml`: id, title, owner, why and the requirements, checked against
+  `crates/speculos-core/src/spec.schema.json`;
+- `scenarios.feature`: Gherkin, with at least one scenario per requirement. The
+  tag `@R1` links a scenario to requirement R1.
+
+```yaml
+id: reminders
+title: Reminders for stale assets
+owner: Sofie
+why: Asset owners do not see that their assets are stale.
+requirements:
+  - id: R1
+    text: An owner must get at most one reminder a week.
+```
+
+The specs of the product are in `speculos/specs/`. A feature changes its own
+copy, in `specs/` of its folder. The change that builds the feature also puts
+that copy in `speculos/specs/`, so merging it updates the product's specs.
+
+The tests run the scenarios with the Gherkin runner of their language (for
+Rust the `cucumber` crate, see `crates/speculos-core/tests/scenarios.rs`) and
+write Cucumber JSON to `target/cucumber.json`. Then `speculos check-specs`
+checks every spec in `speculos/specs/` against that file. It fails when a spec
+is broken, or when a scenario failed, has a step without code, or did not run.
 
 The diagram on each floor: Idea shows the brief, Domain the context map,
 Context the landscape, Container and Component the C4 views, Code the files
@@ -98,12 +133,14 @@ code and reviewed in pull requests:
   speculos/
     model/*.c4                    C4 + DDD model
     glossary.md, rules.md         the domain
+    specs/<capability>/           what the product must do, one spec per capability
     decisions/                    every ADR, one log
     agents/                       room agents
     features/
       0007-ping-owners.md         the feature: issue, floor, crew, status
       0007-ping-owners/
-        01-idea.md … 06-code.md   one spec per floor
+        specs/<capability>/       the specs it adds or changes
+        gates/                    the specs as they passed each gate
         proof/                    proof per floor, on the way up
         meetings/                 meeting logs per session and floor
         log.jsonl                 every event, append-only

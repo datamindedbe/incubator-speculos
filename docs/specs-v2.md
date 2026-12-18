@@ -1,5 +1,9 @@
 # Specs v2: five floors, one change folder, computed gates
 
+> The spec format and the gates in this proposal were replaced on 18 December
+> 2026 by the one in [floors.md](floors.md#specs): YAML and Gherkin, one spec per
+> capability. This page stays as the record of the proposal.
+
 Status: proposal, 18 Dec 2026. Builds on Mathias's spec mock-ups (A · Elevator
 cockpit, B · Living spec document, D · Delta review) and on
 [OpenSpec](https://github.com/Fission-AI/OpenSpec). Templates:

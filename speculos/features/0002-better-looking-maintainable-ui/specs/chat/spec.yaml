@@ -1,0 +1,15 @@
+id: chat
+title: The chat shows what the agent does
+owner: Jan
+why: The web UI is ugly and hard to maintain. A maintained library shows the agent's thinking and tool calls, so we do not build that ourselves.
+requirements:
+  - id: R1
+    text: A tool result must be cut once at 2,000 characters and end with how much was left out.
+  - id: R2
+    text: Secret environment values must be hidden in tool results.
+  - id: R3
+    text: A cleaned tool result must keep the id of its tool call.
+  - id: R4
+    text: Finished reasoning and tool calls must start collapsed.
+  - id: R5
+    text: A tool result must be shown as plain text.

@@ -28,8 +28,8 @@ describe('Md', () => {
 
 describe('gate and decisions', () => {
   it('says gate items in plain language', () => {
-    expect(needOf('Owner is filled')).toMatchObject({ fill: { kind: 'role', role: 'Owner' } });
-    expect(needOf('Outcome has at least one item').fill).toMatchObject({ kind: 'section', section: 'Outcome' });
+    expect(needOf('Owner is filled')).toMatchObject({ fill: { role: 'Owner' } });
+    expect(needOf('The spec is complete')).toEqual({ text: 'The spec is complete' });
   });
   it('tells ADRs from DRs', () => {
     const d = { number: 1, feature: 3 } as Decision;

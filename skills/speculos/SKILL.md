@@ -225,6 +225,23 @@ speculos session "Design review"    # end the session, start a new one
 - While reviewing decision N, a new decision on it takes `--supersedes N`.
 - Each command prints what SpeculOS said back; repeat it to the person.
 
+## Specs
+
+What the product must do is in `speculos/specs/<capability>/`: `spec.yaml` (id,
+title, owner, why, and requirements `R1`, `R2`, each one sentence with "must")
+and `scenarios.feature` (Gherkin; the tag `@R1` links a scenario to its
+requirement, and every requirement needs one). An open feature keeps the specs
+it changes in `speculos/features/<feature>/specs/`. Put them in
+`speculos/specs/` in the change that builds the feature, with code for every
+step.
+
+```bash
+speculos check-specs                # after the tests; fails when a scenario failed or did not run
+```
+
+- Never change a spec to make a failing scenario pass: ask the room.
+- Every change reaches main through a pull request: `speculos ship` opens it.
+
 ## Exports
 
 ```bash

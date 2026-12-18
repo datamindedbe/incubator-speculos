@@ -65,10 +65,10 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "session_act",
             about: "Do something in the feature session, as the session's buttons do. The action is an object with \"do\": \
-                    feature {title, why}; switch {feature}; spec {section, add|remove|replace, level?}; crew {role, who, level?} (who: a name, proxy:Name for their cat, or an agent id); \
+                    feature {title, why}; switch {feature}; spec {capability?, title?, owner?, why?, requirement? (one sentence with \"must\"), id? (rewrite that requirement), scenario? {name, steps: [\"Given ...\", \"When ...\", \"Then ...\"]} (for id, or for the new requirement), remove? (a requirement id)}; crew {role, who, level?} (who: a name, proxy:Name for their cat, or an agent id); \
                     invite {person, why, cat?}; participants {add?, remove?, level?}; gate {override_reason?} (pass the floor's gate and ride down); \
                     level {level}; up; down; skip {level?}; sendback {level, why}; promote {number, why?}; demote {number}; review {decision}; \
-                    implement; check; ship {to: main|pr}; restart; architecture.merge; architecture.discard. Only ship or restart when people ask.",
+                    implement; check; ship (opens a pull request); restart; architecture.merge; architecture.discard. Only ship or restart when people ask.",
             args: json!({"action": {"type": "object", "description": "For example {\"do\": \"crew\", \"role\": \"Owner\", \"who\": \"Sofie\"}"}}),
             required: &["action"],
         },
@@ -151,7 +151,11 @@ pub async fn serve(server: &str) -> Result<()> {
     // Started for one feature's room: every call acts in that room.
     let mut headers = reqwest::header::HeaderMap::new();
     let feature = std::env::var("SPECULOS_FEATURE").unwrap_or_default();
-    if let Ok(v) = reqwest::header::HeaderValue::from_str(feature.trim()).ok().filter(|_| !feature.trim().is_empty()).ok_or(()) {
+    if let Ok(v) = reqwest::header::HeaderValue::from_str(feature.trim())
+        .ok()
+        .filter(|_| !feature.trim().is_empty())
+        .ok_or(())
+    {
         headers.insert("x-speculos-feature", v);
     }
     let http = reqwest::Client::builder().default_headers(headers).build()?;

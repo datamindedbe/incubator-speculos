@@ -1,12 +1,12 @@
-// Diffs and editing: the Diff overlay (spec, architecture, code), spec sections
-// you can edit inline, a decision's detail with Edit, and a small file editor.
+// Diffs and editing: the Diff overlay (spec, architecture, code), a decision's
+// detail with Edit, and a small file editor.
 // Endpoints that are not there yet show a calm note instead of failing.
 import { useEffect, useState } from 'react';
 import { api, report } from '../api';
 import type { Decision, DecisionEdit, DecisionStatus, Feature, FeatureFile, FeatureFileText, Level, Model, SpecDiff } from '../types';
 import { Icon } from './faces';
 import { Md } from './md';
-import { drLabel, FLOOR_NAME, floorInfo, isAdr, myName, viewForFloor } from './util';
+import { drLabel, FLOOR_NAME, isAdr, myName, viewForFloor } from './util';
 import { StageDiff, type DiffInput } from '../room/diff';
 import '../room/room.css';
 
@@ -53,7 +53,7 @@ export function DiffSheet({ f, level, floors, model, decisions, onClose }: { f: 
           {what === 'spec' && (
             <div className="fw-seg">
               <button className={since === 'gate' ? 'cur' : ''} onClick={() => setSince('gate')}>
-                Since last gate
+                Since the gate above
               </button>
               <button className={since === 'commit' ? 'cur' : ''} onClick={() => setSince('commit')}>
                 Since last commit
@@ -77,26 +77,9 @@ function SpecDiffView({ f, floor, since }: { f: Feature; floor: Level; since: 'g
       .catch(() => setD(null));
   }, [f.number, floor, since, f]);
   if (d === undefined) return <p className="fw-muted">Loading…</p>;
-  if (d === null) {
-    const fl = floorInfo(f, floor);
-    return (
-      <div className="fw-difflines">
-        <p className="fw-muted">No diff from the server; this is the {FLOOR_NAME[floor]} spec as it stands.</p>
-        {fl?.sections.map(([name, items]) => (
-          <div key={name}>
-            <div className="fw-dsec">{name}</div>
-            {items.map((i) => (
-              <div key={i} className="fw-dl add">
-                + {i}
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  const what = d.base === 'empty' ? 'There was nothing before; all of it is new.' : since === 'gate' ? 'Since the last gate.' : 'Since the last commit.';
-  if (!d.added && !d.removed) return <p className="fw-muted">No changes {since === 'gate' ? 'since the last gate' : 'since the last commit'}.</p>;
+  if (d === null) return <p className="fw-muted">The server has no diff for this floor.</p>;
+  const what = d.base === 'empty' ? 'There was nothing before; all of it is new.' : since === 'gate' ? 'Since the gate above this floor.' : 'Since the last commit.';
+  if (!d.added && !d.removed) return <p className="fw-muted">No changes {since === 'gate' ? 'since the gate above this floor' : 'since the last commit'}.</p>;
   return (
     <div className="fw-difflines">
       <p className="fw-muted">
@@ -120,89 +103,6 @@ function SpecDiffView({ f, floor, since }: { f: Feature; floor: Level; since: 'g
 }
 
 
-
-// ---------------------------------------------------------------------------
-// Spec sections, editable inline
-// ---------------------------------------------------------------------------
-
-export function SpecSections({ f, level, editable }: { f: Feature; level: Level; editable: boolean }) {
-  const fl = floorInfo(f, level);
-  if (!fl) return <p className="fw-muted">No spec for this floor.</p>;
-  return (
-    <>
-      {fl.sections.map(([name, items]) => (
-        <section key={name} className="fw-specsec">
-          <h2>{name}</h2>
-          {items.length ? (
-            <ul>
-              {items.map((i) => (
-                <SpecItem key={i} feature={f.number} level={level} section={name} text={i} editable={editable} />
-              ))}
-            </ul>
-          ) : (
-            <p className="fw-muted">Nothing yet.</p>
-          )}
-          {editable && <AddItem feature={f.number} level={level} section={name} />}
-        </section>
-      ))}
-    </>
-  );
-}
-
-function SpecItem({ feature, level, section, text, editable }: { feature: number; level: Level; section: string; text: string; editable: boolean }) {
-  const [editing, setEditing] = useState(false);
-  const [v, setV] = useState(text);
-  if (editing)
-    return (
-      <li>
-        <form
-          className="fw-fill"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const t = v.trim();
-            if (!t || t === text) return setEditing(false);
-            api.specItem({ feature, level, section, replace: { old: text, new: t } }).then(() => setEditing(false), report);
-          }}
-        >
-          <input className="fw-input" autoFocus value={v} onChange={(e) => setV(e.target.value)} />
-          <button className="fw-btn fw-primary">Save</button>
-          <button type="button" className="fw-quietlink" onClick={() => setEditing(false)}>
-            Cancel
-          </button>
-        </form>
-      </li>
-    );
-  return (
-    <li className="fw-specitem">
-      <Md text={text} />
-      {editable && (
-        <span className="fw-itemacts">
-          <button className="fw-quietlink" onClick={() => (setV(text), setEditing(true))}>
-            Edit
-          </button>
-          <button className="fw-quietlink" onClick={() => api.specItem({ feature, level, section, remove: text }).catch(report)}>
-            Remove
-          </button>
-        </span>
-      )}
-    </li>
-  );
-}
-
-function AddItem({ feature, level, section }: { feature: number; level: Level; section: string }) {
-  const [v, setV] = useState('');
-  return (
-    <form
-      className="fw-additem"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (v.trim()) api.specItem({ feature, level, section, add: v.trim() }).then(() => setV(''), report);
-      }}
-    >
-      <input className="fw-input" placeholder={`Add to ${section.toLowerCase()}…`} value={v} onChange={(e) => setV(e.target.value)} />
-    </form>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // A decision: read, edit, promote
@@ -326,9 +226,9 @@ export function DecisionDetail({ d, onClose }: { d: Decision; onClose: () => voi
 // Files
 // ---------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { spec: 'spec', gate: 'gate', decisions: 'decisions', scenarios: 'scenarios', log: 'event log', doc: 'notes' };
+const KIND: Record<string, string> = { spec: 'spec', decisions: 'decisions', scenarios: 'scenarios', log: 'event log', doc: 'notes' };
 
-export function FilesSection({ f, floors }: { f: Feature; floors?: Level[] }) {
+export function FilesSection({ f }: { f: Feature }) {
   const [files, setFiles] = useState<FeatureFile[] | null | undefined>(undefined);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
@@ -341,42 +241,32 @@ export function FilesSection({ f, floors }: { f: Feature; floors?: Level[] }) {
   if (files === null) return <p className="fw-muted">The server does not list this feature's files yet.</p>;
   return (
     <>
-      {files.filter((x) => !x.floor || !floors || floors.includes(x.floor)).map((x) => (
+      {files.map((x) => (
         <div key={x.path} className="fw-specrow">
           <Icon name="doc" className="fw-muted" />
           <span className="fw-xx">
             <code>{x.path}</code>{' '}
             <span className="fw-muted">
               · {KIND[x.kind] ?? x.kind}
-              {x.floor ? ` · ${FLOOR_NAME[x.floor]}` : ''}
-              {x.exists ? '' : ' · not there yet'}
             </span>
           </span>
-          {x.editable ? (
-            <button className="fw-link" onClick={() => setOpen(x.path)}>
-              {x.exists ? 'Edit file' : 'Create'}
-            </button>
-          ) : (
-            x.exists && (
-              <button className="fw-quietlink" onClick={() => setOpen(x.path)}>
-                View
-              </button>
-            )
-          )}
+          <button className={x.editable ? 'fw-link' : 'fw-quietlink'} onClick={() => setOpen(x.path)}>
+            {x.editable ? 'Edit file' : 'View'}
+          </button>
         </div>
       ))}
-      {open && <FileEditor f={f} path={open} onClose={() => setOpen(null)} />}
+      {open && <FileEditor feature={f.number} path={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-function FileEditor({ f, path, onClose }: { f: Feature; path: string; onClose: () => void }) {
+export function FileEditor({ feature, path, onClose }: { feature: number; path: string; onClose: () => void }) {
   const [file, setFile] = useState<FeatureFileText | null>(null);
   const [text, setText] = useState('');
   const [preview, setPreview] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
-    api.featureFile(f.number, path).then(
+    api.featureFile(feature, path).then(
       (j) => {
         setFile(j);
         setText(j.text);
@@ -384,11 +274,11 @@ function FileEditor({ f, path, onClose }: { f: Feature; path: string; onClose: (
       },
       () => setNote('Could not open the file.'),
     );
-  }, [f.number, path]);
+  }, [feature, path]);
   const save = async () => {
     if (!file) return;
     try {
-      const r = await api.saveFeatureFile(f.number, path, text, file.hash, myName() || undefined);
+      const r = await api.saveFeatureFile(feature, path, text, file.hash, myName() || undefined);
       if ('conflict' in r) {
         setFile({ ...file, hash: r.hash, text: r.text });
         return setNote('Someone changed this file since you opened it. Your text is still here; Save again to overwrite theirs, or Cancel to keep it.');

@@ -6,10 +6,11 @@ import { api, report } from '../api';
 import { LEVELS, type Feature, type Level, type Rates } from '../types';
 import { Face, Icon, Lamps } from './faces';
 import { go, type Live } from './FlowApp';
-import { DecisionDetail, FilesSection, SpecSections } from './edit';
+import { DecisionDetail, FilesSection } from './edit';
+import { SpecView } from './spec';
 import { Md } from './md';
 import { RolesList } from './roles';
-import { drLabel, eur, scrubNames, shownName, FLOOR_COLOR, FLOOR_NAME, floorHistory, floorInfo, floorsOf, gateOf, isAdr, kindOf, lampsOf, needOf, num } from './util';
+import { drLabel, eur, scrubNames, shownName, FLOOR_COLOR, FLOOR_NAME, floorHistory, floorsOf, gateOf, isAdr, kindOf, lampsOf, needOf, num } from './util';
 
 interface Activity {
   events: { t: string | number; actor: string; kind: string; floor?: Level | null; text: string; ms?: number; tokens?: number }[];
@@ -140,11 +141,11 @@ export function Details({ f, live, focus }: { f: Feature; live: Live; focus?: 'm
       <div className="fw-bigbody fw-details">
         {f.why && <Md className="fw-lead" text={f.why} />}
         <Progress f={f} floors={floors} data={data} live={live} />
-        <SpecsSection f={f} floors={floors} />
+        <SpecsSection f={f} />
         <DecisionsSection f={f} live={live} />
         <section id="fw-sec-files">
           <h4 className="fw-sec">Files</h4>
-          <FilesSection f={f} floors={floors} />
+          <FilesSection f={f} />
         </section>
         <Monitoring f={f} live={live} floors={floors} data={data} fromServer={fromServer} />
       </div>
@@ -201,32 +202,15 @@ function Progress({ f, floors, data, live }: { f: Feature; floors: Level[]; data
   );
 }
 
-function SpecsSection({ f, floors }: { f: Feature; floors: Level[] }) {
-  const [open, setOpen] = useState<Level | null>(null);
+function SpecsSection({ f }: { f: Feature }) {
+  const specs = f.specs ?? [];
   return (
     <section id="fw-sec-specs">
       <h4 className="fw-sec">Specs</h4>
-      {floors.map((l) => {
-        const fl = floorInfo(f, l);
-        const n = fl?.sections.reduce((a, [, i]) => a + i.length, 0) ?? 0;
-        return (
-          <div key={l}>
-            <button className="fw-specrow fw-plainbtn" onClick={() => setOpen(open === l ? null : l)} aria-expanded={open === l}>
-              <i className="fw-swatch" style={{ background: FLOOR_COLOR[l] }} />
-              <span className="fw-xx">
-                {FLOOR_NAME[l]} <span className="fw-muted">· {fl?.spec}</span>
-              </span>
-              <span className="fw-muted">{n ? `${n} lines` : 'empty'}</span>
-              <Icon name={open === l ? 'down' : 'right'} size={15} className="fw-muted" />
-            </button>
-            {open === l && (
-              <div className="fw-spec fw-specopen">
-                <SpecSections f={f} level={l} editable={f.status === 'open'} />
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {specs.map((s) => (
+        <SpecView key={s.id} spec={s} feature={f.status === 'open' ? f.number : undefined} />
+      ))}
+      {!specs.length && <p className="fw-muted">No specs yet.</p>}
     </section>
   );
 }

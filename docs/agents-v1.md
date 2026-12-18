@@ -143,7 +143,7 @@ Prefers extending existing endpoints over new ones (ADR-7). Hates new infra for 
 ## Skills (for the claude-runtime agents and the chat agent)
 
 - `speculos` (exists): the model and room CLI.
-- `speculos-specs` *new*: the fixed sections of each floor's spec, and the gate checklists.
+- `speculos-specs` *new*: the spec format and the gate checklists (see [floors.md](floors.md#specs)).
 - `gherkin-specs` *new*: how to write `.feature` files from rules and scenarios, and where they
   live.
 - `adr` *new*: the MADR format, promoting a decision to an ADR, superseding, guard rules.

@@ -655,9 +655,7 @@ function NeedItem({ f, what, needed, level, disabled }: { f: Feature; what: stri
   const submit = () => {
     const t = v.trim();
     if (!t || !need.fill) return;
-    const act =
-      need.fill.kind === 'role' ? { do: 'crew', feature: f.number, level, role: need.fill.role, who: t } : { do: 'spec', feature: f.number, level, section: need.fill.section, add: t };
-    api.act(act).then(() => (setEditing(false), setV('')), report);
+    api.act({ do: 'crew', feature: f.number, level, role: need.fill.role, who: t }).then(() => (setEditing(false), setV('')), report);
   };
   return (
     <li>
@@ -673,7 +671,7 @@ function NeedItem({ f, what, needed, level, disabled }: { f: Feature; what: stri
               submit();
             }}
           >
-            <input className="fw-input" autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={need.fill?.kind === 'role' ? 'A name, e.g. Sofie' : 'One line'} />
+            <input className="fw-input" autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder="A name, e.g. Sofie" />
             <button className="fw-btn fw-primary" disabled={!v.trim()}>
               Save
             </button>
@@ -681,7 +679,7 @@ function NeedItem({ f, what, needed, level, disabled }: { f: Feature; what: stri
         ) : (
           need.fill &&
           !disabled && (
-            <button className="fw-link" onClick={() => (setEditing(true), setV(need.fill?.kind === 'role' ? myName() : ''))}>
+            <button className="fw-link" onClick={() => (setEditing(true), setV(myName()))}>
               Fill in
             </button>
           )

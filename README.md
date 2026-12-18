@@ -335,7 +335,7 @@ Steering, spoken or typed:
 | "the agents can do the code level" | `speculos delegate code` (`--back` undoes it) |
 | "skip this level" | `speculos skip [level]` |
 | "build it" | `speculos implement` |
-| "maak een PR", "push it to main" | `speculos ship` (`--main`) |
+| "maak een PR" | `speculos ship` |
 | "add the security reviewer" | `speculos participants --add security` |
 | "new session" | `speculos session "…"` |
 
@@ -430,7 +430,7 @@ your Claude Code login.
 
 A feature rides four floors, **Idea · Context · Container · Code**, in a room
 with people and agents. A moderator (Haiku) prepares each floor, keeps the
-agenda and speaks out loud; floor experts fill the spec from what is said;
+agenda and speaks out loud; floor experts fill the spec from what is said ([format](docs/floors.md#specs));
 the rules guard checks the ADRs; people can send their *cat* (a proxy agent).
 Each feature keeps its own architecture change set (diff, coloured in the
 diagram). On the Code floor an agent (Claude Agent SDK) builds the feature in
@@ -503,6 +503,7 @@ speculos serve [--port 4321] [--interpreter rules|llm|hybrid|off] [--auto-apply]
 speculos show                                outline of the model (ids included)
 speculos views | view <view> [--lens] [--flow]   views include contextmap, domain:<context>
 speculos lint [--strict]
+speculos check-specs [--results FILE]        the specs and their scenarios, after the tests
 speculos add <kind> <name> [--in P] [--type T] [--tech T] [-d D] [--team T] [--status S] [--external]
 speculos relate <from> <to> [label] [--tech T] [-i sync|async|data]
 speculos update <target> [--name] [--type] [--tech] [-d] [--team] [--status] [--context C]
@@ -608,7 +609,8 @@ conversion: older commits are read from the YAML file.
 ## Development
 
 ```bash
-cargo test                      # core, CLI and server
+cargo test                      # core, CLI and server; also runs the scenarios in speculos/specs
+cargo run -q -- check-specs     # the code follows the specs (CI blocks the merge when it fails)
 (cd voice && uv pip install -e '.[test]' && pytest)
 (cd web && npm test)            # the panels and their widgets
 (cd web && npm run dev)         # Vite on :5173, proxies /api to :4321

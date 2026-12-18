@@ -16,6 +16,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # The tests above ran the scenarios; a failed or missing one blocks the merge.
+      - name: The code follows the specs
+        run: cargo run -q -- check-specs
       - name: Speculos documents itself, and the model must stay lint-clean
         run: cargo run -q -- lint --strict
       - uses: actions/setup-node@v4

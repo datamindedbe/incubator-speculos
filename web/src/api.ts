@@ -64,7 +64,9 @@ export const api = {
   demote: (number: number) => fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'demote', number }) }).then(json),
   nameSpeaker: (source: string, speakerId: string, name: string) =>
     fetch('/api/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, speakerId, name }) }).then(json),
-  /** One floor's spec against `since`: `gate` (default), `commit`, or a git revision. */
+  /** The product's specs, with the results of the last test run. */
+  specs: () => fetch('/api/specs').then(json<import('./types').SpecReport[]>),
+  /** What a floor changed in the specs since `gate` (the one above it, the default), `commit`, or a git revision. */
   specDiff: (feature: number, floor: import('./types').Level, since = 'gate') =>
     fetch(`/api/features/${feature}/specs/${floor}/diff?since=${encodeURIComponent(since)}`).then(json<import('./types').SpecDiff>),
   /** The Diff view's tabs: spec per floor, architecture since HEAD, code. */
@@ -88,9 +90,6 @@ export const api = {
   },
   editDecision: (number: number, edit: import('./types').DecisionEdit) =>
     fetch(`/api/decisions/${number}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(edit) }).then(json),
-  /** Add, remove or rewrite an item of a floor's spec section. */
-  specItem: (a: { feature?: number; level?: import('./types').Level; section: string; add?: string; remove?: string; replace?: { old: string; new: string } }) =>
-    fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'spec', ...a }) }).then(json),
   /** A view of the shared model with a feature's proposed architecture; nodes and edges carry `change`. */
   featureView: (view: string, feature: number | 'main', lens: Lens = 'all') =>
     fetch(`/api/view?view=${encodeURIComponent(view)}&lens=${lens}&pending=1&feature=${feature}`).then(json<View>),

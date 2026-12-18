@@ -24,8 +24,9 @@ use crate::server::Shared;
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
-use speculos_core::decision::{Level, Scope, Status};
+use speculos_core::decision::{Scope, Status};
 use speculos_core::feature::Feature;
+use speculos_core::spec::Report;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -122,14 +123,10 @@ pub fn github_slug(url: &str) -> Option<String> {
     (!owner.is_empty() && !name.is_empty() && parts.next().is_none()).then(|| format!("{owner}/{name}"))
 }
 
-/// A floor's spec sections: name and items.
-pub type FloorSpec = (Level, Vec<(String, Vec<String>)>);
-
 /// What goes into the pull request's description.
 pub struct PrInput<'a> {
     pub feature: &'a Feature,
-    /// Per floor that has one: the floor and its spec's sections.
-    pub specs: Vec<FloorSpec>,
+    pub specs: Vec<Report>,
     /// `DR 0003 Title` and `ADR 0002 Title` lines.
     pub decisions: Vec<String>,
     /// Scenario names, from the `.feature` files.
@@ -153,10 +150,10 @@ pub fn pr_body(p: &PrInput) -> String {
     }
     if !p.specs.is_empty() {
         out += "\n## Specs\n";
-        for (level, sections) in &p.specs {
-            out += &format!("\n**{} floor**\n", level.title());
-            for (name, items) in sections.iter().filter(|(_, i)| !i.is_empty()) {
-                out += &format!("- {name}: {}\n", items.join("; "));
+        for spec in &p.specs {
+            out += &format!("\n**{}**\n", spec.title);
+            for r in &spec.requirements {
+                out += &format!("- {}: {}\n", r.id, r.text);
             }
         }
     }
@@ -356,16 +353,6 @@ impl Session {
         }
     }
 
-    /// Every floor's spec that has something in it, with its sections.
-    fn code_specs(&self, f: &Feature) -> Vec<FloorSpec> {
-        Level::ALL
-            .into_iter()
-            .map(|l| (l, self.spec_of(f, l)))
-            .filter(|(_, s)| !s.is_empty())
-            .map(|(l, s)| (l, s.sections))
-            .collect()
-    }
-
     /// The feature's live decisions and the house rules, as one-liners and as text.
     fn code_decisions(&self, f: &Feature) -> (Vec<String>, String) {
         let live = |s: Status| matches!(s, Status::Accepted | Status::Implementing | Status::Implemented);
@@ -480,10 +467,11 @@ async fn run(shared: &Shared, f: &Feature, repo: &Path, agent: &str) -> Result<B
             "code",
             json!({"step": "worktree", "branch": p.branch, "worktree": p.worktree, "base": p.base}),
         );
-        let specs = s.code_specs(f);
-        let spec_text: String = specs
+        let specs = s.spec_reports(f);
+        let spec_text: String = s
+            .drafts(f)
             .iter()
-            .map(|(l, _)| format!("## {} floor\n\n{}\n", l.title(), s.spec_of(f, *l).render(&f.title)))
+            .map(|(id, files)| format!("## {id}\n\n```yaml\n{}```\n\n", files.spec))
             .collect();
         let (decisions, decision_text) = s.code_decisions(f);
         let (scenarios, scenario_text) = s.code_scenarios(f);
@@ -713,12 +701,13 @@ mod tests {
         let commits = vec!["abc123 Block indexing outside prod".to_string()];
         let body = pr_body(&PrInput {
             feature: &f,
-            specs: vec![(
-                Level::Idea,
-                vec![
-                    ("Acceptance".into(), vec!["dev robots.txt disallows all".into()]),
-                    ("Empty".into(), vec![]),
-                ],
+            specs: vec![Report::new(
+                "robots",
+                &speculos_core::spec::Files {
+                    spec: "id: robots\ntitle: Crawlers\nrequirements:\n  - {id: R1, text: The dev robots.txt must disallow all}\n".into(),
+                    scenarios: String::new(),
+                },
+                None,
             )],
             decisions: vec![
                 "DR 0004 One isIndexable helper".into(),
@@ -732,8 +721,7 @@ mod tests {
         });
         assert!(body.starts_with("Refs #132\n\n## Why\n\nDev pages compete with prod.\n"));
         assert!(body.contains("## What\n\nOnly prod is indexable."));
-        assert!(body.contains("- Acceptance: dev robots.txt disallows all\n"));
-        assert!(!body.contains("Empty"));
+        assert!(body.contains("**Crawlers**\n- R1: The dev robots.txt must disallow all\n"));
         assert!(body.contains("- DR 0004 One isIndexable helper\n- ADR 0002"));
         assert!(body.contains("## Scenarios\n\n- dev disallows crawlers"));
         assert!(body.contains("Added isIndexable().") && !body.contains("TESTS:"));
