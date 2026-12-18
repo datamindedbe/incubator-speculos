@@ -204,6 +204,8 @@ export interface Segment {
   at: number;
   /** A step of the room's agent: a tool call, or its reasoning. */
   tool?: { id?: string; name?: string; input?: unknown; result?: string; reasoning?: boolean };
+  /** The feature whose room it was said in. */
+  feature?: number;
 }
 
 export interface Suggestion {

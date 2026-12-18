@@ -2,8 +2,7 @@
 // moderator, the conversation, and typing or talking. Right: exactly where it
 // is, who is in, and the gate. Everything else is one click away.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, report } from '../api';
-import { levelOfView } from '../floors';
+import { api, report, setRoomFeature } from '../api';
 import { voice, type Speaking } from '../tts';
 import type { Feature, Level, ModeratorStyle, Segment } from '../types';
 import { TRACK_LEVELS } from '../types';
@@ -17,14 +16,16 @@ import { GateSheet, SendBackBar } from './gate';
 import { Md } from './md';
 import { drLabel, eur, FLOOR_NAME, isPrep, PREP_ID, scrubNames, shownName, floorInfo, floorsOf, gateOf, isAdr, isC4View, needOf, kindOf, lampsOf, MODERATORS, modImg, myName, num, peopleIn, styleOf, viewForFloor, whyLine } from './util';
 
-/** The open feature the room works on (the server's current feature). */
-export const roomFeature = (features: Feature[]) => [...features].reverse().find((f) => f.status === 'open') ?? null;
 
 export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?: Level; onClose: () => void }) {
   const floors = floorsOf(live.settings);
-  const room = roomFeature(live.features);
-  const isRoom = room?.number === f.number;
-  const level: Level = (at && floors.includes(at) ? at : null) || (isRoom && levelOfView(live.sharedView ?? '')) || f.level;
+  // Every open feature has its own room; this page is it.
+  const isRoom = f.status === 'open';
+  const level: Level = (at && floors.includes(at) ? at : null) || f.level;
+  useEffect(() => {
+    setRoomFeature(f.number);
+    return () => setRoomFeature(null);
+  }, [f.number]);
   const fl = floorInfo(f, level);
   const [gate, setGate] = useState(false);
   const [arch, setArch] = useState(() => ARCH_FLOORS.includes(level));
@@ -67,16 +68,6 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
         </button>
       </div>
       <div className="fw-bigbody">
-        {!isRoom && f.status === 'open' && (
-          <div className="fw-banner calm">
-            <span className="fw-sp">
-              The room is working on <b>{room ? `${num(room.number)} ${room.title}` : 'nothing'}</b>. This feature waits.
-            </span>
-            <button className="fw-btn fw-primary" onClick={() => api.act({ do: 'switch', feature: f.number }).catch(report)}>
-              Work on this one
-            </button>
-          </div>
-        )}
         {f.sendBack && <SendBackBar f={f} floors={floors} style={style} />}
         {myInvite && (
           <div className="fw-banner inv">
@@ -104,7 +95,7 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
           <aside className="fw-right">
             <div className="fw-sidechat">
               <div className="fw-label">Conversation</div>
-              <Conversation live={live} style={style} level={level} />
+              <Conversation live={live} f={f} style={style} level={level} />
               <Composer live={live} disabled={!isRoom && f.status === 'open'} />
             </div>
             <Where f={f} level={level} floors={floors} />
@@ -119,7 +110,7 @@ export function Session({ f, live, at, onClose }: { f: Feature; live: Live; at?:
           <ArchPanel live={live} feature={f.number} start={isRoom && isC4View(live.sharedView) ? live.sharedView! : viewForFloor(level, live.model)} expanded onExpand={() => setBig(false)} onHide={() => setBig(false)} />
           <aside className="fw-archside">
             <div className="fw-label">Conversation</div>
-            <Conversation live={live} style={style} level={level} />
+            <Conversation live={live} f={f} style={style} level={level} />
             <Composer live={live} disabled={!isRoom && f.status === 'open'} />
           </aside>
         </div>
@@ -141,7 +132,7 @@ function NextUp({ f, level, live, style, arch, onArch }: { f: Feature; level: Le
   const [showSettings, setShowSettings] = useState(false);
   const next = open[0];
   const focus = floorInfo(f, level)?.focus;
-  const lastSaid = [...live.transcript].reverse().find((t) => t.source === 'agent:moderator')?.text;
+  const lastSaid = [...live.transcript].reverse().find((t) => t.source === 'agent:moderator' && t.feature === f.number)?.text;
   const topic = focus?.topic || next?.item || '';
   const summary = focus?.summary || '';
   return (
@@ -253,8 +244,11 @@ function stepLine(s: Segment, full = false): string {
   return `Uses ${name}${input && input !== '{}' ? `: ${input.slice(0, full ? 400 : 120)}` : ''}`;
 }
 
-function Conversation({ live, style, level }: { live: Live; style: ModeratorStyle; level: Level }) {
-  const segs = useMemo(() => live.transcript.filter((s) => kindOf(s) !== 'tool' && s.text.trim()).slice(-80), [live.transcript]);
+function Conversation({ live, f, style, level }: { live: Live; f: Feature; style: ModeratorStyle; level: Level }) {
+  // This feature's room only: what was said about other features stays in their rooms.
+  const mine = useMemo(() => live.transcript.filter((s) => s.feature === f.number), [live.transcript, f.number]);
+  const thinking = live.thinkingIn.includes(f.number);
+  const segs = useMemo(() => mine.filter((s) => kindOf(s) !== 'tool' && s.text.trim()).slice(-80), [mine]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const b = box.current;
@@ -262,11 +256,11 @@ function Conversation({ live, style, level }: { live: Live; style: ModeratorStyl
   }, [segs.length]);
   // The moderator's reasoning and tool calls since the last thing said: what it is doing now.
   const steps = useMemo(() => {
-    const t = live.transcript;
+    const t = mine;
     let i = t.length;
     while (i > 0 && t[i - 1].tool) i--;
     return t.slice(i);
-  }, [live.transcript]);
+  }, [mine]);
   const running = live.agents.filter((a) => a.run.status === 'running' && a.agent.id !== 'moderator');
   const preparing = running.some((a) => a.agent.id === PREP_ID);
   const busy = running.filter((a) => a.agent.id !== PREP_ID);
@@ -286,17 +280,17 @@ function Conversation({ live, style, level }: { live: Live; style: ModeratorStyl
           Moderator is preparing the {FLOOR_NAME[level]} floor…
         </div>
       )}
-      {(busy.length > 0 || (live.thinking && !preparing)) && (
+      {(busy.length > 0 || (thinking && !preparing)) && (
         <div className="fw-event">
           <span className="fw-dots">
             <i />
             <i />
             <i />
           </span>
-          {[...(live.thinking ? ['Moderator'] : []), ...busy.map((b) => shownName(b.agent.name))].join(', ')} {busy.length + (live.thinking ? 1 : 0) > 1 ? 'are' : 'is'} thinking
+          {[...(thinking ? ['Moderator'] : []), ...busy.map((b) => shownName(b.agent.name))].join(', ')} {busy.length + (thinking ? 1 : 0) > 1 ? 'are' : 'is'} thinking
         </div>
       )}
-      {live.thinking && steps.length > 0 && (
+      {thinking && steps.length > 0 && (
         <details className="fw-steps">
           <summary>{stepLine(steps.at(-1)!)}</summary>
           <ol>

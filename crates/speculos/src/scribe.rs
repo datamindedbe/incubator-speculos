@@ -62,8 +62,15 @@ pub struct Join {
 
 /// Accepts a browser's audio stream and relays it to Scribe.
 pub async fn listen(State(relay): State<Relay>, Query(join): Query<Join>, upgrade: WebSocketUpgrade) -> Response {
+    // The upgraded socket runs in its own task: carry the feature's room into it.
+    let feature = crate::state::scoped_feature();
     upgrade.on_upgrade(move |socket| async move {
-        if let Err(e) = relay_session(relay, join, socket).await {
+        let run = relay_session(relay, join, socket);
+        let done = match feature {
+            Some(n) => crate::state::FEATURE.scope(n, run).await,
+            None => run.await,
+        };
+        if let Err(e) = done {
             eprintln!("scribe: {e:#}");
         }
     })
@@ -108,6 +115,7 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
         merged: HashMap::new(),
         events: vec![],
     };
+    let feature = crate::state::scoped_feature();
     let results = tokio::spawn(async move {
         while let Some(Ok(msg)) = down.next().await {
             let ScribeMsg::Text(text) = msg else { continue };
@@ -131,7 +139,7 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
                 }
             }
             for seg in segments {
-                s.add_segment(seg);
+                s.add_segment(Segment { feature: feature.or(seg.feature), ..seg });
             }
         }
         // Scribe is gone: end the browser's session too, so the tab doesn't stay "live".
@@ -324,6 +332,7 @@ impl Turns {
             at: 0,
             speaker_id: None,
             tool: None,
+            feature: None,
         }
     }
 }

@@ -1,5 +1,24 @@
 import type { Lens, Settings, View } from './types';
 
+// Every feature has its own room: calls made from a feature's page carry its number,
+// so the server acts on that feature and its moderator hears what was said there.
+let roomFeature: number | null = null;
+/** The feature whose room this page is; null on pages of no one feature. */
+export function setRoomFeature(n: number | null | undefined) {
+  roomFeature = n ?? null;
+}
+export function getRoomFeature() {
+  return roomFeature;
+}
+const plainFetch = window.fetch.bind(window);
+window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (roomFeature == null || !/^(\/|https?:\/\/[^/]+\/)api\//.test(url.replace(location.origin, ''))) return plainFetch(input, init);
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set('x-speculos-feature', String(roomFeature));
+  return plainFetch(input, { ...init, headers });
+};
+
 async function json<T>(r: Response): Promise<T> {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((body as { error?: string }).error ?? r.statusText);
@@ -131,7 +150,7 @@ export type ServerMessage =
   | { type: 'agents' }
   | { type: 'agentRuns'; runs: Record<string, import('./types').AgentInfo['run']> }
   | import('./types').TracksMessage
-  | { type: 'thinking'; on: boolean }
+  | { type: 'thinking'; on: boolean; feature?: number | null }
   | { type: 'reviewing'; reviewing: number }
   | { type: 'suggestions'; suggestions: import('./types').Suggestion[] }
   | { type: 'navigate'; view: string; speaker?: string }

@@ -1,3 +1,4 @@
+import { getRoomFeature } from './api';
 // Microphone capture: an AudioWorklet resamples to 16 kHz mono PCM16 and the
 // chunks are streamed to the local voice service over a WebSocket. Several
 // people can join from their own laptops at the same time; each connection is
@@ -29,6 +30,9 @@ export async function startVoice(voiceUrl: string, name: string, mode: VoiceMode
   src.connect(node);
 
   const params = new URLSearchParams({ name, mode, source: `${name || 'browser'}@${navigator.platform || 'web'}` });
+  // What is said goes to the room of the feature this page is on.
+  const feature = getRoomFeature();
+  if (feature != null) params.set('feature', String(feature));
   const ws = new WebSocket(`${voiceUrl.replace(/\/$/, '')}/listen?${params}`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => ev.onStatus('live');

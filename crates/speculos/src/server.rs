@@ -15,6 +15,7 @@ use notify::{RecursiveMode, Watcher};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use speculos_core::{export, lint, view, Lens, Model, Op, ViewKind};
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -143,6 +144,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/code/diff", get(code_diff))
         .route("/ws", get(ws))
         .with_state(shared.clone());
+    let api = api.layer(axum::middleware::from_fn(in_feature_room));
     let api = match opts.elevenlabs_key {
         Some(key) => {
             let relay = scribe::Relay {
@@ -273,17 +275,19 @@ track_advance) and end with the next step track_get recommends: the next decisio
 exactly -. If something cannot be done, say exactly why.";
 
 /// The `--mcp-config` that gives the room's agent `speculos mcp`.
-fn speculos_mcp(server: &str) -> String {
+fn speculos_mcp(server: &str, feature: Option<u32>) -> String {
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "speculos".into());
-    json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server}}}}).to_string()
+    // The tools act in this feature's room.
+    let feature = feature.map(|n| n.to_string()).unwrap_or_default();
+    json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server, "SPECULOS_FEATURE": feature}}}}).to_string()
 }
 
 /// One turn for the room's Claude Code session, resumed across turns, with the
 /// user's own settings and permissions. Its reasoning and tool calls are shown
 /// in the conversation as they happen; the answer is returned.
-async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str) -> anyhow::Result<String> {
+async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str, feature: Option<u32>) -> anyhow::Result<String> {
     use tokio::io::AsyncBufReadExt;
     // The moderator style picked in the session also leads the room.
     let prompt = {
@@ -303,7 +307,7 @@ async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str,
         ])
         .args(["--append-system-prompt", &prompt])
         // The track tools: this binary's MCP server, talking to this server.
-        .args(["--mcp-config", &speculos_mcp(server)])
+        .args(["--mcp-config", &speculos_mcp(server, feature)])
         .args(["--allowedTools", "mcp__speculos"])
         .env("SPECULOS_SERVER", server)
         .env("PATH", crate::agents::path_with_speculos())
@@ -404,10 +408,49 @@ fn spawn_turn_worker(shared: Shared) {
     });
 }
 
+/// One moderator turn in a feature's room: what was said goes to that feature's Claude Code session.
+async fn claude_turn(
+    shared: Shared,
+    sessions: Arc<tokio::sync::Mutex<HashMap<Option<u32>, String>>>,
+    busy: Arc<tokio::sync::Mutex<HashSet<Option<u32>>>>,
+    server: String,
+    feature: Option<u32>,
+    batch: Vec<Segment>,
+) {
+    let said = batch.iter().map(|s| format!("{}: {}", s.speaker, s.text)).collect::<Vec<_>>().join("\n");
+    let room = {
+        let s = shared.lock().await;
+        s.send(json!({"type": "thinking", "on": true, "feature": feature}));
+        s.room()
+    };
+    let mut session = sessions.lock().await.get(&feature).cloned();
+    let reply = ask_claude(&shared, &mut session, &server, &room, &said, feature).await;
+    if let Some(id) = session {
+        sessions.lock().await.insert(feature, id);
+    }
+    let mut s = shared.lock().await;
+    s.send(json!({"type": "thinking", "on": false, "feature": feature}));
+    match reply {
+        Ok(t) if t.is_empty() || t == "-" => {}
+        // The room's agent is the moderator: it speaks as the moderator (face, voice).
+        Ok(t) => match crate::agents::load(&crate::agents::dir(&s.file)).into_iter().find(|d| d.moderates) {
+            Some(m) => {
+                s.agent_turn(&m, &t);
+            }
+            None => s.say(&t),
+        },
+        Err(e) => s.say(&format!("Claude Code failed: {e:#}")),
+    }
+    drop(s);
+    busy.lock().await.remove(&feature);
+}
+
 fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, server: String) {
     tokio::spawn(async move {
         let mut context: Vec<Segment> = vec![];
-        let mut claude_session: Option<String> = None;
+        // One Claude Code session per feature: each feature has its own room and moderator.
+        let sessions: Arc<tokio::sync::Mutex<HashMap<Option<u32>, String>>> = Default::default();
+        let busy: Arc<tokio::sync::Mutex<HashSet<Option<u32>>>> = Default::default();
         loop {
             tokio::time::sleep(PAUSE_CHECK).await;
             let (batch, model, backend, pending, rejected, room) = {
@@ -417,6 +460,28 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                 if !quiet || !modes(s.settings.interpreter) {
                     if !modes(s.settings.interpreter) {
                         s.llm_pending.clear();
+                    }
+                    continue;
+                }
+                if s.settings.interpreter == InterpreterMode::Claude {
+                    // A room whose moderator is still answering keeps its turns for the next round.
+                    let running = busy.lock().await.clone();
+                    let (keep, run): (Vec<Segment>, Vec<Segment>) = std::mem::take(&mut s.llm_pending).into_iter().partition(|x| running.contains(&x.feature));
+                    s.llm_pending = keep;
+                    let mut rooms: Vec<(Option<u32>, Vec<Segment>)> = vec![];
+                    for seg in run {
+                        match rooms.iter_mut().find(|(f, _)| *f == seg.feature) {
+                            Some((_, b)) => b.push(seg),
+                            None => rooms.push((seg.feature, vec![seg])),
+                        }
+                    }
+                    for (feature, batch) in rooms {
+                        busy.lock().await.insert(feature);
+                        let turn = claude_turn(shared.clone(), sessions.clone(), busy.clone(), server.clone(), feature, batch);
+                        match feature {
+                            Some(n) => tokio::spawn(crate::state::FEATURE.scope(n, turn)),
+                            None => tokio::spawn(turn),
+                        };
                     }
                     continue;
                 }
@@ -458,29 +523,6 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                     s.room(),
                 )
             };
-            if shared.lock().await.settings.interpreter == InterpreterMode::Claude {
-                let said = batch
-                    .iter()
-                    .map(|s| format!("{}: {}", s.speaker, s.text))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let reply = ask_claude(&shared, &mut claude_session, &server, &room, &said).await;
-                let mut s = shared.lock().await;
-                s.interpreting = false;
-                s.send(json!({"type": "thinking", "on": false}));
-                match reply {
-                    Ok(t) if t.is_empty() || t == "-" => {}
-                    // The room's agent is the moderator: it speaks as the moderator (face, voice).
-                    Ok(t) => match crate::agents::load(&crate::agents::dir(&s.file)).into_iter().find(|d| d.moderates) {
-                        Some(m) => {
-                            s.agent_turn(&m, &t);
-                        }
-                        None => s.say(&t),
-                    },
-                    Err(e) => s.say(&format!("Claude Code failed: {e:#}")),
-                }
-                continue;
-            }
             // Earlier turns of this session only.
             let from = shared.lock().await.conversation_start();
             context.retain(|x| x.at >= from);
@@ -1241,6 +1283,7 @@ async fn post_decision(State(s): State<Shared>, Json(b): Json<NewDecision>) -> R
         at: 0,
         speaker_id: None,
         tool: None,
+        feature: None,
     };
     let said = vec![(b.speaker.clone(), b.draft.decision.clone())];
     s.suggest_decision("chat", &seg, b.ops, Some(b.draft), said);
@@ -1289,6 +1332,20 @@ async fn put_settings(State(s): State<Shared>, Json(settings): Json<Settings>) -
     let mut s = s.lock().await;
     s.set_settings(settings);
     Json(json!(s.settings))
+}
+
+/// Runs a request in its feature's room: the `x-speculos-feature` header, or `?feature=` (websockets cannot send headers).
+async fn in_feature_room(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let from_header = req.headers().get("x-speculos-feature").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    let from_query = req
+        .uri()
+        .query()
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("feature=")))
+        .and_then(|v| v.parse().ok());
+    match from_header.or(from_query) {
+        Some(n) => crate::state::FEATURE.scope(n, next.run(req)).await,
+        None => next.run(req).await,
+    }
 }
 
 async fn ws(State(s): State<Shared>, upgrade: WebSocketUpgrade) -> Response {

@@ -110,6 +110,8 @@ export function floorHistory(f: Feature, transcript: Segment[]): { at: number; l
   let cur: number | null = null;
   const out: { at: number; level: Level; back?: boolean }[] = [];
   for (const s of transcript) {
+    // A line says whose room it was in; older lines only by the "Feature N" lines before them.
+    if (s.feature != null) cur = s.feature;
     if (s.source !== 'speculos') continue;
     const nf = s.text.match(/^(?:New feature|Feature) (\d+)/);
     if (nf) {

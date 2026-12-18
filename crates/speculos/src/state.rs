@@ -41,6 +41,19 @@ pub struct Segment {
     /// A step of the room's agent: a tool call `{id, name, input, result}`, or `{reasoning: true}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<Value>,
+    /// The feature whose room it was said in; every feature has its own room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<u32>,
+}
+
+tokio::task_local! {
+    /// The feature a request or a moderator turn is about: its room.
+    pub static FEATURE: u32;
+}
+
+/// The feature of the running request or turn, when it names one.
+pub fn scoped_feature() -> Option<u32> {
+    FEATURE.try_with(|f| *f).ok()
 }
 
 /// A records folder (`features`, `agents`): inside a model folder, or next to a YAML file.
@@ -1147,11 +1160,20 @@ impl Session {
 
     /// The feature the room is working on: the newest open one.
     pub fn feature(&self) -> Option<&Feature> {
+        // In a feature's own room: that feature.
+        if let Some(f) = scoped_feature().and_then(|n| self.features.iter().find(|f| f.number == n)) {
+            return Some(f);
+        }
         self.features.iter().rev().find(|f| f.status == feature::Status::Open)
     }
 
-    /// The level the room is at: the shared view's, else the feature's.
+    /// The level the room is at: its feature's floor in a feature's own room, else the shared view's, else the feature's.
     pub fn level(&self) -> Option<Level> {
+        if scoped_feature().is_some() {
+            if let Some(f) = self.feature() {
+                return Some(f.level);
+            }
+        }
         self.shared_view
             .as_deref()
             .and_then(Level::of_view)
@@ -2353,6 +2375,7 @@ impl Session {
             at: 0,
             speaker_id: None,
             tool: None,
+            feature: None,
         };
         self.add_segment(seg);
     }
@@ -2369,6 +2392,7 @@ impl Session {
             at: 0,
             speaker_id: None,
             tool: Some(tool),
+            feature: None,
         });
     }
 
@@ -2406,6 +2430,7 @@ impl Session {
             at: 0,
             speaker_id: None,
             tool: None,
+            feature: None,
         }
     }
 
@@ -2636,6 +2661,9 @@ impl Session {
     /// interpreter should look at the conversation.
     pub fn add_segment(&mut self, mut seg: Segment) -> bool {
         seg.id = self.id();
+        if seg.feature.is_none() {
+            seg.feature = self.feature().map(|f| f.number);
+        }
         if seg.at == 0 {
             seg.at = now_ms();
         }
@@ -3095,6 +3123,23 @@ mod tests {
     }
 
     #[test]
+    fn each_feature_has_its_own_room() {
+        let (_d, mut s) = session();
+        for (title, why) in [("Digest", "leads want one overview"), ("Search", "people cannot find decisions")] {
+            s.act(Action::Feature { title: title.into(), why: why.into(), what: None, issue: None }).unwrap();
+        }
+        // The newest open feature is the default room; a scoped call works in its own.
+        assert_eq!(s.feature().map(|f| f.number), Some(2));
+        FEATURE.sync_scope(1, || {
+            assert_eq!(s.feature().map(|f| f.title.as_str()), Some("Digest"));
+            s.add_segment(seg("Jan", "who reads the digest?"));
+        });
+        s.add_segment(seg("Sofie", "search by title first"));
+        let said: Vec<_> = s.transcript.iter().filter(|x| x.source == "test").map(|x| (x.feature, x.text.as_str())).collect();
+        assert_eq!(said, [(Some(1), "who reads the digest?"), (Some(2), "search by title first")]);
+    }
+
+    #[test]
     fn the_agenda_and_focus_survive_a_restart() {
         let (_d, mut s) = session();
         s.act(Action::Feature { title: "Digest".into(), why: "leads want one overview".into(), what: None, issue: None }).unwrap();
@@ -3150,6 +3195,7 @@ mod tests {
             at: 0,
             speaker_id: None,
             tool: None,
+            feature: None,
         }
     }
 

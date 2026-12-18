@@ -27,6 +27,8 @@ export interface Live {
   modelVersion: number;
   sharedView: string | null;
   thinking: boolean;
+  /** Features whose moderator is answering now: each feature has its own room. */
+  thinkingIn: number[];
 }
 
 export type Sub = 'session' | 'details' | 'monitor';
@@ -75,6 +77,7 @@ export default function FlowApp() {
     modelVersion: 0,
     sharedView: null,
     thinking: false,
+    thinkingIn: [],
   });
   const patch = useCallback((p: Partial<Live> | ((l: Live) => Partial<Live>)) => setLive((l) => ({ ...l, ...(typeof p === 'function' ? p(l) : p) })), []);
   const [toast, setToast] = useState<string | null>(null);
@@ -141,7 +144,8 @@ export default function FlowApp() {
           patch((l) => ({ agents: l.agents.map((a) => (m.runs[a.agent.id] ? { ...a, run: m.runs[a.agent.id] } : a)) }));
           break;
         case 'thinking':
-          patch({ thinking: m.on });
+          if (m.feature == null) patch({ thinking: m.on });
+          else setLive((l) => ({ ...l, thinkingIn: m.on ? [...l.thinkingIn.filter((x) => x !== m.feature), m.feature!] : l.thinkingIn.filter((x) => x !== m.feature) }));
           break;
         case 'navigate':
           patch({ sharedView: m.view });

@@ -2,7 +2,7 @@ import { ModFace } from '../flow/faces';
 import { useEffect, useRef, useState } from 'react';
 import { Canvas } from '../Canvas';
 import { Sequence } from '../Sequence';
-import { api, connect } from '../api';
+import { api, connect, setRoomFeature } from '../api';
 import { layoutView, type Layout } from '../layout';
 import { RoomChat } from '../room';
 import { makePaint } from '../theme';
@@ -26,7 +26,7 @@ export function Room({ track: wanted, stage: asked }: { track: number; stage?: T
   const [next, setNext] = useState<Record<number, string>>({});
   const [settings, setSettings] = useState<Settings | null>(null);
   const [transcript, setTranscript] = useState<Segment[]>([]);
-  const [thinking, setThinking] = useState(false);
+  const [thinkingBy, setThinking] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'diagram' | 'diff' | 'transcript'>('diagram');
 
@@ -41,12 +41,20 @@ export function Room({ track: wanted, stage: asked }: { track: number; stage?: T
       } else if (m.type === 'tracks') (setTracks(m.tracks), setNext(m.next));
       else if (m.type === 'segment') setTranscript((t) => [...t.slice(-299), m.segment]);
       else if (m.type === 'transcript') setTranscript(m.transcript);
-      else if (m.type === 'thinking') setThinking(m.on);
+      else if (m.type === 'thinking') setThinking((t) => ({ ...t, [String(m.feature ?? '')]: m.on }));
     }, () => {});
     return () => ws.close();
   }, []);
 
   const track = tracks && (tracks.find((t) => t.number === wanted) ?? [...tracks].reverse().find((t) => t.status === 'open') ?? tracks.at(-1));
+  // The track's feature is this room: calls and voice go to it, and only its conversation shows.
+  const feature = track?.feature;
+  useEffect(() => {
+    setRoomFeature(feature);
+    return () => setRoomFeature(null);
+  }, [feature]);
+  const thinking = !!thinkingBy[String(feature ?? '')];
+  const said = feature == null ? transcript : transcript.filter((t) => t.feature === feature);
   const act = (a: Record<string, unknown>) =>
     track
       ? api
@@ -79,7 +87,7 @@ export function Room({ track: wanted, stage: asked }: { track: number; stage?: T
   const unasked = track.participants.filter((p) => !p.answers?.[level]);
   const go = (l: TrackLevel) => (location.hash = `/room/${track.number}/${l}`);
   const here = level === track.stage;
-  const lastReply = [...transcript].reverse().find((t) => t.source === 'agent:moderator');
+  const lastReply = [...said].reverse().find((t) => t.source === 'agent:moderator');
 
   // The moderator's recommendation and the buttons that carry it out.
   const active = (['stakeholders', 'proposals', 'decisions', 'spec'] as GateKind[]).find((g) => gate(g) === 'active');
@@ -153,7 +161,7 @@ export function Room({ track: wanted, stage: asked }: { track: number; stage?: T
           <Diagram key={`${track.number}:${level}`} track={track} level={level} />
         ) : (
           <div className="rm-transcript-tab">
-            <RoomChat transcript={transcript} name="Room" />
+            <RoomChat transcript={said} name="Room" />
           </div>
         )}
       </main>

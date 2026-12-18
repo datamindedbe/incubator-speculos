@@ -74,6 +74,8 @@ function fromTranscript(f: Feature, live: Live): Activity {
     per.set(l, e);
   };
   for (const s of live.transcript) {
+    // A line says whose room it was in; older lines only by the "Feature N" lines before them.
+    if (s.feature != null) cur = s.feature;
     if (s.source === 'speculos') {
       const nf = s.text.match(/^(?:New feature|Feature) (\d+)/);
       if (nf) {

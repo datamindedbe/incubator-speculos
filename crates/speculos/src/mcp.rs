@@ -148,7 +148,13 @@ fn tools() -> Vec<Tool> {
 ///
 /// Fails when stdout cannot be written.
 pub async fn serve(server: &str) -> Result<()> {
-    let http = reqwest::Client::new();
+    // Started for one feature's room: every call acts in that room.
+    let mut headers = reqwest::header::HeaderMap::new();
+    let feature = std::env::var("SPECULOS_FEATURE").unwrap_or_default();
+    if let Ok(v) = reqwest::header::HeaderValue::from_str(feature.trim()).ok().filter(|_| !feature.trim().is_empty()).ok_or(()) {
+        headers.insert("x-speculos-feature", v);
+    }
+    let http = reqwest::Client::builder().default_headers(headers).build()?;
     let base = format!("{}/api", server.trim_end_matches('/'));
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut out = tokio::io::stdout();
