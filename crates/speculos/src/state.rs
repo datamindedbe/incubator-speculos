@@ -466,8 +466,28 @@ pub enum InterpreterMode {
     Llm,
     /// Rules first, LLM for whatever rules did not understand.
     Hybrid,
-    /// One Claude Code session with your own settings hears everything and acts.
+    /// One Claude Code session per feature is the Moderator: it hears everything,
+    /// keeps the paperwork and hands builds to the Implementer.
     Claude,
+}
+
+/// What a builder tells the room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    Started,
+    /// Something it did or found on the way.
+    Step,
+    Done,
+    /// It needs an answer from the room before it can go on.
+    Stuck,
+    Failed,
+}
+
+impl Report {
+    /// Every report is on screen; only these three are also spoken (decision 0055).
+    fn spoken(self) -> bool {
+        matches!(self, Report::Started | Report::Done | Report::Stuck)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -747,8 +767,8 @@ pub struct Session {
     /// When the Implementer was last asked to build, to ignore a second ask.
     pub implement_asked: u64,
     pub agent_runs: HashMap<String, crate::agents::Run>,
-    /// Triggers for the agent layer, once it runs.
-    pub agent_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::agents::Event>>,
+    /// Triggers for the agent layer, once it runs, each with the feature it is about.
+    pub agent_tx: Option<tokio::sync::mpsc::UnboundedSender<(Option<u32>, crate::agents::Event)>>,
     next_id: u64,
     pub tx: broadcast::Sender<String>,
     /// In remote mode: receives the change summaries of every save, to commit.
@@ -1110,6 +1130,10 @@ impl Session {
 
     /// Moves a decision along: accepted, implementing, implemented, superseded.
     pub fn set_decision_status(&mut self, number: u32, status: Status) -> Result<(), String> {
+        // This starts a build, so it is refused while another one runs.
+        if status == Status::Implementing && self.decisions.iter().any(|d| d.number == number) {
+            self.claim_builder()?;
+        }
         let d = self.decisions.iter_mut().find(|d| d.number == number).ok_or("unknown decision")?;
         d.status = status;
         let d = d.clone();
@@ -1127,23 +1151,42 @@ impl Session {
         Ok(())
     }
 
-    /// The Implementer builds the feature from its accepted decisions, in one
-    /// run, in a workspace of its own. Levels nobody specified it designs itself.
-    pub fn implement_feature(&mut self) {
-        // Asked twice (by the interpreter and the moderator), or already at work.
+    /// Takes the Implementer for one build. Refused while it works, or when it
+    /// was asked just now (by the interpreter and the moderator, say).
+    fn claim_builder(&mut self) -> Result<(), String> {
         let busy = self
             .agent_runs
             .get("implementer")
             .is_some_and(|r| r.status == crate::agents::RunStatus::Running);
         if busy || now_ms().saturating_sub(self.implement_asked) < 30_000 {
-            return;
+            return Err("the Implementer is already building; ask again when it is done".into());
         }
         self.implement_asked = now_ms();
+        Ok(())
+    }
+
+    /// The Implementer builds the feature from its accepted decisions, in one
+    /// run, in a workspace of its own. Levels nobody specified it designs itself.
+    ///
+    /// # Errors
+    ///
+    /// Fails, and leaves the decisions as they are, when no feature is open, no
+    /// enabled agent builds, or the Implementer is already at work.
+    pub fn implement_feature(&mut self) -> Result<(), String> {
         let f = self.feature().map(|f| f.number);
+        if f.is_none() {
+            return Err("no feature yet: start one with its why".into());
+        }
+        let builds = |d: &crate::agents::Def| d.enabled && d.on.contains(&crate::agents::Trigger::DecisionImplementing);
+        if !self.code_floor_ready() && !crate::agents::load(&crate::agents::dir(&self.file)).iter().any(builds) {
+            return Err("nobody can build it: turn on the Implementer (agents/implementer.md)".into());
+        }
+        self.claim_builder()?;
+        // Nobody is building, so a decision still on `implementing` is left from a run that was cut off.
         let specs: Vec<u32> = self
             .decisions
             .iter()
-            .filter(|d| f.is_some() && d.feature == f && d.status == Status::Accepted)
+            .filter(|d| d.feature == f && matches!(d.status, Status::Accepted | Status::Implementing))
             .map(|d| d.number)
             .collect();
         for n in &specs {
@@ -1154,20 +1197,32 @@ impl Session {
             }
         }
         self.broadcast_decisions();
-        let names: Vec<String> = specs.iter().map(|n| format!("{n:04}")).collect();
-        self.say(&if names.is_empty() {
-            "The Implementer starts building from the feature's why and what, in a workspace of its own.".to_string()
-        } else {
-            format!(
-                "The Implementer starts building from decisions {} in a workspace of its own.",
-                names.join(", ")
-            )
-        });
+        // The Implementer says itself that it started, once it did.
         self.emit(crate::agents::Trigger::DecisionImplementing, None);
+        Ok(())
     }
 
-    /// The Implementer is done: its decisions are implemented.
-    pub fn implemented(&mut self) {
+    /// The first report of a build.
+    pub fn build_started(&mut self, def: &crate::agents::Def) {
+        let Some(f) = self.feature().cloned() else { return };
+        let n = self
+            .decisions
+            .iter()
+            .filter(|d| d.feature == Some(f.number) && d.status == Status::Implementing)
+            .count();
+        let from = match n {
+            0 => "its why and what".to_string(),
+            1 => "1 decision".to_string(),
+            n => format!("{n} decisions"),
+        };
+        self.report(def, Report::Started, &format!("I started building \"{}\" from {from}.", f.title));
+    }
+
+    /// The build ended. Its decisions are implemented when it is done, and
+    /// accepted again when it is not, so the room can ask for it again.
+    pub fn build_ended(&mut self, done: bool) {
+        self.implement_asked = 0;
+        let to = if done { Status::Implemented } else { Status::Accepted };
         let f = self.feature().map(|f| f.number);
         let mut changed = false;
         for d in self
@@ -1175,11 +1230,11 @@ impl Session {
             .iter_mut()
             .filter(|d| f.is_some() && d.feature == f && d.status == Status::Implementing)
         {
-            d.status = Status::Implemented;
+            d.status = to;
             changed = true;
         }
         if changed {
-            for d in self.decisions.iter().filter(|d| d.feature == f && d.status == Status::Implemented) {
+            for d in self.decisions.iter().filter(|d| d.feature == f && d.status == to) {
                 self.write_decision(d);
             }
             self.broadcast_decisions();
@@ -1747,6 +1802,15 @@ impl Session {
                 self.discard_architecture(n)?;
             }
             Action::Ship { to } => {
+                // Pushing now would push half a build.
+                let f = self.feature().map(|f| f.number);
+                if self
+                    .agent_runs
+                    .get("implementer")
+                    .is_some_and(|r| r.status == crate::agents::RunStatus::Running && r.feature == f)
+                {
+                    return Err("the Implementer is still building this feature; ask again when it is done".into());
+                }
                 // A shipped feature's architecture is the shared one from now on.
                 if let Some(n) = self.feature().map(|f| f.number) {
                     if !self.overlay_entries(n).is_empty() {
@@ -1775,12 +1839,7 @@ impl Session {
                 said: vec![],
             }),
             Action::Check {} => self.bell_run(self.level().unwrap_or(Level::Context)),
-            Action::Implement {} => {
-                if self.feature().is_none() {
-                    return Err("no feature yet: start one with its why".into());
-                }
-                self.implement_feature();
-            }
+            Action::Implement {} => self.implement_feature()?,
             Action::Level { level } => {
                 for _ in 0..Level::ALL.len() {
                     match self.level().unwrap_or(Level::Context) {
@@ -2348,6 +2407,7 @@ impl Session {
         }
         out += &rules;
         out += &self.overlay_room(f.number);
+        out += &self.build_room(f.number);
         let ds: Vec<String> = self
             .decisions
             .iter()
@@ -2430,6 +2490,24 @@ impl Session {
         out
     }
 
+    /// How the Implementer's build of a feature goes, for the Moderator to answer from.
+    fn build_room(&self, number: u32) -> String {
+        let Some(r) = self.agent_runs.get("implementer").filter(|r| r.feature == Some(number)) else {
+            return String::new();
+        };
+        let parts = r.progress.as_ref().map_or(String::new(), |p| {
+            let now = p.current.as_ref().map_or(String::new(), |c| format!(", now: {c}"));
+            format!(", {} of {} parts done{now}", p.done, p.parts.len())
+        });
+        let last = self
+            .transcript
+            .iter()
+            .rev()
+            .find(|x| x.source == "agent:implementer" && x.feature == Some(number))
+            .map_or(String::new(), |x| format!(" Its last report: {}", x.text));
+        format!("The Implementer's build of this feature: {:?}{parts}.{last}\n", r.status)
+    }
+
     /// The house rules: accepted ADRs (`scope: architecture`), for every feature.
     fn house_rules(&self) -> String {
         let rules: Vec<String> = self
@@ -2491,12 +2569,20 @@ impl Session {
 
     pub fn start_agents(&self, event: crate::agents::Event) {
         use crate::agents::Trigger;
-        // One agent does everything: only the fixed ship and restart steps run.
-        if self.settings.interpreter == InterpreterMode::Claude && !matches!(event.trigger, Trigger::Ship | Trigger::Restart) {
+        // The Moderator speaks for the room alone: only the Implementer and the
+        // fixed ship and restart steps run next to it.
+        if self.settings.interpreter == InterpreterMode::Claude
+            && !matches!(event.trigger, Trigger::Ship | Trigger::Restart | Trigger::DecisionImplementing)
+        {
             return;
         }
+        // The agent layer runs outside this request's room, so the feature goes along.
+        let feature = event
+            .decision
+            .and_then(|n| self.decisions.iter().find(|d| d.number == n)?.feature)
+            .or_else(|| self.feature().map(|f| f.number));
         if let Some(tx) = &self.agent_tx {
-            let _ = tx.send(event);
+            let _ = tx.send((feature, event));
         }
     }
 
@@ -2527,24 +2613,41 @@ impl Session {
         let as_moderator = def.moderates || def.id == "bellboy";
         let speaks = (as_moderator && self.settings.moderator.voice) || self.settings.voice.agents;
         if speaks && !seg.text.is_empty() {
-            if let Some(tts) = &self.tts {
-                let voice = if as_moderator {
-                    self.settings.moderator.voice_id.clone()
-                } else {
-                    crate::tts::agent_voice(&def.id).to_string()
-                };
-                tts.say(seg.id, &seg.text, &voice);
-                if let Some(f) = self.feature().cloned() {
-                    let words = seg.text.split_whitespace().count();
-                    self.log_event(
-                        &f,
-                        "tts",
-                        json!({"actor": def.name, "agent": def.id, "chars": seg.text.chars().count(), "words": words}),
-                    );
-                }
-            }
+            let voice = if as_moderator {
+                self.settings.moderator.voice_id.clone()
+            } else {
+                crate::tts::agent_voice(&def.id).to_string()
+            };
+            self.speak(def, &seg, &voice);
         }
         seg
+    }
+
+    /// Speaks a turn out loud, when the server has a voice.
+    fn speak(&mut self, def: &crate::agents::Def, seg: &Segment, voice: &str) {
+        let Some(tts) = &self.tts else { return };
+        tts.say(seg.id, &seg.text, voice);
+        if let Some(f) = self.feature().cloned() {
+            let words = seg.text.split_whitespace().count();
+            self.log_event(
+                &f,
+                "tts",
+                json!({"actor": def.name, "agent": def.id, "chars": seg.text.chars().count(), "words": words}),
+            );
+        }
+    }
+
+    /// A builder's report: always a turn in the conversation, and spoken when
+    /// its kind is and the room has a voice on (the moderator's or the agents').
+    pub fn report(&mut self, def: &crate::agents::Def, kind: Report, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.add_segment(self.agent_segment(def, text));
+        let Some(seg) = self.transcript.last().cloned() else { return };
+        if kind.spoken() && (self.settings.moderator.voice || self.settings.voice.agents) {
+            self.speak(def, &seg, crate::tts::agent_voice(&def.id));
+        }
     }
 
     /// An agent run ended: how long it took and the tokens it used, on the run
@@ -2650,9 +2753,11 @@ impl Session {
     }
 
     pub fn agent_status(&mut self, id: &str, status: crate::agents::RunStatus, note: &str) {
+        let feature = self.feature().map(|f| f.number);
         let run = self.agent_runs.entry(id.to_string()).or_default();
         if status == crate::agents::RunStatus::Running {
             run.progress = None;
+            run.feature = feature;
         }
         run.status = status;
         run.at = now_ms();
@@ -2777,7 +2882,7 @@ impl Session {
         self.send(json!({"type": "segment", "segment": seg}));
 
         let mode = self.settings.interpreter;
-        // One agent does everything: nothing else acts on what was said.
+        // The Moderator alone hears the room: nothing else acts on what was said.
         if mode == InterpreterMode::Claude {
             if seg.source != SPECULOS && !seg.speaker.is_empty() {
                 self.llm_pending.push(seg);
@@ -3347,6 +3452,111 @@ mod tests {
             pending.iter().map(|p| (&p.text, &p.summary)).collect::<Vec<_>>()
         );
         assert_eq!(load_transcript(&s.file).len(), 4);
+    }
+
+    /// A room in Claude mode with two features, an accepted decision on the
+    /// first, and the agents that listen to a build and to the conversation.
+    fn claude_room() -> (
+        tempdir::Dir,
+        Session,
+        tokio::sync::mpsc::UnboundedReceiver<(Option<u32>, crate::agents::Event)>,
+    ) {
+        let (d, mut s) = session();
+        let agents = crate::agents::dir(&s.file);
+        std::fs::create_dir_all(&agents).unwrap();
+        let def = |on: &str| format!("---\nname: A\nruntime: claude\non: [{on}]\n---\n\nx\n");
+        std::fs::write(agents.join("implementer.md"), def("decision.implementing")).unwrap();
+        std::fs::write(agents.join("security.md"), def("conversation, level.entered")).unwrap();
+        s.settings.interpreter = InterpreterMode::Claude;
+        for title in ["Digest", "Search"] {
+            s.act(Action::Feature { title: title.into(), why: "because".into(), what: None, issue: None }).unwrap();
+        }
+        let text = "---\nstatus: accepted\ndate: 2026-12-18\nfeature: 1\nlevel: idea\n---\n\n# Mail it\n\n## Decision\n\nMail.\n";
+        s.decisions.push(Decision::parse("0001-mail-it.md", text).unwrap());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        s.agent_tx = Some(tx);
+        (d, s, rx)
+    }
+
+    #[test]
+    fn implement_in_claude_mode_starts_only_the_implementer_in_its_feature() {
+        let (_d, mut s, mut rx) = claude_room();
+        // The other agents stay quiet.
+        s.bell_run(Level::Idea);
+        s.emit(crate::agents::Trigger::DecisionAccepted, Some(1));
+        s.emit(crate::agents::Trigger::Conversation, None);
+        assert!(rx.try_recv().is_err());
+        // Asked in the room of feature 1, while feature 2 is the newest open one.
+        FEATURE.sync_scope(1, || s.act(Action::Implement {})).unwrap();
+        let (feature, event) = rx.try_recv().unwrap();
+        assert_eq!((feature, event.trigger), (Some(1), crate::agents::Trigger::DecisionImplementing));
+        assert_eq!(s.decisions[0].status, Status::Implementing);
+        // A second ask is refused and changes nothing.
+        assert!(s.act(Action::Implement {}).unwrap_err().contains("already building"));
+        assert!(rx.try_recv().is_err());
+        // A build that failed, or stopped with a question, can be asked for again at once.
+        FEATURE.sync_scope(1, || s.build_ended(false));
+        assert_eq!(s.decisions[0].status, Status::Accepted);
+        FEATURE.sync_scope(1, || s.act(Action::Implement {})).unwrap();
+        FEATURE.sync_scope(1, || s.build_ended(true));
+        assert_eq!(s.decisions[0].status, Status::Implemented);
+    }
+
+    #[test]
+    fn a_build_nobody_can_do_leaves_the_decisions_accepted() {
+        let (_d, mut s, mut rx) = claude_room();
+        crate::agents::set_enabled(&crate::agents::dir(&s.file), "implementer", false).unwrap();
+        let err = FEATURE.sync_scope(1, || s.act(Action::Implement {})).unwrap_err();
+        assert!(err.contains("nobody can build"), "{err}");
+        assert_eq!(s.decisions[0].status, Status::Accepted);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn ship_and_restart_reach_the_fixed_steps_but_not_during_a_build() {
+        use crate::agents::{RunStatus, Trigger};
+        let (_d, mut s, mut rx) = claude_room();
+        FEATURE.sync_scope(1, || {
+            s.agent_status("implementer", RunStatus::Running, "x");
+            assert!(s.act(Action::Ship { to: "main".into() }).unwrap_err().contains("still building"));
+            s.agent_status("implementer", RunStatus::Done, "x");
+            s.act(Action::Ship { to: "main".into() }).unwrap();
+            s.act(Action::Restart {}).unwrap();
+        });
+        let (feature, ship) = rx.try_recv().unwrap();
+        assert_eq!((feature, ship.trigger, ship.agent.as_deref()), (Some(1), Trigger::Ship, Some("main")));
+        assert_eq!(rx.try_recv().unwrap().1.trigger, Trigger::Restart);
+    }
+
+    #[test]
+    fn every_report_is_on_screen_and_only_started_done_and_stuck_are_spoken() {
+        let (_d, mut s, _rx) = claude_room();
+        let (tts, mut said) = crate::tts::Handle::silent();
+        s.tts = Some(tts);
+        let def = crate::agents::parse("implementer.md", "---\nname: Implementer\nruntime: claude\n---\n").unwrap();
+        let all = [
+            (Report::Started, "started"),
+            (Report::Step, "step"),
+            (Report::Stuck, "stuck"),
+            (Report::Failed, "failed"),
+            (Report::Done, "done"),
+        ];
+        // No voice on in the room: nothing is spoken.
+        s.report(&def, Report::Done, "quiet");
+        assert!(said.try_recv().is_err());
+        for agents in [false, true] {
+            s.settings.voice.agents = agents;
+            s.settings.moderator.voice = !agents;
+            for (kind, text) in all {
+                s.report(&def, kind, text);
+            }
+            let spoken: Vec<String> = std::iter::from_fn(|| said.try_recv().ok()).map(|x| x.text).collect();
+            assert_eq!(spoken, ["started", "stuck", "done"]);
+        }
+        let shown = s.transcript.iter().filter(|x| x.source == "agent:implementer").count();
+        assert_eq!(shown, 11);
+        s.agent_status("implementer", crate::agents::RunStatus::Running, "x");
+        assert!(s.room().contains("Its last report: done"), "{}", s.room());
     }
 
     #[test]

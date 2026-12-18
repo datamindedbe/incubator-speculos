@@ -251,15 +251,16 @@ fn watch_file(shared: Shared, file: PathBuf) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Batches transcript for the LLM interpreter: waits for a pause in the
-/// conversation, then sends the recent window to the local model.
-const ROOM_PROMPT: &str = "You are the one agent in a SpeculOS design room. People talk (voice transcripts: \
-may be garbled, Dutch or English) and type. Each message gives what was said since the last one and the room \
-state. Do what people ask, right away, with your tools: the `speculos` CLI (see `speculos --help`) for the \
-model, features, decisions, levels and views; jj (never git), gh, cargo and npm for code. The repository is the \
-current directory. Build a feature yourself, in this repository. To merge: describe the change with jj, \
-move main to it and `jj git push`; `speculos ship --main` does that for a build in ../<repo>-agents/ \
-(`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
+/// What the Moderator is told, in every feature's room.
+const ROOM_PROMPT: &str = "You are the Moderator of a SpeculOS design room: you moderate and delegate, you do not build. People \
+talk (voice transcripts: may be garbled, Dutch or English) and type. Each message gives what was said since the last one and \
+the room state. Do what people ask, right away, with the speculos tools. You keep the paperwork: the agenda, decisions, specs \
+and the model (decision_propose, decision_decide, decision_status, model_read, model_apply, speaker_name). You can read files \
+in the current directory, the repository, to answer questions; you have no shell and cannot change files. Everything with code \
+goes to the Implementer: session_act implement starts it on the feature's accepted decisions, in a workspace of its own, and \
+you stay with the room meanwhile. Its reports appear in the conversation and in the room state; when it stops with a question, \
+put it to the room, record the answer, and start it again. Only when people ask: session_act ship (to main merges and pushes \
+the build, pr opens a pull request) and session_act restart (the server rebuilds and restarts on the latest main). Answer in one to three short \
 sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
 (the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
 code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. You are also the moderator of the feature session: act there with \
@@ -287,8 +288,25 @@ fn speculos_mcp(server: &str, feature: Option<u32>) -> String {
     json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server, "SPECULOS_FEATURE": feature}}}}).to_string()
 }
 
-/// One turn for the room's Claude Code session, resumed across turns, with the
-/// user's own settings and permissions. Its reasoning and tool calls are shown
+/// The Moderator's Claude Code arguments for one turn. It reads files and has
+/// the speculos tools, and nothing else exists for it: no shell, no editing, no
+/// sub-agents, and none of your own settings, hooks or MCP servers (decision 0052).
+fn moderator_args(prompt: &str, mcp: &str, resume: Option<&str>) -> Vec<String> {
+    const READS: [&str; 3] = ["Read", "Glob", "Grep"];
+    // Not there already; named too, so an allow rule from elsewhere cannot bring them back.
+    const DENIED: [&str; 6] = ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "Task"];
+    let mut args = crate::agents::restricted_args(&READS.map(String::from), &DENIED);
+    args.push("--allowedTools".into());
+    args.extend(READS.map(String::from));
+    args.push("mcp__speculos".into());
+    args.extend(["--output-format", "stream-json", "--verbose", "--append-system-prompt", prompt, "--mcp-config", mcp].map(String::from));
+    if let Some(id) = resume {
+        args.extend(["--resume", id].map(String::from));
+    }
+    args
+}
+
+/// One turn for the room's Claude Code session, resumed across turns. Its reasoning and tool calls are shown
 /// in the conversation as they happen; the answer is returned.
 async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str, feature: Option<u32>) -> anyhow::Result<String> {
     use tokio::io::AsyncBufReadExt;
@@ -301,26 +319,14 @@ async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str,
     let mut cmd = tokio::process::Command::new("claude");
     cmd.arg("-p")
         .arg(format!("Said:\n{said}\n\nRoom now:\n{room}"))
-        .args([
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--setting-sources",
-            "user,project,local",
-        ])
-        .args(["--append-system-prompt", &prompt])
-        // The track tools: this binary's MCP server, talking to this server.
-        .args(["--mcp-config", &speculos_mcp(server, feature)])
-        .args(["--allowedTools", "mcp__speculos"])
+        // The speculos tools: this binary's MCP server, talking to this server.
+        .args(moderator_args(&prompt, &speculos_mcp(server, feature), session.as_deref()))
         .env("SPECULOS_SERVER", server)
         .env("PATH", crate::agents::path_with_speculos())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    if let Some(id) = session.as_deref() {
-        cmd.args(["--resume", id]);
-    }
     let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start claude: {e}"))?;
     let mut lines = tokio::io::BufReader::new(child.stdout.take().expect("piped")).lines();
     // Tool calls wait here for their result, then show as one step.
@@ -1053,6 +1059,8 @@ async fn get_export(State(s): State<Shared>, Query(q): Query<ExportQuery>) -> Re
     let s = s.lock().await;
     let text = match q.format.as_str() {
         "json" => serde_json::to_string_pretty(&s.model).unwrap(),
+        // In a feature's own room: with what the feature proposes.
+        "outline" if crate::state::scoped_feature().is_some() => export::outline(&s.working_model()),
         "outline" => export::outline(&s.model),
         "glossary" => export::glossary(&s.model, None),
         "structurizr" => export::structurizr(&s.model),
@@ -1259,8 +1267,9 @@ async fn run_agent(State(s): State<Shared>, AxPath(id): AxPath<String>, body: Op
 struct NewDecision {
     #[serde(flatten)]
     draft: speculos_core::decision::Draft,
+    /// Checked like the operations of `/api/ops`.
     #[serde(default)]
-    ops: Vec<Op>,
+    ops: Value,
     #[serde(default = "chat")]
     speaker: String,
 }
@@ -1275,7 +1284,18 @@ async fn post_decision(State(s): State<Shared>, Json(b): Json<NewDecision>) -> R
     if b.draft.title.trim().is_empty() {
         return bad(StatusCode::BAD_REQUEST, json!({"error": "a decision needs a title"}));
     }
+    let ops = match &b.ops {
+        Value::Null => vec![],
+        ops => match speculos_core::ops::parse_ops(&ops.to_string()) {
+            Ok(o) => o,
+            Err(e) => return bad(StatusCode::BAD_REQUEST, json!({"error": e})),
+        },
+    };
     let mut s = s.lock().await;
+    // Better refused now than when the room accepts it.
+    if let Err((i, e)) = speculos_core::ops::apply_all(&s.preview(), &ops) {
+        return bad(StatusCode::UNPROCESSABLE_ENTITY, json!({"error": format!("operation {i}: {e}")}));
+    }
     let seg = Segment {
         id: 0,
         source: "chat".into(),
@@ -1289,7 +1309,7 @@ async fn post_decision(State(s): State<Shared>, Json(b): Json<NewDecision>) -> R
         feature: None,
     };
     let said = vec![(b.speaker.clone(), b.draft.decision.clone())];
-    s.suggest_decision("chat", &seg, b.ops, Some(b.draft), said);
+    s.suggest_decision("chat", &seg, ops, Some(b.draft), said);
     let id = s.suggestions.last().map(|x| x.id);
     Json(json!({"suggestion": id})).into_response()
 }
@@ -1398,4 +1418,30 @@ async fn client(socket: WebSocket, shared: Shared) {
         }
     }
     forward.abort();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_moderator_starts_without_a_shell_and_without_file_editing() {
+        let args = moderator_args("prompt", &speculos_mcp("http://x", Some(4)), Some("abc"));
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| i + 1).unwrap();
+        let list = |flag: &str| args[after(flag)..].iter().take_while(|a| !a.starts_with("--")).cloned().collect::<Vec<_>>();
+        assert!(args.contains(&"--restricted".to_string()) && args.contains(&"--strict-mcp-config".to_string()));
+        assert!(!args.contains(&"--setting-sources".to_string()));
+        assert_eq!(list("--permission-mode"), ["dontAsk"]);
+        assert_eq!(list("--tools"), ["Glob,Grep,Read"]);
+        assert_eq!(list("--allowedTools"), ["Read", "Glob", "Grep", "mcp__speculos"]);
+        for tool in ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "Task"] {
+            assert!(list("--disallowedTools").contains(&tool.to_string()), "{tool}");
+        }
+        assert_eq!(list("--resume"), ["abc"]);
+        // Its instructions hand builds over and name no command line.
+        assert!(ROOM_PROMPT.contains("session_act implement") && ROOM_PROMPT.contains("no shell"));
+        for word in ["jj", "cargo", "npm", "gh,", "CLI", "Build a feature yourself"] {
+            assert!(!ROOM_PROMPT.contains(word), "{word}");
+        }
+    }
 }

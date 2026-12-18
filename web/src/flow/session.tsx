@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, report, setRoomFeature } from '../api';
 import { voice, type Speaking } from '../tts';
-import type { Feature, Level, ModeratorStyle, Segment } from '../types';
+import type { AgentInfo, Feature, Level, ModeratorStyle, Segment } from '../types';
 import { TRACK_LEVELS } from '../types';
 import { startVoice, type VoiceSession } from '../voice';
 import { ARCH_FLOORS, ArchPanel } from './arch';
@@ -261,7 +261,7 @@ function Conversation({ live, f, style, level }: { live: Live; f: Feature; style
     while (i > 0 && t[i - 1].tool) i--;
     return t.slice(i);
   }, [mine]);
-  const running = live.agents.filter((a) => a.run.status === 'running' && a.agent.id !== 'moderator');
+  const running = live.agents.filter((a) => a.run.status === 'running' && a.agent.id !== 'moderator' && (a.run.feature ?? f.number) === f.number);
   const preparing = running.some((a) => a.agent.id === PREP_ID);
   const busy = running.filter((a) => a.agent.id !== PREP_ID);
   return (
@@ -300,7 +300,27 @@ function Conversation({ live, f, style, level }: { live: Live; f: Feature; style
           </ol>
         </details>
       )}
+      <BuildLog agents={live.agents} feature={f.number} />
     </div>
+  );
+}
+
+/** What the Implementer does, step by step, in the room of the feature it builds. */
+export function BuildLog({ agents, feature }: { agents: AgentInfo[]; feature: number }) {
+  const run = agents.find((a) => a.agent.id === 'implementer')?.run;
+  if (!run?.log.length || run.feature !== feature) return null;
+  const p = run.progress;
+  return (
+    <details className="fw-steps">
+      <summary>
+        Implementer{p ? ` ${p.done}/${p.parts.length}` : ''}: {run.log.at(-1)}
+      </summary>
+      <ol>
+        {run.log.map((l, i) => (
+          <li key={i}>{l}</li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

@@ -90,6 +90,19 @@ impl Handle {
         });
     }
 
+    /// A handle without a worker, and what it was asked to say.
+    #[cfg(test)]
+    pub fn silent() -> (Self, mpsc::UnboundedReceiver<Say>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (
+            Handle {
+                tx,
+                interrupted: Arc::default(),
+            },
+            rx,
+        )
+    }
+
     /// Someone started talking over utterance `id`: stop streaming it.
     pub fn interrupt(&self, id: u64) {
         self.interrupted.fetch_max(id, Ordering::Relaxed);
@@ -282,11 +295,7 @@ mod tests {
 
     #[test]
     fn interrupting_marks_older_utterances_too() {
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let h = Handle {
-            tx,
-            interrupted: Arc::new(AtomicU64::new(0)),
-        };
+        let (h, _rx) = Handle::silent();
         h.interrupt(5);
         h.interrupt(3);
         assert_eq!(h.interrupted.load(Ordering::Relaxed), 5);

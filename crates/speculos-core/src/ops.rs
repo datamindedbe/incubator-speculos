@@ -676,8 +676,55 @@ pub fn parse_ops(src: &str) -> Result<Vec<Op>, String> {
     };
     arr.into_iter()
         .enumerate()
-        .map(|(i, v)| serde_json::from_value::<Op>(v).map_err(|e| format!("operation {i}: {e}")))
+        .map(|(i, v)| parse_op(&v).map_err(|e| format!("operation {i}: {e}")))
         .collect()
+}
+
+/// One operation that changes something and has only fields it knows.
+///
+/// Checked here and not with `deny_unknown_fields`: that would also refuse
+/// change sets that are already on disk, and those would then read as empty.
+fn parse_op(v: &serde_json::Value) -> Result<Op, String> {
+    use serde_json::Value;
+    let op: Op = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+    // A field the operation does not know makes no difference when it is left out.
+    for at in ["", "/set"] {
+        for (key, value) in v.pointer(at).and_then(Value::as_object).into_iter().flatten() {
+            // `null`, `false` and empty values may say what is the default anyway.
+            let blank = match value {
+                Value::Null | Value::Bool(false) => true,
+                Value::String(s) => s.is_empty(),
+                Value::Array(a) => a.is_empty(),
+                Value::Object(o) => o.is_empty(),
+                _ => false,
+            };
+            if key == "op" || blank {
+                continue;
+            }
+            let mut without = v.clone();
+            if let Some(o) = without.pointer_mut(at).and_then(Value::as_object_mut) {
+                o.remove(key);
+            }
+            if serde_json::from_value::<Op>(without).is_ok_and(|x| x == op) {
+                let hint = if at.is_empty() && v["op"].as_str().is_some_and(|o| o.starts_with("update")) {
+                    ": put the fields to change under `set`"
+                } else {
+                    ""
+                };
+                return Err(format!("unknown field `{key}`{hint}"));
+            }
+        }
+    }
+    let empty = match &op {
+        Op::Update { set, .. } => *set == ElementPatch::default(),
+        Op::UpdateRelationship { set, .. } => *set == RelationshipPatch::default(),
+        Op::Meta { name, description } => name.is_none() && description.is_none(),
+        _ => false,
+    };
+    if empty {
+        return Err("it changes nothing: give the fields to change".into());
+    }
+    Ok(op)
 }
 
 /// Human-readable one-liner for an operation (used for suggestions).
@@ -880,6 +927,28 @@ mod tests {
         let ctx = |id: &str| m.element(id).unwrap().context.clone();
         assert_eq!(ctx("invoice-api").as_deref(), Some("billing"));
         assert_eq!(ctx("web"), None);
+    }
+
+    #[test]
+    fn an_operation_that_changes_nothing_or_has_unknown_fields_is_refused() {
+        let err = |s: &str| parse_ops(s).unwrap_err();
+        let e = err(r#"{"op":"update","target":"x","description":"..."}"#);
+        assert!(e.contains("unknown field `description`") && e.contains("`set`"), "{e}");
+        assert!(err(r#"{"op":"update","target":"x"}"#).contains("changes nothing"));
+        assert!(err(r#"{"op":"update","target":"x","set":{}}"#).contains("changes nothing"));
+        assert!(err(r#"{"op":"update","target":"x","set":{"technolgy":"Go","team":"A"}}"#).contains("`technolgy`"));
+        assert!(err(r#"{"op":"updateRelationship","from":"a","to":"b","label":"x"}"#).contains("`label`"));
+        assert!(err(r#"{"op":"add","kind":"system","name":"S","note":"x"}"#).contains("`note`"));
+        assert!(err(r#"{"op":"meta"}"#).contains("changes nothing"));
+        // Clearing a field, defaults written out and the `parent` alias are fine.
+        assert_eq!(
+            ops(r#"[{"op":"update","target":"x","set":{"description":""}},
+                    {"op":"add","kind":"container","name":"C","parent":"s","external":false,"tags":[]},
+                    {"op":"relate","from":"a","to":"b","interaction":"sync"},
+                    {"op":"move","target":"c","in":null}]"#)
+            .len(),
+            4
+        );
     }
 
     #[test]

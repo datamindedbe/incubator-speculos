@@ -3,7 +3,8 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Md } from './md';
 import { isAdr, needOf } from './util';
-import type { Decision } from '../types';
+import type { AgentInfo, Decision } from '../types';
+import { BuildLog } from './session';
 
 afterEach(cleanup);
 
@@ -36,6 +37,15 @@ describe('gate and decisions', () => {
     expect(isAdr(d)).toBe(false);
     expect(isAdr({ ...d, scope: 'architecture' })).toBe(true);
     expect(isAdr({ number: 2 } as Decision)).toBe(false);
+  });
+});
+
+describe('BuildLog', () => {
+  it('shows every step of the Implementer, only in the room it builds for', () => {
+    const agents = [{ agent: { id: 'implementer' }, run: { status: 'running', feature: 4, log: ['started', 'Bash cargo test'], at: 0 } }] as unknown as AgentInfo[];
+    const { container } = render(<BuildLog agents={agents} feature={4} />);
+    expect([...container.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['started', 'Bash cargo test']);
+    expect(render(<BuildLog agents={agents} feature={3} />).container.textContent).toBe('');
   });
 });
 

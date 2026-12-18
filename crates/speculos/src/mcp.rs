@@ -3,8 +3,9 @@
 //! It gives an agent (the room's Claude Code agent, or any MCP client) typed
 //! tools for the tracks of a running `speculos serve`: seat stakeholders,
 //! pass gates, propose and decide stage decisions, promote one to an ADR,
-//! write the spec, delegate, move between stages and link artifacts. Each
-//! tool is one request to the server's `/api/tracks` API, so what the agent
+//! write the spec, delegate, move between stages and link artifacts. Others
+//! keep the room's paperwork: decisions, the model, who speaks. Each
+//! tool is a request to the server's `/api`, so what the agent
 //! does by voice is the same as what a person does by clicking.
 
 // Rust guideline compliant 2026-07-18
@@ -139,8 +140,49 @@ fn tools() -> Vec<Tool> {
             args: json!({"track": track, "node": s("Element id"), "kind": {"type": "string", "enum": ["screenshot", "video", "erd-diff", "code-diff", "other"]}, "title": s(""), "by": s("Participant id that made it"), "source": s("A file path or URL"), "before": s("What it looked like before, for a before/after diff: a file or URL"), "unblocks": n("The DR number it helps decide"), "level": level}),
             required: &["track", "node", "kind", "title", "by", "source"],
         },
+        Tool {
+            name: "decision_propose",
+            about: "Propose a decision for the open feature, with the model changes that carry it out. It waits under Open decisions; returns its suggestion id, which decision_decide takes.",
+            args: json!({"title": s("The choice made, as one sentence"), "decision": s("What was decided"), "context": s("Why it came up, the options"), "consequences": s("What follows from it"), "elements": {"type": "array", "items": {"type": "string"}, "description": "Ids of the elements it is about"}, "ops": {"type": "array", "items": {"type": "object"}, "description": OPS}, "supersedes": {"type": "array", "items": {"type": "integer"}, "description": "Numbers of the decisions it replaces"}, "speaker": s("Who decided or proposed it")}),
+            required: &["title", "decision"],
+        },
+        Tool {
+            name: "decision_decide",
+            about: "Accept or reject a proposed decision, by suggestion id, when the room says so. Accepting records it and applies its model changes.",
+            args: json!({"suggestion": n("The suggestion id from decision_propose"), "accept": {"type": "boolean"}}),
+            required: &["suggestion", "accept"],
+        },
+        Tool {
+            name: "decision_status",
+            about: "Set the status of a recorded decision, by its number. To have decisions built, use session_act implement instead.",
+            args: json!({"number": n("The decision's number"), "status": {"type": "string", "enum": ["proposed", "accepted", "rejected", "implemented", "superseded"]}}),
+            required: &["number", "status"],
+        },
+        Tool {
+            name: "model_read",
+            about: "Read the model as this feature's room sees it, proposed changes included: the outline (every element with its id), one view, the list of views, the decisions (one line each; one in full with a number), or the proposals waiting for a yes or no.",
+            args: json!({"what": {"type": "string", "enum": ["outline", "view", "views", "decisions", "proposals"]}, "view": s("For view: a key, e.g. containers:speculos"), "number": n("For decisions: the one to read in full")}),
+            required: &["what"],
+        },
+        Tool {
+            name: "model_apply",
+            about: "Change the model now, without a decision. On a floor that designs architecture the changes are proposed for this feature.",
+            args: json!({"ops": {"type": "array", "items": {"type": "object"}, "description": OPS}}),
+            required: &["ops"],
+        },
+        Tool {
+            name: "speaker_name",
+            about: "Say whose voice a label is, e.g. Speaker 2 is Jan. Their turns get the name.",
+            args: json!({"speaker": s("The label in the conversation, e.g. Speaker 2"), "name": s("Their name")}),
+            required: &["speaker", "name"],
+        },
     ]
 }
+
+/// Model operations, as the tools that take them explain them.
+const OPS: &str = "Model operations, e.g. {\"op\":\"add\",\"kind\":\"container\",\"name\":\"Orders\",\"in\":\"shop\",\"type\":\"service\",\"technology\":\"Go\",\"description\":\"...\"}; \
+    {\"op\":\"update\",\"target\":\"<id>\",\"set\":{\"description\":\"...\"}}; {\"op\":\"relate\",\"from\":\"<id>\",\"to\":\"<id>\",\"label\":\"...\"}; {\"op\":\"unrelate\",\"from\":\"<id>\",\"to\":\"<id>\"}; \
+    {\"op\":\"move\",\"target\":\"<id>\",\"in\":\"<id>\"}; {\"op\":\"remove\",\"target\":\"<id>\"}; {\"op\":\"define\",\"name\":\"Invoice\",\"context\":\"<id>\",\"definition\":\"...\",\"aliases\":[]}";
 
 /// Runs the MCP server on stdin and stdout until stdin closes.
 ///
@@ -168,7 +210,7 @@ pub async fn serve(server: &str) -> Result<()> {
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "speculos", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Tools for the tracks of the running SpeculOS room. A track is one feature, implemented stage by stage (context, container, component, code); each stage passes the gates stakeholders, proposals, decisions and spec in order. Call track_get to see what the moderator recommends next.",
+                "instructions": "Tools for the running SpeculOS room: its session, decisions, model and tracks. They act in one feature's room. A track is one feature, implemented stage by stage (context, container, component, code); each stage passes the gates stakeholders, proposals, decisions and spec in order. Call track_get to see what the moderator recommends next.",
             }}),
             "ping" => json!({"result": {}}),
             "tools/list" => json!({"result": {"tools": tools().iter().map(|t| json!({
@@ -225,13 +267,63 @@ async fn call(http: &reqwest::Client, base: &str, name: &str, args: Value) -> Re
             http.post(format!("{base}/tracks/{n}")).json(&args)
         }
         (_, None) if name.starts_with("track_") => anyhow::bail!("give the track number"),
+        ("decision_propose", _) => http.post(format!("{base}/decisions")).json(&args),
+        ("decision_decide", _) => {
+            let (Some(id), Some(accept)) = (args["suggestion"].as_u64(), args["accept"].as_bool()) else {
+                anyhow::bail!("give the suggestion id, and accept true or false");
+            };
+            http.post(format!("{base}/suggestions/{id}/{}", if accept { "accept" } else { "reject" }))
+        }
+        ("decision_status", _) => {
+            let Some(n) = args["number"].as_u64() else { anyhow::bail!("give the decision's number") };
+            // This would start a build behind the room's back.
+            if args["status"] == "implementing" {
+                anyhow::bail!("use session_act {{\"do\": \"implement\"}} to have decisions built");
+            }
+            http.put(format!("{base}/decisions/{n}")).json(&json!({"status": args["status"]}))
+        }
+        ("model_read", _) => match args["what"].as_str().unwrap_or("") {
+            "outline" => http.get(format!("{base}/export")).query(&[("format", "outline")]),
+            "view" => http
+                .get(format!("{base}/view"))
+                .query(&[("view", args["view"].as_str().unwrap_or("landscape"))]),
+            "views" => http.get(format!("{base}/views")),
+            "decisions" => http.get(format!("{base}/decisions")),
+            "proposals" => http.get(format!("{base}/suggestions")),
+            w => anyhow::bail!("cannot read `{w}`: use outline, view, views, decisions or proposals"),
+        },
+        ("model_apply", _) => http
+            .post(format!("{base}/ops"))
+            .json(&json!({"ops": args["ops"], "source": "moderator"})),
+        ("speaker_name", _) => {
+            let (label, who) = (args["speaker"].as_str().unwrap_or("").trim(), args["name"].as_str().unwrap_or("").trim());
+            if label.is_empty() || who.is_empty() {
+                anyhow::bail!("give the speaker's label and their name");
+            }
+            // The room knows the label; the server wants the voice behind it.
+            let said: Vec<Value> = http.get(format!("{base}/transcript?limit=1000")).send().await?.json().await?;
+            let voice = said.iter().rev().find(|x| x["speaker"] == label && x["speakerId"].is_string());
+            let Some(voice) = voice else { anyhow::bail!("no voice is called `{label}`") };
+            http.post(format!("{base}/speaker"))
+                .json(&json!({"source": voice["source"], "speakerId": voice["speakerId"], "name": who}))
+        }
         _ => anyhow::bail!("unknown tool {name}"),
     };
     let resp = req.send().await.map_err(|e| anyhow::anyhow!("no speculos server at {base}: {e}"))?;
     let ok = resp.status().is_success();
-    let v: Value = resp.json().await.unwrap_or(Value::Null);
+    let body = resp.text().await.unwrap_or_default();
+    // The outline is plain text.
+    let Ok(mut v) = serde_json::from_str::<Value>(&body) else {
+        if !ok || body.is_empty() {
+            anyhow::bail!("the server refused it: {body}");
+        }
+        return Ok(body);
+    };
     if !ok {
         anyhow::bail!("{}", v["error"].as_str().unwrap_or("the server refused it"));
+    }
+    if name == "model_read" {
+        v = short(v, &args);
     }
     // Lead with what SpeculOS said and recommends; the full track follows.
     let mut text = String::new();
@@ -243,9 +335,65 @@ async fn call(http: &reqwest::Client, base: &str, name: &str, args: Value) -> Re
     Ok(text + &serde_json::to_string(&v)?)
 }
 
+/// Decisions as one line each, unless one is asked for by number; of the
+/// suggestions only those that wait. Everything else as it is.
+fn short(v: Value, args: &Value) -> Value {
+    let Value::Array(all) = v else { return v };
+    match args["what"].as_str() {
+        Some("decisions") => match args["number"].as_u64() {
+            Some(n) => all.into_iter().find(|d| d["number"] == n).unwrap_or(Value::Null),
+            None => all
+                .iter()
+                .map(|d| json!({"number": d["number"], "title": d["title"], "status": d["status"], "feature": d["feature"], "level": d["level"]}))
+                .collect(),
+        },
+        Some("proposals") => all.into_iter().filter(|x| x["status"] == "pending").collect(),
+        _ => Value::Array(all),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_decision_model_and_speaker_tools_call_the_server() {
+        use axum::{extract::Request, routing::get, Json, Router};
+        // Answers what it was asked.
+        async fn echo(req: Request) -> Json<Value> {
+            let (method, uri) = (req.method().to_string(), req.uri().to_string());
+            let body = axum::body::to_bytes(req.into_body(), 100_000).await.unwrap();
+            Json(json!({"asked": format!("{method} {uri}"), "body": serde_json::from_slice::<Value>(&body).unwrap_or_default()}))
+        }
+        let said = || async { Json(json!([{"speaker": "Speaker 2", "source": "room", "speakerId": "speaker_1"}, {"speaker": "Jan"}])) };
+        let decisions = || async { Json(json!([{"number": 4, "title": "Mail it", "body": "long"}])) };
+        let app = Router::new()
+            .route("/api/transcript", get(said))
+            .route("/api/decisions", get(decisions).fallback(echo))
+            .fallback(echo);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/api", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let http = reqwest::Client::new();
+        let ops = json!([{"op": "remove", "target": "x"}]);
+        for (tool, args, asked, body) in [
+            ("decision_propose", json!({"title": "T", "decision": "D", "ops": ops}), "POST /api/decisions", json!({"title": "T", "decision": "D", "ops": ops})),
+            ("decision_decide", json!({"suggestion": 7, "accept": true}), "POST /api/suggestions/7/accept", Value::Null),
+            ("decision_decide", json!({"suggestion": 7, "accept": false}), "POST /api/suggestions/7/reject", Value::Null),
+            ("decision_status", json!({"number": 4, "status": "superseded"}), "PUT /api/decisions/4", json!({"status": "superseded"})),
+            ("model_read", json!({"what": "outline"}), "GET /api/export?format=outline", Value::Null),
+            ("model_read", json!({"what": "view", "view": "containers:shop"}), "GET /api/view?view=containers%3Ashop", Value::Null),
+            ("model_apply", json!({"ops": ops}), "POST /api/ops", json!({"ops": ops, "source": "moderator"})),
+            ("speaker_name", json!({"speaker": "Speaker 2", "name": "Jan"}), "POST /api/speaker", json!({"source": "room", "speakerId": "speaker_1", "name": "Jan"})),
+        ] {
+            let got: Value = serde_json::from_str(&call(&http, &base, tool, args).await.unwrap()).unwrap();
+            assert_eq!((got["asked"].as_str(), &got["body"]), (Some(asked), &body), "{tool}");
+        }
+        let list = call(&http, &base, "model_read", json!({"what": "decisions"})).await.unwrap();
+        assert!(list.contains("Mail it") && !list.contains("long"), "{list}");
+        assert!(call(&http, &base, "decision_status", json!({"number": 4, "status": "implementing"})).await.is_err());
+        assert!(call(&http, &base, "speaker_name", json!({"speaker": "Speaker 9", "name": "Jan"})).await.is_err());
+    }
 
     #[test]
     fn every_tool_maps_to_a_track_action() {

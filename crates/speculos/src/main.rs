@@ -79,7 +79,7 @@ enum Cmd {
         /// Directory with the built web UI
         #[arg(long)]
         web_dir: Option<PathBuf>,
-        /// Voice interpreter: off, rules, llm, hybrid, or claude (one Claude Code session with your settings does everything)
+        /// Voice interpreter: off, rules, llm, hybrid, or claude (a Claude Code session per feature moderates; the Implementer builds)
         #[arg(long, default_value = "rules")]
         interpreter: String,
         /// Apply voice suggestions without review

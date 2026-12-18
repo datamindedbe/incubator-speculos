@@ -19,7 +19,7 @@
 
 use crate::llm::{self, Backend};
 use crate::server::Shared;
-use crate::state::{Segment, SuggestionStatus};
+use crate::state::{Report, Segment, SuggestionStatus};
 use anyhow::{anyhow, Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -150,6 +150,9 @@ pub struct Run {
     pub status: RunStatus,
     /// Recent lines of what it did.
     pub log: Vec<String>,
+    /// The feature the last run was for: its room shows the log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feature: Option<u32>,
     pub at: u64,
     /// The parts of a long job, from the agent's own task list.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -286,30 +289,45 @@ Operations:
 Your role:
 "#;
 
+/// Runs work in the background, in a feature's room. A spawned task does not
+/// know the room it was started from, so every task of the agent layer is told.
+pub(crate) fn spawn_in_room(feature: Option<u32>, work: impl std::future::Future<Output = ()> + Send + 'static) {
+    match feature {
+        Some(n) => tokio::spawn(crate::state::FEATURE.scope(n, work)),
+        None => tokio::spawn(work),
+    };
+}
+
+/// What a run leaves behind.
+struct Ran {
+    note: String,
+    /// It stopped with a question for the room.
+    stuck: bool,
+}
+
 /// Starts the agent layer: triggers in, runs out.
-pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter: Option<(Arc<str>, String)>, repo: PathBuf) {
+pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<(Option<u32>, Event)>, openrouter: Option<(Arc<str>, String)>, repo: PathBuf) {
     tokio::spawn(async move {
-        while let Some(event) = rx.recv().await {
+        while let Some((feature, event)) = rx.recv().await {
             // Pushing is done by fixed commands, never by a model.
             if event.trigger == Trigger::Restart {
-                restart(shared.clone(), repo.clone());
+                restart(shared.clone(), repo.clone(), feature);
                 continue;
             }
             if event.trigger == Trigger::Ship {
-                ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default());
+                ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default(), feature);
                 continue;
             }
             // With a code repository, the Code floor builds through the agent service.
             if event.trigger == Trigger::DecisionImplementing && event.agent.is_none() && shared.lock().await.code_floor_ready() {
-                crate::state::code_floor::build(shared.clone());
+                crate::state::code_floor::build(shared.clone(), feature);
                 continue;
             }
             let folder = dir(&shared.lock().await.file);
             // Who is in the room at this level, when there is a feature.
             let roster: Option<Vec<String>> = {
                 let s = shared.lock().await;
-                let level = s.level();
-                s.feature().zip(level).map(|(f, l)| f.at(l).to_vec())
+                s.features.iter().find(|f| Some(f.number) == feature).map(|f| f.at(f.level).to_vec())
             };
             let defs = load(&folder);
             let mut chosen: Vec<Def> = vec![];
@@ -340,7 +358,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
             }
             // Moderating takes a model call: off the loop, so later events are not held up.
             let (shared, openrouter, repo) = (shared.clone(), openrouter.clone(), repo.clone());
-            tokio::spawn(async move {
+            spawn_in_room(feature, async move {
                 // A moderator answers questions itself or hands them to an expert:
                 // one on the level's roster, or another one when the question needs it.
                 let moderator = defs.iter().find(|d| d.moderates && d.enabled);
@@ -378,36 +396,50 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 }
                 for def in chosen {
                     let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
-                    tokio::spawn(async move {
+                    spawn_in_room(feature, async move {
                         let id = def.id.clone();
-                        shared
-                            .lock()
-                            .await
-                            .agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
+                        let builds = event.trigger == Trigger::DecisionImplementing;
+                        {
+                            let mut s = shared.lock().await;
+                            s.agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
+                            if builds {
+                                s.build_started(&def);
+                            }
+                        }
                         let started = std::time::Instant::now();
                         let mut usage = llm::Usage::default();
                         let result = match def.runtime {
-                            Runtime::Llm => run_llm(&shared, &def, &event, openrouter, &mut usage).await,
+                            Runtime::Llm => run_llm(&shared, &def, &event, openrouter, &mut usage)
+                                .await
+                                .map(|note| Ran { note, stuck: false }),
                             Runtime::Claude => run_claude(&shared, &def, &event, &repo, &mut usage).await,
                         };
                         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                         let mut s = shared.lock().await;
                         let note = match &result {
-                            Ok(n) => n.clone(),
+                            Ok(r) => r.note.clone(),
                             Err(e) => format!("failed: {e:#}"),
                         };
                         s.agent_ran(&def, ms, usage, &note, result.is_ok());
                         match result {
-                            Ok(note) => {
-                                if event.trigger == Trigger::DecisionImplementing {
-                                    s.say(&format!("{}: {note}", def.name));
-                                    s.implemented();
+                            Ok(Ran { note, stuck }) => {
+                                if builds {
+                                    s.say(&if stuck {
+                                        format!("{} waits for an answer. Answer it, then ask to build again.", def.name)
+                                    } else {
+                                        format!("{}: {note}", def.name)
+                                    });
+                                    s.build_ended(!stuck);
                                 }
                                 s.agent_status(&id, RunStatus::Done, &note)
                             }
                             Err(e) => {
                                 eprintln!("agent {id}: {e:#}");
                                 s.agent_status(&id, RunStatus::Failed, &format!("{e:#}"));
+                                if builds {
+                                    s.report(&def, Report::Failed, &format!("I could not build it: {e:#}"));
+                                    s.build_ended(false);
+                                }
                                 // Never silence: the room hears that an answer is not coming.
                                 if matches!(
                                     event.trigger,
@@ -426,8 +458,8 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
 
 /// Rebuilds the server on the latest main and replaces this process with it.
 /// Any failing step is said in the room, and the running server stays.
-fn restart(shared: Shared, repo: PathBuf) {
-    tokio::spawn(async move {
+fn restart(shared: Shared, repo: PathBuf, feature: Option<u32>) {
+    spawn_in_room(feature, async move {
         let steps: [(&str, &[&str], &str); 5] = [
             ("Moving the working copy onto main", &["jj", "rebase", "-s", "@", "-d", "main"], "."),
             ("Installing web packages", &["npm", "install", "--no-audit", "--no-fund"], "web"),
@@ -491,8 +523,8 @@ fn restart(shared: Shared, repo: PathBuf) {
 }
 
 /// Pushes the feature's built change: onto main, or as a pull request.
-fn ship(shared: Shared, repo: PathBuf, to: String) {
-    tokio::spawn(async move {
+fn ship(shared: Shared, repo: PathBuf, to: String, feature: Option<u32>) {
+    spawn_in_room(feature, async move {
         let (f, title, why, numbers) = {
             let mut s = shared.lock().await;
             match s.feature() {
@@ -977,7 +1009,13 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     if !pending.is_empty() {
         out += &format!("\nPending suggestions:\n{}\n", pending.join("\n"));
     }
-    let said = s.session_transcript();
+    // What was said in this feature's room, without the Moderator's tool calls.
+    let here = s.feature().map(|f| f.number);
+    let said: Vec<&Segment> = s
+        .session_transcript()
+        .iter()
+        .filter(|x| x.tool.is_none() && (x.feature.is_none() || x.feature == here))
+        .collect();
     let earlier: String = said[said.len().saturating_sub(40)..]
         .iter()
         .filter(|x| !new.iter().any(|n| n.id == x.id))
@@ -1215,13 +1253,16 @@ async fn run_llm(
                 s.agent_log(&def.id, &format!("could not invite: {e}"));
             }
         }
-        if code_done {
-            s.implement_feature();
-        }
+        let mut build = code_done;
         if entered && open.is_empty() && review.is_empty() && !waiting && s.level() == Some(level) {
             if level == Level::Code {
-                s.implement_feature();
+                build = true;
             } else if let Err(e) = s.act(crate::state::Action::Down { into: None, force: true }) {
+                s.say(&e);
+            }
+        }
+        if build {
+            if let Err(e) = s.implement_feature() {
                 s.say(&e);
             }
         }
@@ -1339,22 +1380,36 @@ const DENIED: [&str; 4] = [
     "Bash(jj *--tool*)",
 ];
 
+/// The Claude Code flags for a run that has only these tools, whatever your own
+/// settings, hooks and MCP servers say. A rule for an MCP server is allowed as
+/// it is; any other tool that no rule names does not exist.
+pub(crate) fn restricted_args(rules: &[String], denied: &[&str]) -> Vec<String> {
+    // `Bash(jj *)` gives Bash.
+    let mut names: Vec<&str> = rules
+        .iter()
+        .filter_map(|t| t.split('(').next())
+        .filter(|t| !t.starts_with("mcp__"))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    let mut args = ["--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk", "--tools"]
+        .map(String::from)
+        .to_vec();
+    args.push(names.join(","));
+    args.push("--disallowedTools".into());
+    args.extend(denied.iter().map(|d| d.to_string()));
+    args
+}
+
 /// The Claude Code flags for what an agent may do.
 fn permission_args(def: &Def) -> Vec<String> {
     let mut args: Vec<String> = vec![];
     if def.restricted {
-        // Only the tools its rules name exist at all: `Bash(jj *)` gives Bash.
-        let mut names: Vec<&str> = def.tools.iter().filter_map(|t| t.split('(').next()).collect();
-        names.sort_unstable();
-        names.dedup();
-        args.extend(["--restricted", "--permission-mode", "dontAsk", "--tools"].map(String::from));
-        args.push(names.join(","));
-        args.push("--disallowedTools".into());
-        args.extend(DENIED.map(String::from));
+        args = restricted_args(&def.tools, &DENIED);
     } else {
         // Your own Claude Code settings: permissions, hooks, CLAUDE.md. A tool
         // list in the agent file only adds to them.
-        args.extend(["--setting-sources", "user,project,local"].map(String::from));
+        args.extend(["--strict-mcp-config", "--setting-sources", "user,project,local"].map(String::from));
     }
     if !def.tools.is_empty() {
         args.push("--allowedTools".into());
@@ -1363,7 +1418,7 @@ fn permission_args(def: &Def) -> Vec<String> {
     args
 }
 
-async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usage: &mut llm::Usage) -> Result<String> {
+async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usage: &mut llm::Usage) -> Result<Ran> {
     let cwd = match (def.workspace, event.decision) {
         // Building a feature: one workspace per feature.
         (Workspace::Decision, _) if event.trigger == Trigger::DecisionImplementing => {
@@ -1387,7 +1442,7 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usag
     cmd.arg("-p")
         .arg(&prompt)
         .args(["--output-format", "stream-json", "--verbose"])
-        .args(["--strict-mcp-config", "--no-session-persistence"])
+        .args(["--no-session-persistence"])
         .args(permission_args(def))
         .current_dir(&cwd);
     if def.restricted {
@@ -1409,11 +1464,20 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usag
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut result: Option<(String, bool)> = None;
     let mut tasks: Vec<Value> = vec![];
+    // What a builder wrote last: a step once something follows it, else its final message.
+    let builds = event.trigger == Trigger::DecisionImplementing;
+    let mut step: Option<String> = None;
     while let Some(line) = lines.next_line().await? {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         match v["type"].as_str() {
             Some("assistant") => {
                 for c in v["message"]["content"].as_array().into_iter().flatten() {
+                    if let Some(t) = step.take() {
+                        shared.lock().await.report(def, Report::Step, &t);
+                    }
+                    if builds && c["type"] == "text" {
+                        step = c["text"].as_str().map(str::to_string);
+                    }
                     let note = match c["type"].as_str() {
                         Some("text") => c["text"].as_str().map(|t| t.trim().to_string()),
                         // Its task list, kept with TodoWrite or with TaskCreate and TaskUpdate.
@@ -1465,14 +1529,31 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usag
         }
     }
     let status = child.wait().await?;
+    if let Some(t) = step.filter(|t| result.as_ref().is_none_or(|(text, _)| text != t.trim())) {
+        shared.lock().await.report(def, Report::Step, &t);
+    }
     let (text, failed) = result.ok_or_else(|| anyhow!("claude ended without a result ({status})"))?;
     if failed || !status.success() {
         return Err(anyhow!("claude: {text}"));
     }
-    if !text.is_empty() {
+    let stuck = builds && asks(&text);
+    if builds {
+        let kind = if stuck { Report::Stuck } else { Report::Done };
+        let text = if text.is_empty() { "I am done." } else { &text };
+        shared.lock().await.report(def, kind, text);
+    } else if !text.is_empty() {
         shared.lock().await.agent_turn(def, &text);
     }
-    Ok(format!("finished in {}", cwd.display()))
+    let note = format!("{} in {}", if stuck { "stopped with a question" } else { "finished" }, cwd.display());
+    Ok(Ran { note, stuck })
+}
+
+/// Whether a builder's last message is a question it cannot go on without: it
+/// starts with `Question:`, as its instructions say.
+fn asks(text: &str) -> bool {
+    text.trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+        .starts_with("question:")
 }
 
 /// PATH with this speculos binary first, so agents can run `speculos`.
@@ -1659,6 +1740,10 @@ mod tests {
                 "Bash(npm ci --ignore-scripts)",
                 "Bash(npm test)",
                 "Bash(npm test *)",
+                "Bash(cargo build)",
+                "Bash(cargo build *)",
+                "Bash(cargo test)",
+                "Bash(cargo test *)",
                 "Bash(tsc *)",
                 "Bash(npx --no-install tsc *)",
                 "Bash(jj *)",
@@ -1669,11 +1754,17 @@ mod tests {
     }
 
     #[test]
+    fn a_question_is_the_start_of_the_last_message() {
+        assert!(asks("**Question:** which port?") && asks("question: mail or Slack?"));
+        assert!(!asks("Done. Tests pass.\nQuestion: none") && !asks(""));
+    }
+
+    #[test]
     fn an_agent_without_restricted_keeps_your_settings() {
         let d = parse("t.md", "---\nname: T\nruntime: claude\ntools: [Read]\n---\n").unwrap();
         assert_eq!(
             permission_args(&d),
-            ["--setting-sources", "user,project,local", "--allowedTools", "Read"]
+            ["--strict-mcp-config", "--setting-sources", "user,project,local", "--allowedTools", "Read"]
         );
     }
 

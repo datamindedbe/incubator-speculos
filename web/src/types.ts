@@ -400,6 +400,8 @@ export interface AgentInfo {
   run: {
     status: 'idle' | 'running' | 'done' | 'failed';
     log: string[];
+    /** The feature the last run was for. */
+    feature?: number;
     at: number;
     progress?: { parts: string[]; done: number; current?: string; started: number; left_ms?: number };
     /** The last run's latency in ms and tokens used. */

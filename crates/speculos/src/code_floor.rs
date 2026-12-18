@@ -416,19 +416,22 @@ fn implementer(s: &Session) -> crate::agents::Def {
         .expect("a built-in definition parses")
 }
 
-/// Builds the open feature on the Code floor, in the background.
-pub fn build(shared: Shared) {
-    tokio::spawn(async move {
+/// Builds a feature on the Code floor, in the background and in its room.
+pub fn build(shared: Shared, feature: Option<u32>) {
+    crate::agents::spawn_in_room(feature, async move {
         let started = std::time::Instant::now();
         let id = "implementer";
         let ready = {
             let mut s = shared.lock().await;
             s.agent_status(id, crate::agents::RunStatus::Running, "building on the Code floor");
+            let def = implementer(&s);
+            s.build_started(&def);
             s.feature().cloned().zip(s.settings.code.repo.clone()).zip(s.agent.clone())
         };
         let Some(((f, repo), agent)) = ready else {
             let mut s = shared.lock().await;
             s.agent_status(id, crate::agents::RunStatus::Failed, "no feature, code repository or agent service");
+            s.build_ended(false);
             return;
         };
         let result = run(&shared, &f, &repo, &agent).await;
@@ -444,12 +447,13 @@ pub fn build(shared: Shared) {
             }) => {
                 s.agent_ran_priced(&def, ms, usage, &note, true, model.as_deref(), cost_usd);
                 s.agent_status(id, crate::agents::RunStatus::Done, &note);
-                s.implemented();
+                s.build_ended(true);
             }
             Err(e) => {
                 s.agent_ran(&def, ms, crate::llm::Usage::default(), &format!("failed: {e:#}"), false);
                 s.agent_status(id, crate::agents::RunStatus::Failed, &format!("{e:#}"));
-                s.say(&format!("The Implementer could not build it: {e:#}"));
+                s.report(&def, super::Report::Failed, &format!("I could not build it: {e:#}"));
+                s.build_ended(false);
             }
         }
     });
@@ -605,10 +609,12 @@ async fn run(shared: &Shared, f: &Feature, repo: &Path, agent: &str) -> Result<B
         ));
         format!("draft pull request {url}")
     };
-    if !summary.is_empty() {
-        let def = implementer(&*shared.lock().await);
+    {
         let text: String = summary.lines().filter(|l| !l.starts_with("TESTS:")).collect::<Vec<_>>().join(" ");
-        shared.lock().await.agent_turn(&def, text.trim());
+        let text = if text.trim().is_empty() { "I am done." } else { text.trim() };
+        let mut s = shared.lock().await;
+        let def = implementer(&s);
+        s.report(&def, super::Report::Done, text);
     }
     Ok(Built {
         note,
