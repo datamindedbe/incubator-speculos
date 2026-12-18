@@ -14,7 +14,7 @@ model {
       }
     }
     server = container "speculos server" {
-      description "Owns the live session: applies operations, keeps undo history, watches the model file, interprets the transcript and pushes updates to every client. Also tells stakeholders who are absent about the discussion and decisions through Slack, and takes their signed replies back as comments."
+      description "Owns the live session: applies operations, keeps undo history, watches the model file, interprets the transcript and pushes updates to every client. Also tells stakeholders who are absent about the discussion and decisions through Slack (outbound only)."
       technology "Rust, axum, tokio"
       metadata {
         archetype "service"
@@ -81,6 +81,15 @@ model {
         technology "Rust"
         metadata {
           archetype "store"
+          context "modelling"
+        }
+      }
+      slack-notifier = component "Slack notifier" {
+        description "Posts a message to Slack (one way, outbound only) whenever a decision is made, so people who are absent hear about it. Payload: decision title, status and changed element names only, never transcript text. Bot token read from the secret store with chat:write scope only; channel fixed in configuration, never taken from speech."
+        technology "Rust, reqwest, AWS SDK for Rust"
+        metadata {
+          archetype "adapter"
+          status "proposed"
           context "modelling"
         }
       }
@@ -191,14 +200,14 @@ model {
       }
     }
     web = container "Web app" {
-      description "Lays out and renders views, lets people inspect and edit, captures microphones and shows live captions and suggestions"
-      technology "React, TypeScript, ELK"
+      description "Lays out and renders views, lets people inspect and edit, captures microphones and shows live captions and suggestions. Chat and panels are built from maintained UI libraries (CopilotKit UI for the chat, Radix UI primitives with shared design tokens for the other panels) instead of custom components; the Canvas stays custom SVG on ELK."
+      technology "React, TypeScript, ELK, CopilotKit UI, Radix UI"
       metadata {
         archetype "webapp"
         context "visualization"
       }
       web-canvas = component "Canvas" {
-        description "Archetype shapes, boundaries, orthogonal edges, pan and zoom, flow playback"
+        description "Archetype shapes, boundaries, orthogonal edges, pan and zoom, flow playback. Stays custom SVG on ELK; colours, spacing and typography come from the shared design tokens (web/src/tokens.css), so it matches the Radix UI and CopilotKit panels in light and dark."
         technology "React, SVG"
         metadata {
           archetype "ui"
@@ -215,7 +224,7 @@ model {
       }
       web-inspector = component "Inspector" {
         description "Edit an element, browse the outline, see lint issues"
-        technology "React"
+        technology "React, Radix UI"
         metadata {
           archetype "ui"
           context "visualization"
@@ -223,7 +232,7 @@ model {
       }
       web-voice = component "Voice panel" {
         description "Joins a session with a microphone, shows captions and the suggestion queue"
-        technology "React, AudioWorklet"
+        technology "React, Radix UI, AudioWorklet"
         metadata {
           archetype "ui"
           context "conversation"
@@ -231,7 +240,7 @@ model {
       }
       web-language = component "Language panel" {
         description "Glossary per bounded context: search, define and edit terms"
-        technology "React"
+        technology "React, Radix UI"
         metadata {
           archetype "ui"
           context "modelling"
@@ -239,15 +248,15 @@ model {
       }
       web-history = component "History panel" {
         description "Git history of the model: open a past commit read-only and see what changed"
-        technology "React"
+        technology "React, Radix UI"
         metadata {
           archetype "ui"
           context "visualization"
         }
       }
       chat-panel = component "Chat panel" {
-        description "The agent chat: sends messages and what the user is looking at, and lets the agent open views and select elements"
-        technology "React, CopilotKit"
+        description "The agent chat, built from CopilotKit UI's ready-made chat components over AG-UI. Shows the agent's thinking and each tool call with its result through the library's renderers: reasoning and tool calls are collapsed by default, results are plain text. Sends messages and what the user is looking at; lets the agent open views and select elements."
+        technology "React, CopilotKit UI"
         metadata {
           archetype "ui"
           context "agents"
@@ -255,7 +264,7 @@ model {
       }
       web-elevator = component "Elevator" {
         description "A lift on the diagram: one floor per C4 level (landscape, context, containers, components, code). Shows the open level and its changes, and moves up or down a level"
-        technology "React"
+        technology "React, Radix UI"
         metadata {
           archetype "ui"
           context "visualization"
@@ -263,10 +272,18 @@ model {
       }
       web-decisions = component "Decisions panel" {
         description "Lists decisions with their status, reasons and the elements they change"
-        technology "React"
+        technology "React, Radix UI"
         metadata {
           archetype "ui"
           context "modelling"
+        }
+      }
+      web-tokens = component "Design tokens" {
+        description "Shared colours, spacing and typography in light and dark. Canvas, the Radix UI panels and the CopilotKit chat read them, so the whole UI looks the same."
+        technology "CSS custom properties (web/src/tokens.css)"
+        metadata {
+          archetype "module"
+          context "visualization"
         }
       }
     }
@@ -343,7 +360,7 @@ model {
       }
     }
     chat-agent = container "Chat agent" {
-      description "Answers questions and changes the model from the web chat. Speaks AG-UI to the browser, loads the speculos skill and edits through the CLI"
+      description "Answers questions and changes the model from the web chat. Speaks AG-UI to the browser, loads the speculos skill and edits through the CLI. Streams its thinking and each tool call with its result; results are cut at 2,000 characters before they leave the agent, and only CLI output is forwarded, never its environment or secrets."
       technology "TypeScript, Claude Agent SDK, CopilotKit runtime"
       metadata {
         archetype "service"
@@ -377,7 +394,7 @@ model {
       }
     }
     implementation-agent = container "Implementation agent" {
-      description "Implements an accepted decision in its own jj workspace and opens a pull request"
+      description "Implements an accepted decision in its own jj workspace and opens a pull request. Least privilege: Bash limited to `npm ci --ignore-scripts`, `npm test`, `tsc` and `jj`; WebFetch to the npm registry only; no secrets or cloud credentials in the workspace; inbound channels (events pushed into a running session) stay off, even if managed settings allow them; acts only on accepted decisions, never directly on spoken text; pushes a branch, never to main."
       technology "Claude Code, jj workspace"
       metadata {
         archetype "service"
@@ -387,6 +404,24 @@ model {
     }
     trace-agents = container "Trace agents" {
       description "Link elements to code at each C4 level (containers to deployables, components to modules, code to files) and report drift"
+      technology "Claude Agent SDK"
+      metadata {
+        archetype "service"
+        status "proposed"
+        context "agents"
+      }
+    }
+    secret-store = container "Secret store" {
+      description "Holds secrets such as the Slack bot token and signing secret in AWS Secrets Manager, so they stay out of the model folder and the Git repository."
+      technology "AWS Secrets Manager"
+      metadata {
+        archetype "storage"
+        status "proposed"
+        context "modelling"
+      }
+    }
+    research-agent = container "Research agent" {
+      description "An agent that does research for the room, for example which libraries or options exist for a question, and brings the findings back into the conversation."
       technology "Claude Agent SDK"
       metadata {
         archetype "service"
@@ -529,5 +564,41 @@ model {
   speculos.trace-agents -> git "Read the code in"
   speculos.trace-agents -> speculos.cli "Link elements to code with" {
     technology "shell"
+  }
+  speculos.server -> speculos.secret-store "Reads secrets such as the Slack token from"
+  speculos.server.server-decisions -[async]-> speculos.server.slack-notifier "Announces each decision made through"
+  speculos.server.slack-notifier -> speculos.secret-store "Reads the Slack bot token from" {
+    technology "AWS SDK"
+  }
+  speculos.research-agent -> speculos.agent-definitions "Is defined in"
+  speculos.research-agent -> speculos.server.server-api "Follows the transcript and reports findings to" {
+    technology "JSON/HTTP"
+  }
+  speculos.research-agent -> claude-api "Runs on" {
+    technology "HTTPS"
+  }
+  speculos.web.web-canvas -> speculos.web.web-tokens "Reads colours, spacing and typography from" {
+    technology "CSS custom properties"
+  }
+  speculos.web.chat-panel -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-inspector -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-voice -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-language -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-history -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-decisions -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
+  }
+  speculos.web.web-elevator -> speculos.web.web-tokens "Is themed by" {
+    technology "CSS custom properties"
   }
 }

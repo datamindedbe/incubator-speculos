@@ -43,6 +43,12 @@ model {
         termKind "value-object"
       }
     }
+    research-agent = term "Research Agent" {
+      description "An agent that researches a question for the room, such as which options or libraries exist, and reports what it found."
+      metadata {
+        termKind "role"
+      }
+    }
   }
   agents.agent_2 -> agents.batch "issues"
   agents.agent_2 -> agents.outline "reads"
@@ -50,4 +56,5 @@ model {
   agents.outline -[mapsTo]-> modelling.model
   agents.batch -[mapsTo]-> modelling.operation
   agents.batch -[implementedBy]-> speculos.cli
+  agents.research-agent -[implementedBy]-> speculos.research-agent
 }

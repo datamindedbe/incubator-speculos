@@ -67,6 +67,13 @@ model {
         termKind "value-object"
       }
     }
+    bellboy = term "Bellboy" {
+      description "Checks whether the room can go down a C4 level or has to go back up. The open points it keeps (the bellboy's list) are what is still to be decided at a level."
+      metadata {
+        termKind "service"
+        aliases ["Bell boy"]
+      }
+    }
   }
   conversation.session -> conversation.utterance "has" {
     metadata {

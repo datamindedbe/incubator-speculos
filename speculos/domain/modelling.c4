@@ -118,6 +118,19 @@ model {
         termKind "value-object"
       }
     }
+    notify-on-decision = term "Notify on decision" {
+      description "Whenever a decision is made, send a message about it to Slack for the people who are absent. Outbound only; replies are not read."
+      metadata {
+        termKind "policy"
+      }
+    }
+    stakeholder = term "Stakeholder" {
+      description "A person with an interest in the architecture who is not in the design meeting. They hear about the discussion and decisions through Slack."
+      metadata {
+        termKind "role"
+        avoid ["absent people"]
+      }
+    }
   }
   modelling.model -> modelling.element "has" {
     metadata {
@@ -189,6 +202,7 @@ model {
   modelling.term -[partOf]-> modelling.model
   modelling.term -[implementedBy]-> speculos.core.core-domain
   modelling.term -[implementedBy]-> speculos.core.core-owl
+  modelling.notify-on-decision -[implementedBy]-> speculos.server.slack-notifier
   modelling -[contextMap]-> conversation {
     metadata {
       patterns ["open-host-service", "published-language", "conformist"]
