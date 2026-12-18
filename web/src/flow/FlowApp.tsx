@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connect, type ServerMessage } from '../api';
 import { voice as moderatorVoice } from '../tts';
-import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Segment, type Settings, type Track } from '../types';
+import { LEVELS, type AgentInfo, type Decision, type Feature, type Level, type Model, type Segment, type Settings, type Suggestion, type Track } from '../types';
 import { Icon } from './faces';
 import { Home } from './home';
 import { MonitorPage } from './more';
@@ -15,6 +15,8 @@ export interface Live {
   settings: Settings | null;
   features: Feature[];
   decisions: Decision[];
+  /** Decisions waiting for a yes or no (pending suggestions that carry a decision). */
+  suggestions: Suggestion[];
   /** Tracks of features, with their artifacts. */
   tracks: Track[];
   /** The people in speculos/people; `cat` when they may send their cat. */
@@ -64,6 +66,7 @@ export default function FlowApp() {
     settings: null,
     features: [],
     decisions: [],
+    suggestions: [],
     tracks: [],
     people: [],
     transcript: [],
@@ -99,6 +102,7 @@ export default function FlowApp() {
             settings: m.settings,
             transcript: m.transcript,
             decisions: m.decisions ?? [],
+            suggestions: m.suggestions ?? [],
             tracks: m.tracks?.tracks ?? [],
             features: m.features ?? [],
             model: m.state.model,
@@ -117,6 +121,9 @@ export default function FlowApp() {
           break;
         case 'decisions':
           patch({ decisions: m.decisions });
+          break;
+        case 'suggestions':
+          patch({ suggestions: m.suggestions });
           break;
         case 'segment':
           patch((l) => ({ transcript: [...l.transcript.slice(-299), m.segment] }));

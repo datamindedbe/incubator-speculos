@@ -737,13 +737,29 @@ function ArtifactsCard({ f, level, live }: { f: Feature; level: Level; live: Liv
 function OpenDecisions({ f, level, live }: { f: Feature; level: Level; live: Live }) {
   const [open, setOpen] = useState<number | null>(null);
   const ds = live.decisions.filter((d) => d.feature === f.number && d.status === 'proposed');
+  const waiting = live.suggestions.filter((x) => x.status === 'pending' && x.decision);
   const openD = live.decisions.find((d) => d.number === open);
   const set = (n: number, status: 'accepted' | 'rejected') => api.editDecision(n, { status }).catch(report);
+  const count = ds.length + waiting.length;
   return (
     <div className="fw-card fw-box fw-opendecs">
-      <div className="fw-label">Open decisions{ds.length ? ` · ${ds.length}` : ''}</div>
-      {!ds.length && <p className="fw-muted">None open on the {FLOOR_NAME[level]} floor.</p>}
+      <div className="fw-label">Open decisions{count ? ` · ${count}` : ''}</div>
+      {!count && <p className="fw-muted">None open on the {FLOOR_NAME[level]} floor.</p>}
       <ul className="fw-decs">
+        {waiting.map((x) => (
+          <li key={`s${x.id}`}>
+            <span className="fw-drlabel">new</span>
+            <span className="fw-xx">{x.decision!.title}</span>
+            <span className="fw-hintacts">
+              <button className="fw-btn fw-primary fw-small" onClick={() => api.decide(x.id, true).catch(report)}>
+                Accept
+              </button>
+              <button className="fw-quietlink fw-small" onClick={() => api.decide(x.id, false).catch(report)}>
+                Reject
+              </button>
+            </span>
+          </li>
+        ))}
         {ds.map((d) => (
           <li key={d.number}>
             <span className="fw-drlabel">{drLabel(d)}</span>
@@ -770,8 +786,17 @@ function OpenDecisions({ f, level, live }: { f: Feature; level: Level; live: Liv
 function Recommendations({ f, level, live }: { f: Feature; level: Level; live: Live }) {
   const recs = floorInfo(f, level)?.focus?.recommendations ?? [];
   if (!recs.length) return null;
-  const propose = (text: string) => api.say(`Make this a decision: ${text}`, 'Session').catch(report);
-  void live;
+  const [made, setMade] = useState<Set<string>>(new Set());
+  // A pending decision: it shows under Open decisions, where people accept or reject it.
+  const propose = (r: { by: string; text: string }) =>
+    fetch('/api/decisions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: r.text, decision: r.text, context: `Recommended by ${shownName(r.by)}.`, speaker: myName() || 'Session' }),
+    })
+      .then((x) => (x.ok ? setMade((m) => new Set(m).add(r.text)) : x.json().then((j) => Promise.reject(new Error(j.error ?? x.statusText)))))
+      .catch(report);
+  const pending = new Set(live.suggestions.filter((x) => x.status === 'pending' && x.decision).map((x) => x.decision!.title));
   return (
     <div className="fw-card fw-box">
       <div className="fw-label">Recommendations</div>
@@ -780,9 +805,15 @@ function Recommendations({ f, level, live }: { f: Feature; level: Level; live: L
           <li key={i}>
             <b>{shownName(r.by)}</b>
             <span className="fw-xx">{r.text}</span>
-            <button className="fw-quietlink fw-small" onClick={() => propose(r.text)} title="Ask the moderator to make it a decision">
-              Make it a decision
-            </button>
+            {live.decisions.some((d) => d.feature === f.number && d.title === r.text) ? (
+              <span className="fw-muted fw-small">Decided</span>
+            ) : made.has(r.text) || pending.has(r.text) ? (
+              <span className="fw-muted fw-small">Under open decisions</span>
+            ) : (
+              <button className="fw-btn fw-small" onClick={() => propose(r)} title="Put it under Open decisions, to accept or reject">
+                Make it a decision
+              </button>
+            )}
           </li>
         ))}
       </ul>
