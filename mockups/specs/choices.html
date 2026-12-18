@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS · specs after Mathias</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffcc; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee;
+  --accent:#5b5bf6; --glow:#8b7bff55; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+  --f1:#f59e0b; --f2:#8b5cf6; --f3:#3b82f6; --f4:#10b981;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14;
+  color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23cc; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:14px 28px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:-.01em}
+header .sub{color:var(--mute);font-size:13px}
+header .sp{flex:1}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:7px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:1180px;margin:0 auto;padding:28px 28px 120px}
+.intro{color:var(--mute);max-width:780px;margin:0 0 10px}
+.case{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 30px;font-size:13px}
+.case .tag{font-size:12px;padding:3px 10px}
+section.q{margin:0 0 44px}
+.q h2{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+.q h2 .n{color:var(--accent);margin-right:8px}
+.q p.why{margin:0 0 14px;color:var(--mute);max-width:820px}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.opt{position:relative;text-align:left;border:1.5px solid var(--line);background:var(--solid);border-radius:16px;padding:0;overflow:hidden;box-shadow:var(--shadow);color:inherit;transition:border-color .15s, transform .15s}
+.opt:hover{transform:translateY(-2px)}
+.opt[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 4px var(--glow),var(--shadow)}
+.opt[aria-pressed=true]::after{content:"✓ chosen";position:absolute;top:10px;right:10px;background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px}
+.opt .pic{height:220px;position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 60%,transparent),var(--bg));border-bottom:1px solid var(--line);overflow:hidden;font-size:11px}
+.opt .txt{padding:12px 14px 14px}
+.opt .txt b{display:block;font-size:14.5px}
+.opt .txt span{color:var(--mute);font-size:13px}
+.opt .txt i.lvl{float:right;font-style:normal;font-size:10.5px;font-weight:600;color:var(--mute);letter-spacing:.04em;text-transform:uppercase;margin-top:3px}
+.opt .txt i.lvl::before{content:"";display:inline-block;width:22px;height:6px;margin-right:6px;border-radius:3px;vertical-align:1px;background:linear-gradient(90deg,var(--accent) var(--fill,33%),var(--line) 0)}
+.opt .txt i.lvl.l1{--fill:33%}.opt .txt i.lvl.l2{--fill:66%}.opt .txt i.lvl.l3{--fill:100%}
+.note{margin-top:10px;width:100%;border:1px solid var(--line);background:var(--solid);color:var(--ink);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px}
+.open{background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.open label{display:block;font-weight:600;margin:14px 0 6px}
+.open label:first-child{margin-top:0}
+.open small{color:var(--mute);font-weight:400}
+.open textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+footer.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:12px;align-items:center;padding:12px 28px;background:var(--panel);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+footer .count{color:var(--mute);font-size:13px}
+
+/* principles + today */
+.prin{display:grid;grid-template-columns:repeat(3,1fr) 1.25fr;gap:16px;margin:0 0 40px}
+.prin .p{background:var(--solid);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.prin .p b{display:block;font-size:14.5px;margin-bottom:2px}
+.prin .p span{color:var(--mute);font-size:13px}
+.prin .p .k{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;margin-bottom:8px}
+.prin .today{position:relative;padding:0;overflow:hidden}
+.prin .today .pic{height:150px;position:relative;border-bottom:1px solid var(--line);background:var(--bg);font-size:11px}
+.prin .today .cap{padding:10px 14px;font-size:13px;color:var(--mute)}
+.prin .today .cap b{display:inline;font-size:13px;color:var(--ink)}
+
+/* ---------- mini pieces ---------- */
+.av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:9px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid);flex:none}
+.av.s{width:16px;height:16px;font-size:7px}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.ag{width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;font-size:10px;color:#fff;background:linear-gradient(135deg,#6d5efc,#9f7aea);box-shadow:0 0 0 2px var(--solid),0 0 10px 1px var(--glow);flex:none}
+.ag.s{width:16px;height:16px;font-size:8px;border-radius:5px}
+.ag.mod{background:linear-gradient(135deg,#334155,#64748b)}
+.tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:99px;background:var(--bg);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.scr{position:absolute;inset:12px;background:var(--solid);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}
+.pane{position:absolute;top:0;bottom:0;border-right:1px solid var(--line);padding:6px}
+.h{font-size:8.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);margin-bottom:4px}
+.row{display:flex;align-items:center;gap:5px;font-size:10px;padding:2px 0;white-space:nowrap}
+.lamp{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line);flex:none;display:inline-block}
+.lamp.on{background:var(--ok);border-color:var(--ok)}
+.lamp.here{border-color:var(--accent);background:var(--accent);animation:blink 1.4s ease-in-out infinite}
+.lamp.wait{background:var(--warn);border-color:var(--warn)}
+.lamp.bad{background:var(--bad);border-color:var(--bad)}
+@keyframes blink{50%{opacity:.25}}
+.node{position:absolute;border-radius:6px;border:1.5px solid var(--f3);background:color-mix(in srgb,var(--f3) 10%,var(--solid));font-size:9px;font-weight:600;display:grid;place-items:center;text-align:center;line-height:1.1}
+.mono{font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.bub{position:absolute;background:var(--solid);border:1px solid var(--line);border-radius:12px;padding:5px 9px;font-size:10.5px;box-shadow:var(--shadow)}
+.float{animation:float 5s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-5px)}}
+/* new for this page */
+.tb{position:absolute;left:0;right:0;top:0;height:22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px;padding:0 8px;font-size:9.5px;background:var(--solid)}
+.tb .sp,.row .sp{flex:1}
+.sk{display:block;height:6px;border-radius:3px;background:var(--line);margin:6px 0}
+.sk.s{width:38%}.sk.m{width:62%}.sk.l{width:86%}
+.kbd{font:9px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--bg);color:var(--mute)}
+.msg{display:flex;gap:6px;align-items:flex-start;font-size:10px;margin:0 0 7px}
+.msg .b{background:var(--bg);border-radius:8px;padding:3px 7px;line-height:1.35}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.slot{position:absolute;border:1.5px dashed var(--line);border-radius:8px;display:grid;place-items:center;color:var(--mute);font-size:9.5px;text-align:center;line-height:1.2}
+.slot.fill{border-style:solid;border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 6%,var(--solid));color:var(--ink);font-weight:600}
+.ico{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.busy span{position:absolute;border-radius:3px;background:var(--line)}
+@media (prefers-reduced-motion:reduce){.float,.lamp.here{animation:none}}
+@media (max-width:900px){.opts,.prin{grid-template-columns:1fr}}
+/* ---------- specs page ---------- */
+:root{--f0:#f59e0b; --f1:#8b5cf6; --f2:#3b82f6; --f3:#06b6d4; --f4:#10b981}
+.opt .txt i.rec{float:right;font-style:normal;font-size:10.5px;font-weight:600;color:var(--accent);letter-spacing:.04em;text-transform:uppercase;margin-top:3px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:99px;padding:0 7px}
+.opts.four{grid-template-columns:repeat(4,1fr)}
+.prin .p .k{width:auto;min-width:22px;padding:0 7px;border-radius:99px}
+.fdot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:var(--c)}
+.flr{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:7px;background:var(--solid);padding:4px 8px;font-size:10.5px;margin:0 0 5px}
+.flr .n{color:var(--mute);font-weight:600;width:10px}
+.flr .sp{flex:1}
+.flr.off{opacity:.38;border-style:dashed}
+.nd{position:absolute;border-radius:7px;border:1.5px solid var(--c,var(--f2));background:color-mix(in srgb,var(--c,var(--f2)) 10%,var(--solid));font-size:9.5px;font-weight:600;display:grid;place-items:center;text-align:center;line-height:1.15;padding:2px}
+.nd.add{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--solid))}
+.nd.chg{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--solid))}
+.nd.rem{border-color:var(--bad);border-style:dashed;background:transparent;color:var(--mute);text-decoration:line-through}
+.nd.ghost{opacity:.35}
+.sb{position:absolute;display:flex;gap:2px}
+.sc{font:600 8.5px/1 ui-sans-serif,system-ui,sans-serif;padding:2px 4px;border-radius:4px;background:var(--solid);border:1px solid color-mix(in srgb,var(--accent) 50%,var(--line));color:var(--accent)}
+.sc.miss{border-color:var(--warn);color:var(--warn)}
+.ln{position:absolute;height:0;border-top:1.5px solid var(--mute);opacity:.55;transform-origin:0 0}
+.ln.hi{border-color:var(--accent);opacity:1;border-top-width:2.5px}
+.tree{font:10.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+.tree .m{color:var(--mute)}
+.tree .fl{display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--c);margin-left:6px;vertical-align:0}
+.code{font:10px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.code .kw{color:var(--accent);font-weight:700}
+.code .m{color:var(--mute)}
+table.ex{border-collapse:collapse;font-size:9.5px;width:100%}
+table.ex th{text-align:left;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line);padding:2px 4px}
+table.ex td{border-bottom:1px solid var(--line);padding:2px 4px;white-space:nowrap}
+.chk{display:flex;align-items:center;gap:6px;font-size:10.5px;padding:2px 0}
+.box{width:11px;height:11px;border:1.5px solid var(--mute);border-radius:3px;flex:none;display:inline-grid;place-items:center;font-size:8px;line-height:1}
+.box.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;font-size:9.5px}
+.seg span{padding:2px 7px;color:var(--mute)}
+.seg span.on{background:var(--accent);color:#fff}
+.lint{text-decoration:underline wavy var(--warn);text-underline-offset:2px}
+.choice{display:flex;align-items:center;gap:5px;font-size:10px;border:1px solid var(--line);border-radius:7px;padding:3px 7px;margin:3px 0;background:var(--solid)}
+.choice.rec{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 7%,var(--solid))}
+.choice small{color:var(--accent);font-size:8.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-left:auto}
+.capt{font-size:9.5px;color:var(--mute)}
+@media (max-width:900px){.opts.four{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>SpeculOS · specs</h1><span class="sub">After Mathias's mock-ups: pick how the spec flow changes</span>
+  <span class="sp"></span>
+  <button class="btn" id="theme">◐ Theme</button>
+</header>
+<main>
+<p class="intro">Mathias drew three spec mock-ups (an elevator cockpit, a living spec document and a delta review) and we compared them with <b>OpenSpec</b>. That led to three proposals (in <code>docs/specs-v2.md</code>) and a set of per-floor templates. This page turns them into choices. Each question has three options; the one the proposal recommends is marked <b>recommended</b>, but nothing is decided yet. Pick one (or none), add a note, answer the open questions, then <b>Copy my choices</b> and paste them back to Claude.</p>
+<div class="case"><span style="color:var(--mute)">Running example:</span><span class="tag">Knowledge Hub · #81 Ping owners of stale assets</span><span style="color:var(--mute)">Floors:</span>
+  <span class="tag"><span class="fdot" style="--c:var(--f0)"></span> 0 Intent &amp; language</span>
+  <span class="tag"><span class="fdot" style="--c:var(--f1)"></span> 1 Context</span>
+  <span class="tag"><span class="fdot" style="--c:var(--f2)"></span> 2 Containers</span>
+  <span class="tag"><span class="fdot" style="--c:var(--f3)"></span> 3 Components</span>
+  <span class="tag"><span class="fdot" style="--c:var(--f4)"></span> 4 Code</span>
+</div>
+
+<!-- principles: the three proposals -->
+<div class="prin">
+  <div class="p"><div class="k">P1</div><b>The change folder is an OpenSpec change</b><span>One folder per feature: proposal, design, spec deltas, examples, tasks. Archived into the specs on merge; exported to other tools.</span></div>
+  <div class="p"><div class="k">P2</div><b>Computed gates and Clarify</b><span>Each floor's gate is checked from the model and the spec. Every failed check becomes a question, at most five, each with a recommended answer.</span></div>
+  <div class="p"><div class="k">P3</div><b>Delta review per floor</b><span>Before and after per floor, comments pinned to elements, approval recorded at a commit. Then the build, on the same branch.</span></div>
+  <div class="p today">
+    <div class="pic" style="height:182px;padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div>
+        <div class="h">Ours · v1</div>
+        <div class="flr" style="--c:var(--f0)">Idea</div>
+        <div class="flr" style="--c:var(--f1)">Context</div>
+        <div class="flr" style="--c:var(--f2)">Container</div>
+        <div class="flr" style="--c:var(--f4)">Code (build)</div>
+      </div>
+      <div>
+        <div class="h">Mathias</div>
+        <div class="flr" style="--c:var(--f0);padding:2px 8px">Intent &amp; language</div>
+        <div class="flr" style="--c:var(--f1);padding:2px 8px">Context</div>
+        <div class="flr" style="--c:var(--f2);padding:2px 8px">Containers</div>
+        <div class="flr" style="--c:var(--f3);padding:2px 8px">Components</div>
+        <div class="flr" style="--c:var(--f4);padding:2px 8px">Code · spec only</div>
+      </div>
+    </div>
+    <div class="cap"><b>The gap:</b> language is missing at the top, Components are skipped, and Code is where we build, not where we specify.</div>
+  </div>
+</div>
+
+<!-- 1 floors -->
+<section class="q" data-q="Floors">
+<h2><span class="n">1</span>Which floors?</h2>
+<p class="why">Today: Idea, Context, Container, Code. Mathias adds language to the top floor, brings Components back, and makes Code a floor of spec, with the build after it.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Mathias's five, build after">
+    <div class="pic" style="padding:14px 22px">
+      <div class="flr" style="--c:var(--f0)"><span class="n">0</span>Intent &amp; language</div>
+      <div class="flr" style="--c:var(--f1)"><span class="n">1</span>Context</div>
+      <div class="flr" style="--c:var(--f2)"><span class="n">2</span>Containers</div>
+      <div class="flr" style="--c:var(--f3)"><span class="n">3</span>Components</div>
+      <div class="flr" style="--c:var(--f4)"><span class="n">4</span>Code<span class="sp"></span><span style="color:var(--mute)">spec only</span></div>
+      <div class="flr" style="--c:var(--line);border-style:dashed;color:var(--mute)">then: build, tests, PR</div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Five floors, build after</b><span>Every floor is a C4 or DDD level with a diagram. The build is a step after floor 4.</span></div>
+  </button>
+  <button class="opt" data-v="B · Five, Components only when needed">
+    <div class="pic" style="padding:14px 22px">
+      <div class="flr" style="--c:var(--f0)"><span class="n">0</span>Intent &amp; language</div>
+      <div class="flr" style="--c:var(--f1)"><span class="n">1</span>Context</div>
+      <div class="flr" style="--c:var(--f2)"><span class="n">2</span>Containers</div>
+      <div class="flr off" style="--c:var(--f3)"><span class="n">3</span>Components<span class="sp"></span><span style="color:var(--mute)">no container touched</span></div>
+      <div class="flr" style="--c:var(--f4)"><span class="n">4</span>Code<span class="sp"></span><span style="color:var(--mute)">spec only</span></div>
+    </div>
+    <div class="txt"><b>B · Five, Components when needed</b><span>The same five, but Components stays hidden until a change touches a container.</span></div>
+  </button>
+  <button class="opt" data-v="C · Our four, language in Idea">
+    <div class="pic" style="padding:14px 22px">
+      <div class="flr" style="--c:var(--f0)"><span class="n">0</span>Idea<span class="sp"></span><span class="tag">+ language</span></div>
+      <div class="flr" style="--c:var(--f1)"><span class="n">1</span>Context</div>
+      <div class="flr" style="--c:var(--f2)"><span class="n">2</span>Container</div>
+      <div class="flr" style="--c:var(--f4)"><span class="n">3</span>Code<span class="sp"></span><span style="color:var(--mute)">spec and build</span></div>
+    </div>
+    <div class="txt"><b>C · Keep our four</b><span>Idea, Context, Container, Code. Only add the language section to Idea.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 2 name of floor 0 -->
+<section class="q" data-q="Name of floor 0">
+<h2><span class="n">2</span>What do we call floor 0?</h2>
+<p class="why">It holds why, the outcome, what we don't do, the words we use and the scenarios. The name shows on the elevator, in the session header and in the files.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Intent &amp; language">
+    <div class="pic" style="display:grid;place-items:center">
+      <div class="card" style="position:relative;padding:14px 18px;border-left:4px solid var(--f0);min-width:72%">
+        <div class="h">Floor 0</div>
+        <b style="font-size:15px">Intent &amp; language</b>
+        <div class="capt" style="font-size:10.5px;margin-top:4px">Why · Outcome · Not doing · Language · Scenarios</div>
+      </div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Intent &amp; language</b><span>Mathias's name. Says both halves: why we do it and which words we use.</span></div>
+  </button>
+  <button class="opt" data-v="B · Idea">
+    <div class="pic" style="display:grid;place-items:center">
+      <div class="card" style="position:relative;padding:14px 18px;border-left:4px solid var(--f0);min-width:72%">
+        <div class="h">Floor 0</div>
+        <b style="font-size:15px">Idea</b>
+        <div class="capt" style="font-size:10.5px;margin-top:4px">Why · Outcome · Not doing · Language · Scenarios</div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Idea</b><span>Today's name. Short and familiar; the language is a section inside it.</span></div>
+  </button>
+  <button class="opt" data-v="C · Why &amp; words">
+    <div class="pic" style="display:grid;place-items:center">
+      <div class="card" style="position:relative;padding:14px 18px;border-left:4px solid var(--f0);min-width:72%">
+        <div class="h">Floor 0</div>
+        <b style="font-size:15px">Why &amp; words</b>
+        <div class="capt" style="font-size:10.5px;margin-top:4px">Why · Outcome · Not doing · Language · Scenarios</div>
+      </div>
+    </div>
+    <div class="txt"><b>C · Why &amp; words</b><span>Plainer words for people who don't know DDD. Same content.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 3 on disk -->
+<section class="q" data-q="Spec on disk">
+<h2><span class="n">3</span>Where does the spec live on disk?</h2>
+<p class="why">Today: one file per floor in the feature folder. OpenSpec splits a change into a proposal, a design, spec deltas and tasks, and archives the deltas into the main specs on merge.</p>
+<div class="opts">
+  <button class="opt" data-v="A · OpenSpec change folder">
+    <div class="pic" style="padding:14px 16px"><div class="tree"><span class="m">speculos/changes/81-ping-stale-owners/</span>
+  proposal.md<span class="fl" style="--c:var(--f0)"></span>
+  design.md<span class="fl" style="--c:var(--f1)"></span><span class="fl" style="--c:var(--f2)"></span><span class="fl" style="--c:var(--f3)"></span>
+  specs/notifications/spec.md<span class="fl" style="--c:var(--f1)"></span>
+  examples.md<span class="fl" style="--c:var(--f4)"></span>
+  tasks.md        <span class="m">derived</span>
+  model.delta.json
+  review.md</div></div>
+    <div class="txt"><i class="rec">recommended</i><b>A · An OpenSpec change folder</b><span>OpenSpec's files plus our model delta and review. Spec deltas are archived on merge.</span></div>
+  </button>
+  <button class="opt" data-v="B · One living spec.md">
+    <div class="pic" style="padding:14px 16px"><div class="tree"><span class="m">speculos/features/81-ping-stale-owners/</span>
+  spec.md
+    <span class="m"># 0 Intent &amp; language</span><span class="fl" style="--c:var(--f0)"></span>
+    <span class="m"># 1 Context</span><span class="fl" style="--c:var(--f1)"></span>
+    <span class="m"># 2 Containers</span><span class="fl" style="--c:var(--f2)"></span>
+    <span class="m"># 3 Components</span><span class="fl" style="--c:var(--f3)"></span>
+    <span class="m"># 4 Code</span><span class="fl" style="--c:var(--f4)"></span>
+<span class="m">export ›</span> openspec/changes/81…</div></div>
+    <div class="txt"><b>B · One living spec.md</b><span>One file, a section per floor, read top to bottom. OpenSpec is an export.</span></div>
+  </button>
+  <button class="opt" data-v="C · File per floor + export">
+    <div class="pic" style="padding:14px 16px"><div class="tree"><span class="m">speculos/features/81-ping-stale-owners/</span>
+  idea.md<span class="fl" style="--c:var(--f0)"></span>
+  context.md<span class="fl" style="--c:var(--f1)"></span>
+  containers.md<span class="fl" style="--c:var(--f2)"></span>
+  components.md<span class="fl" style="--c:var(--f3)"></span>
+  code.md<span class="fl" style="--c:var(--f4)"></span>
+<span class="m">export ›</span> openspec/changes/81…</div></div>
+    <div class="txt"><b>C · Today's file per floor</b><span>Keep one file per floor as now, and add an OpenSpec export.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 4 requirement style -->
+<section class="q" data-q="Requirement style">
+<h2><span class="n">4</span>How are requirements written?</h2>
+<p class="why">Requirements need to be precise enough to check, and scenarios precise enough to run. The templates use EARS, which OpenSpec and Kiro also use.</p>
+<div class="opts">
+  <button class="opt" data-v="A · EARS + Given/When/Then">
+    <div class="pic" style="padding:16px 16px"><div class="code"><span class="kw">WHEN</span> an asset has not changed for 14 days
+<span class="kw">THE</span> Knowledge Hub <span class="kw">SHALL</span> ping its Owner on Slack.
+
+<span class="m">Scenario S2 · owner has left</span>
+<span class="kw">GIVEN</span> the Owner has left the company
+<span class="kw">WHEN</span> the asset turns stale
+<span class="kw">THEN</span> the team lead gets the ping</div></div>
+    <div class="txt"><i class="rec">recommended</i><b>A · EARS + scenarios</b><span>Fixed sentence shapes for requirements; every requirement has at least one scenario.</span></div>
+  </button>
+  <button class="opt" data-v="B · Gherkin .feature only">
+    <div class="pic" style="padding:16px 16px"><div class="code"><span class="kw">Feature:</span> Ping owners of stale assets
+
+  <span class="kw">Scenario:</span> owner has left
+    <span class="kw">Given</span> the Owner has left the company
+    <span class="kw">When</span> the asset turns stale
+    <span class="kw">Then</span> the team lead gets the ping</div></div>
+    <div class="txt"><b>B · Gherkin only</b><span>Scenarios are the requirements. Runs as tests straight away; no separate rule text.</span></div>
+  </button>
+  <button class="opt" data-v="C · Plain bullets with SHALL">
+    <div class="pic" style="padding:18px 18px;font-size:11px;line-height:1.7">
+      <div>The Hub <b>SHALL</b> ping the Owner after 14 days.</div>
+      <div>The Hub <b>SHALL</b> ping the team lead if the Owner left.</div>
+      <div>The Hub <b>SHALL</b> ping on Slack, not by mail.</div>
+    </div>
+    <div class="txt"><b>C · Plain bullets</b><span>Easy to read and write. Harder to check and to turn into tests.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 5 gate -->
+<section class="q" data-q="Gate">
+<h2><span class="n">5</span>How does a floor's gate pass?</h2>
+<p class="why">Today a person ticks a checklist. With the templates, most checks can be computed: "every new element is in a scenario", "every quality has a number".</p>
+<div class="opts">
+  <button class="opt" data-v="A · Computed, then one human confirms">
+    <div class="pic"><div class="card" style="left:28px;right:28px;top:18px;padding:10px 14px">
+      <div class="h">Gate · Context</div>
+      <div class="chk"><span class="lamp on"></span>Every actor described</div>
+      <div class="chk"><span class="lamp on"></span>Every requirement has a scenario</div>
+      <div class="chk"><span class="lamp on"></span>No house rule broken</div>
+      <div class="row" style="margin-top:8px"><span class="av s c1">SO</span><span style="font-size:10px;color:var(--mute)">Sofie confirms</span><span class="sp"></span><span class="tag on">Confirm</span></div>
+    </div></div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Computed, one human confirms</b><span>The checks run by themselves; a person still says "yes, this is what we meant".</span></div>
+  </button>
+  <button class="opt" data-v="B · Computed, auto-pass">
+    <div class="pic"><div class="card" style="left:28px;right:28px;top:18px;padding:10px 14px">
+      <div class="h">Gate · Context</div>
+      <div class="chk"><span class="lamp on"></span>Every actor described</div>
+      <div class="chk"><span class="lamp on"></span>Every requirement has a scenario</div>
+      <div class="chk"><span class="lamp on"></span>No house rule broken</div>
+      <div style="margin-top:8px;font-size:10.5px;color:var(--ok);font-weight:600">Passed · riding down to Containers</div>
+    </div></div>
+    <div class="txt"><b>B · Computed, passes by itself</b><span>All green means the floor is done. Fast; nobody confirms the meaning.</span></div>
+  </button>
+  <button class="opt" data-v="C · Human checklist, computed hints">
+    <div class="pic"><div class="card" style="left:28px;right:28px;top:18px;padding:10px 14px">
+      <div class="h">Gate · Context</div>
+      <div class="chk"><span class="box on">✓</span>Actors are clear</div>
+      <div class="chk"><span class="box"></span>Scenarios cover it</div>
+      <div style="font-size:9.5px;color:var(--warn);margin:0 0 4px 17px">hint: HR system is in no scenario</div>
+      <div class="chk"><span class="box on">✓</span>Rules respected</div>
+    </div></div>
+    <div class="txt"><b>C · Human ticks, hints help</b><span>As today, a person ticks each line. The computed checks only show as hints.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 6 clarify -->
+<section class="q" data-q="Clarify">
+<h2><span class="n">6</span>How do failed checks become questions?</h2>
+<p class="why">Clarify: each failed check turns into a question with a recommended answer and what it will change. Answering writes it back into the model or the spec.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Moderator asks in the room">
+    <div class="pic" style="padding:14px 16px">
+      <div class="msg"><span class="ag s mod">◎</span><span class="b"><b>2 of 3 ·</b> Who gets the ping if the Owner has left?</span></div>
+      <div style="margin-left:22px">
+        <div class="choice rec">The team lead<small>recommended</small></div>
+        <div class="choice">The asset steward</div>
+        <div class="choice">Nobody, archive it</div>
+        <div class="capt" style="margin-top:4px">Writes to the model: Team lead receives Stale ping</div>
+      </div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · The moderator asks</b><span>In the room, at most five per floor, each with a recommended answer.</span></div>
+  </button>
+  <button class="opt" data-v="B · Question cards in a side panel">
+    <div class="pic"><div class="scr">
+      <div class="pane" style="left:0;width:52%;padding:8px"><span class="sk l"></span><span class="sk m"></span><span class="sk l"></span><span class="sk s"></span></div>
+      <div class="pane" style="left:52%;right:0;border:0;padding:8px;background:var(--bg)">
+        <div class="h">Clarify · 2 of 3</div>
+        <div class="card" style="position:relative;padding:6px 8px">
+          <div style="font-size:10px;font-weight:600;margin-bottom:3px">Who gets the ping if the Owner left?</div>
+          <div class="choice rec" style="padding:2px 6px">Team lead</div>
+          <div class="choice" style="padding:2px 6px">Steward</div>
+        </div>
+        <div class="row" style="margin-top:6px;color:var(--mute)">‹ ›<span class="sp"></span>skip</div>
+      </div>
+    </div></div>
+    <div class="txt"><b>B · Cards in a side panel</b><span>The questions wait in a panel; anyone clicks through them at their own pace.</span></div>
+  </button>
+  <button class="opt" data-v="C · Both">
+    <div class="pic"><div class="scr">
+      <div class="pane" style="left:0;width:58%;padding:8px">
+        <div class="msg"><span class="ag s mod">◎</span><span class="b">Who gets the ping if the Owner left? I'd say the team lead.</span></div>
+        <div class="msg"><span class="av s c3">PV</span><span class="b">Team lead, yes.</span></div>
+      </div>
+      <div class="pane" style="left:58%;right:0;border:0;padding:8px;background:var(--bg)">
+        <div class="h">Clarify</div>
+        <div class="row"><span class="lamp on"></span>Owner left</div>
+        <div class="row"><span class="lamp wait"></span>Slack down?</div>
+        <div class="row"><span class="lamp"></span>14 days ok?</div>
+      </div>
+    </div></div>
+    <div class="txt"><b>C · Both</b><span>The moderator asks them aloud; the panel shows which are answered and which wait.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 7 parked -->
+<section class="q" data-q="Parked, bubbles up, assumptions">
+<h2><span class="n">7</span>Where do Parked, Bubbles up and Assumptions show?</h2>
+<p class="why">Parked: a remark for a lower floor, kept with who said it. Bubbles up: a lower floor touches a higher one and proposes to reopen it. Assumptions: what the agent filled in by itself.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Later / Reopen / Assumed pane">
+    <div class="pic"><div class="scr">
+      <div class="pane" style="left:0;width:44%;padding:8px"><span class="sk l"></span><span class="sk m"></span><span class="sk l"></span><span class="sk s"></span></div>
+      <div class="pane" style="left:44%;right:0;border:0;padding:8px 10px">
+        <div class="h">Later</div>
+        <div style="font-size:10px">Floor 4 · retry Slack once</div>
+        <div class="capt">Jan, voice, 14:32</div>
+        <div class="h" style="margin-top:7px">Reopen</div>
+        <div style="font-size:10px">Team lead touches HR system. Reopen Context?</div>
+        <div class="h" style="margin-top:7px">Assumed</div>
+        <div class="row">Stale = 14 days<span class="sp"></span><span class="tag">Confirm</span></div>
+      </div>
+    </div></div>
+    <div class="txt"><i class="rec">recommended</i><b>A · A calm pane on the right</b><span>Three short groups in the session's right pane. Empty groups hide.</span></div>
+  </button>
+  <button class="opt" data-v="B · Chips on the floor title">
+    <div class="pic" style="padding:22px 18px">
+      <div class="row" style="font-size:12px;gap:8px"><span class="fdot" style="--c:var(--f2);width:10px;height:10px"></span><b>Floor 2 · Containers</b></div>
+      <div class="row" style="margin:6px 0 0 18px;gap:5px"><span class="tag">2 later</span><span class="tag" style="color:var(--warn);border-color:var(--warn)">1 reopen</span><span class="tag">2 assumed</span></div>
+      <div style="margin-top:16px;opacity:.6"><span class="sk l"></span><span class="sk m"></span><span class="sk l"></span></div>
+    </div>
+    <div class="txt"><b>B · Chips on the floor title</b><span>Three small counts by the floor name. Click one for its own page.</span></div>
+  </button>
+  <button class="opt" data-v="C · Only the moderator mentions them">
+    <div class="pic" style="padding:20px 16px">
+      <div class="msg"><span class="ag s mod">◎</span><span class="b">Parked for Code: "retry Slack once". Jan said it.</span></div>
+      <div class="msg"><span class="ag s mod">◎</span><span class="b">I assumed stale means 14 days. Right?</span></div>
+      <div class="msg"><span class="av s c1">SO</span><span class="b">Right.</span></div>
+    </div>
+    <div class="txt"><b>C · Only the moderator says them</b><span>Nothing on screen. The moderator brings them up when they matter.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 8 scenarios across floors -->
+<section class="q" data-q="Scenarios across floors">
+<h2><span class="n">8</span>How do scenarios show on each floor?</h2>
+<p class="why">S1 (owner pinged) and S2 (owner has left) are written on floor 0 and drawn again at every floor, through that floor's elements. An element in no scenario is a gap.</p>
+<div class="opts">
+  <button class="opt" data-v="A · S1 S2 badges, gaps flagged">
+    <div class="pic">
+      <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 100 100" preserveAspectRatio="none"><g stroke="var(--mute)" stroke-width="1.3" vector-effect="non-scaling-stroke" opacity=".6"><line x1="30" y1="30" x2="60" y2="30" vector-effect="non-scaling-stroke"/><line x1="70" y1="38" x2="70" y2="62" vector-effect="non-scaling-stroke"/><line x1="22" y1="38" x2="22" y2="62" vector-effect="non-scaling-stroke"/></g></svg>
+      <div class="nd" style="--c:var(--f2);left:8%;top:20%;width:30%;height:18%">Hub API</div>
+      <div class="nd add" style="left:56%;top:20%;width:32%;height:18%">Stale checker</div>
+      <div class="nd" style="--c:var(--f2);left:8%;top:62%;width:30%;height:18%">Hub DB</div>
+      <div class="nd add" style="left:56%;top:62%;width:32%;height:18%;border-color:var(--warn)">HR sync</div>
+      <div class="sb" style="left:9%;top:11%"><span class="sc">S1</span><span class="sc">S2</span></div>
+      <div class="sb" style="left:57%;top:11%"><span class="sc">S1</span><span class="sc">S2</span></div>
+      <div class="sb" style="left:9%;top:83%"><span class="sc">S1</span></div>
+      <div class="sb" style="left:57%;top:83%"><span class="sc miss">no scenario</span></div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Badges on every element</b><span>Each element carries the scenarios that pass through it. Uncovered ones are flagged.</span></div>
+  </button>
+  <button class="opt" data-v="B · Scenario list, hover highlights path">
+    <div class="pic">
+      <div style="position:absolute;left:10px;top:14px;width:30%">
+        <div class="h">Scenarios</div>
+        <div class="row" style="color:var(--mute)"><span class="sc">S1</span>owner pinged</div>
+        <div class="row" style="background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:5px;padding:2px 3px"><span class="sc">S2</span><b>owner left</b></div>
+      </div>
+      <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="60" y1="38" x2="60" y2="62" stroke="var(--mute)" stroke-width="1.3" opacity=".5" vector-effect="non-scaling-stroke"/><line x1="70" y1="29" x2="72" y2="29" stroke="var(--mute)" stroke-width="1.3" opacity=".5" vector-effect="non-scaling-stroke"/><line x1="90" y1="38" x2="90" y2="62" stroke="var(--accent)" stroke-width="2.6" vector-effect="non-scaling-stroke"/></svg>
+      <div class="nd" style="--c:var(--f2);left:44%;top:20%;width:26%;height:18%;opacity:.45">Hub API</div>
+      <div class="nd add" style="left:72%;top:20%;width:24%;height:18%;box-shadow:0 0 0 3px var(--glow)">Stale checker</div>
+      <div class="nd" style="--c:var(--f2);left:44%;top:62%;width:26%;height:18%;opacity:.45">Hub DB</div>
+      <div class="nd add" style="left:72%;top:62%;width:24%;height:18%;box-shadow:0 0 0 3px var(--glow)">HR sync</div>
+    </div>
+    <div class="txt"><b>B · A list that lights up the path</b><span>Pick or hover a scenario; its path through the diagram lights up, the rest fades.</span></div>
+  </button>
+  <button class="opt" data-v="C · Not in the diagram">
+    <div class="pic">
+      <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 100 100" preserveAspectRatio="none"><g stroke="var(--mute)" stroke-width="1.3" opacity=".6"><line x1="30" y1="30" x2="60" y2="30" vector-effect="non-scaling-stroke"/><line x1="70" y1="38" x2="70" y2="62" vector-effect="non-scaling-stroke"/><line x1="22" y1="38" x2="22" y2="62" vector-effect="non-scaling-stroke"/></g></svg>
+      <div class="nd" style="--c:var(--f2);left:8%;top:20%;width:30%;height:18%">Hub API</div>
+      <div class="nd add" style="left:56%;top:20%;width:32%;height:18%">Stale checker</div>
+      <div class="nd" style="--c:var(--f2);left:8%;top:62%;width:30%;height:18%">Hub DB</div>
+      <div class="nd add" style="left:56%;top:62%;width:32%;height:18%">HR sync</div>
+    </div>
+    <div class="txt"><b>C · Not in the diagram</b><span>The diagram stays clean. Scenarios live in the spec text only.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 9 code floor -->
+<section class="q" data-q="Code floor">
+<h2><span class="n">9</span>What happens on the Code floor?</h2>
+<p class="why">Mathias makes Code a floor of spec: operations with named outcomes and example tables. "Specs should be tests". The build follows once every floor is confirmed.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Spec only, build after">
+    <div class="pic" style="padding:14px 14px">
+      <div class="code" style="margin-bottom:6px">pingOwner(asset) → <b>Pinged</b> | <b>OwnerLeft</b> | <b>NoOwner</b></div>
+      <table class="ex"><tr><th>Given</th><th>Input</th><th>Expect</th></tr>
+        <tr><td>owner active</td><td>asset #42</td><td>Pinged</td></tr>
+        <tr><td>owner left</td><td>asset #42</td><td>OwnerLeft</td></tr>
+        <tr><td>no owner set</td><td>asset #7</td><td>NoOwner</td></tr></table>
+      <div class="capt" style="margin-top:8px">Build starts when all floors are confirmed</div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Spec only, build after</b><span>Operations with named outcomes and example tables. The build makes them pass.</span></div>
+  </button>
+  <button class="opt" data-v="B · Spec and build on one floor">
+    <div class="pic"><div class="scr">
+      <div class="pane" style="left:0;width:50%;padding:8px">
+        <div class="h">Spec</div>
+        <div class="code" style="font-size:9px">pingOwner(asset)
+ → Pinged | OwnerLeft</div>
+        <span class="sk m"></span><span class="sk l"></span>
+      </div>
+      <div class="pane" style="left:50%;right:0;border:0;padding:8px">
+        <div class="h">Build</div>
+        <div class="row"><span class="lamp on"></span>stale_checker.py</div>
+        <div class="row"><span class="lamp here"></span>hr_sync.py</div>
+        <div class="row"><span class="lamp on"></span>Tests 9 of 12</div>
+      </div>
+    </div></div>
+    <div class="txt"><b>B · Spec and build together</b><span>Write the operations and let the agents build next to them on the same floor.</span></div>
+  </button>
+  <button class="opt" data-v="C · No code spec, build from Components">
+    <div class="pic" style="display:grid;place-items:center">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="flr" style="--c:var(--f3);margin:0">Components</div>
+        <span style="color:var(--mute)">›</span>
+        <div class="card" style="position:relative;padding:8px 10px;font-size:10.5px"><b>Build</b><div class="capt">tasks, code, tests</div></div>
+      </div>
+    </div>
+    <div class="txt"><b>C · No code spec</b><span>Agents build straight from the Components floor. Tests are written during the build.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 10 review -->
+<section class="q" data-q="Review">
+<h2><span class="n">10</span>How is a change reviewed?</h2>
+<p class="why">Mathias's delta review: approval per floor, by named reviewers, recorded at a commit. The author cannot approve alone; editing a floor clears its approval.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Approval per floor at a commit">
+    <div class="pic" style="padding:16px 16px">
+      <div class="row" style="font-size:10.5px"><span class="fdot" style="--c:var(--f0)"></span>0 Intent<span class="sp"></span><span class="av s c1">SO</span><span style="color:var(--ok)">approved · 7c1e9a2</span></div>
+      <div class="row" style="font-size:10.5px"><span class="fdot" style="--c:var(--f1)"></span>1 Context<span class="sp"></span><span class="av s c2">JV</span><span style="color:var(--ok)">approved · 7c1e9a2</span></div>
+      <div class="row" style="font-size:10.5px"><span class="fdot" style="--c:var(--f2)"></span>2 Containers<span class="sp"></span><span class="av s c2">JV</span><span style="color:var(--warn)">edited, cleared</span></div>
+      <div class="row" style="font-size:10.5px;color:var(--mute)"><span class="fdot" style="--c:var(--f3)"></span>3 Components<span class="sp"></span>no changes</div>
+      <div class="row" style="font-size:10.5px"><span class="fdot" style="--c:var(--f4)"></span>4 Code<span class="sp"></span><span class="av s c3">AN</span><span style="color:var(--mute)">waiting</span></div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Per floor, at a commit</b><span>Each floor has its reviewers. An edit clears that floor only; untouched floors pass.</span></div>
+  </button>
+  <button class="opt" data-v="B · One approval on the PR">
+    <div class="pic" style="display:grid;place-items:center">
+      <div class="card" style="position:relative;padding:10px 14px;width:78%">
+        <div class="row" style="font-size:11px"><b>PR #212 · Ping owners of stale assets</b></div>
+        <div class="capt">spec and code · 14 files</div>
+        <div class="row" style="margin-top:8px"><span class="av s c2">JV</span><span class="av s c3">AN</span><span class="sp"></span><span class="tag on">Approve</span></div>
+      </div>
+    </div>
+    <div class="txt"><b>B · One approval on the PR</b><span>Floors move without sign-off. Everything is reviewed once, at the end.</span></div>
+  </button>
+  <button class="opt" data-v="C · Session gate only">
+    <div class="pic" style="display:grid;place-items:center">
+      <div class="card" style="position:relative;padding:10px 14px;text-align:center">
+        <b style="font-size:11.5px">Ready for Containers?</b>
+        <div class="capt" style="margin:3px 0 8px">whoever is in the room decides</div>
+        <span class="tag on" style="font-size:10.5px;padding:2px 10px">Ride down</span>
+      </div>
+    </div>
+    <div class="txt"><b>C · The session gate, as today</b><span>The room passes the gate; no separate review step or record.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 11 diagram diff -->
+<section class="q" data-q="Diagram diff per floor">
+<h2><span class="n">11</span>How is a floor's diagram diff shown?</h2>
+<p class="why">Each floor has a diagram of what changes. Today we draw one overlay with colours. Mathias shows main and this change side by side.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Before / after side by side">
+    <div class="pic">
+      <div class="h" style="position:absolute;left:10px;top:10px">Before · main</div>
+      <div class="h" style="position:absolute;left:53%;top:10px">After · this change</div>
+      <div style="position:absolute;left:50%;top:10px;bottom:10px;border-left:1px solid var(--line)"></div>
+      <div class="nd" style="--c:var(--f2);left:6%;top:28%;width:36%;height:16%">Hub API</div>
+      <div class="nd" style="--c:var(--f2);left:6%;top:60%;width:36%;height:16%">Hub DB</div>
+      <div class="nd" style="--c:var(--f2);left:54%;top:22%;width:40%;height:14%">Hub API</div>
+      <div class="nd add" style="left:54%;top:42%;width:40%;height:14%">Stale checker</div>
+      <div class="nd" style="--c:var(--f2);left:54%;top:62%;width:40%;height:14%">Hub DB</div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Side by side</b><span>Main on the left, this change on the right. Easy to see the whole picture twice.</span></div>
+  </button>
+  <button class="opt" data-v="B · One overlay with colours">
+    <div class="pic">
+      <div class="nd" style="--c:var(--f2);left:10%;top:18%;width:34%;height:16%">Hub API</div>
+      <div class="nd add" style="left:56%;top:18%;width:34%;height:16%">Stale checker</div>
+      <div class="nd chg" style="left:10%;top:48%;width:34%;height:16%">Hub DB</div>
+      <div class="nd rem" style="left:56%;top:48%;width:34%;height:16%">Mail sender</div>
+      <div class="row" style="position:absolute;left:10%;bottom:14px;gap:10px;color:var(--mute)"><span><span class="dot" style="background:var(--ok)"></span> added</span><span><span class="dot" style="background:var(--warn)"></span> changed</span><span><span class="dot" style="background:var(--bad)"></span> removed</span></div>
+    </div>
+    <div class="txt"><b>B · One overlay</b><span>As today: one diagram, coloured green, orange and red where it changes.</span></div>
+  </button>
+  <button class="opt" data-v="C · Toggle between both">
+    <div class="pic">
+      <div style="position:absolute;left:50%;top:12px;transform:translateX(-50%)"><span class="seg"><span>Side by side</span><span class="on">Overlay</span></span></div>
+      <div class="nd" style="--c:var(--f2);left:10%;top:32%;width:34%;height:16%">Hub API</div>
+      <div class="nd add" style="left:56%;top:32%;width:34%;height:16%">Stale checker</div>
+      <div class="nd chg" style="left:10%;top:62%;width:34%;height:16%">Hub DB</div>
+      <div class="nd rem" style="left:56%;top:62%;width:34%;height:16%">Mail sender</div>
+    </div>
+    <div class="txt"><b>C · A toggle</b><span>Both views, one switch. The reviewer picks what reads best for this floor.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 12 living document -->
+<section class="q" data-q="Living document view">
+<h2><span class="n">12</span>Is there one document to read the whole change?</h2>
+<p class="why">Mathias's living spec document shows the whole change as one page, generated from the model and the spec, with "read as" lenses for different readers.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Details page with reader lenses">
+    <div class="pic"><div class="scr">
+      <div class="tb"><b>#81 · Details</b><span class="sp"></span><span class="seg"><span class="on">Product owner</span><span>Architect</span><span>Agent</span></span></div>
+      <div style="position:absolute;left:12px;right:12px;top:32px">
+        <div style="font-size:10px;font-weight:650;color:var(--f0)">0 · Intent &amp; language</div><span class="sk l"></span><span class="sk m"></span>
+        <div style="font-size:10px;font-weight:650;color:var(--f1)">1 · Context</div><span class="sk l"></span>
+        <div style="font-size:10px;font-weight:650;color:var(--f2)">2 · Containers</div><span class="sk m"></span>
+        <div class="capt">Components and Code: for the architect and the agent</div>
+      </div>
+    </div></div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Details page with lenses</b><span>One page per change. The product owner reads floors 0 to 2, the agent gets its pack.</span></div>
+  </button>
+  <button class="opt" data-v="B · Plain document, no lenses">
+    <div class="pic"><div class="scr">
+      <div class="tb"><b>#81 · Details</b></div>
+      <div style="position:absolute;left:12px;right:12px;top:32px">
+        <div style="font-size:10px;font-weight:650">Intent &amp; language</div><span class="sk l"></span>
+        <div style="font-size:10px;font-weight:650">Context</div><span class="sk m"></span>
+        <div style="font-size:10px;font-weight:650">Containers</div><span class="sk l"></span>
+        <div style="font-size:10px;font-weight:650">Components · Code</div><span class="sk m"></span>
+      </div>
+    </div></div>
+    <div class="txt"><b>B · A plain document</b><span>The same page for everyone, top to bottom. Simpler; longer for the product owner.</span></div>
+  </button>
+  <button class="opt" data-v="C · Files only">
+    <div class="pic" style="padding:16px 18px"><div class="tree"><span class="m">81-ping-stale-owners/</span>
+  proposal.md
+  design.md
+  specs/notifications/spec.md
+  examples.md
+  tasks.md</div></div>
+    <div class="txt"><b>C · Files only</b><span>No document view. Read the files in the repo or the editor.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 13 language lint -->
+<section class="q" data-q="Language lint">
+<h2><span class="n">13</span>How strict is the language?</h2>
+<p class="why">Floor 0 lists the words we use and the words to avoid, e.g. "uploader": we say <b>Owner</b>. A lint can flag the avoided words.</p>
+<div class="opts">
+  <button class="opt" data-v="A · Flagged everywhere, moderator corrects">
+    <div class="pic" style="padding:18px 16px">
+      <div class="msg"><span class="av s c2">JV</span><span class="b">Then we notify the <span class="lint">uploader</span>.</span></div>
+      <div class="msg"><span class="ag s mod">◎</span><span class="b">We say Owner, not uploader. I'll keep it as Owner.</span></div>
+      <div class="code" style="margin:8px 0 0 22px"><span class="m">context.md</span>  ping the <span class="lint">uploader</span></div>
+    </div>
+    <div class="txt"><i class="rec">recommended</i><b>A · Everywhere, corrected</b><span>Flagged in the talk and the files. The moderator corrects it gently, once.</span></div>
+  </button>
+  <button class="opt" data-v="B · Flagged in spec files only">
+    <div class="pic" style="padding:18px 16px">
+      <div class="msg"><span class="av s c2">JV</span><span class="b">Then we notify the uploader.</span></div>
+      <div class="card" style="position:relative;margin-top:10px;padding:7px 9px">
+        <div class="code"><span class="m">design.md</span>
+THE Hub SHALL ping the <span class="lint">uploader</span></div>
+        <div class="capt" style="color:var(--warn)">avoid "uploader", say Owner</div>
+      </div>
+    </div>
+    <div class="txt"><b>B · Spec files only</b><span>The talk stays free; only what is written into the spec gets flagged.</span></div>
+  </button>
+  <button class="opt" data-v="C · Off">
+    <div class="pic" style="padding:18px 16px">
+      <div class="msg"><span class="av s c2">JV</span><span class="b">Then we notify the uploader.</span></div>
+      <div class="msg"><span class="av s c1">SO</span><span class="b">The owner, you mean?</span></div>
+      <div class="code" style="margin:8px 0 0 22px"><span class="m">design.md</span>  ping the uploader</div>
+    </div>
+    <div class="txt"><b>C · Off</b><span>The language is documented, not enforced. People correct each other.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- 14 exports (multi) -->
+<section class="q" data-q="Exports" data-multi="1">
+<h2><span class="n">14</span>Which exports do we offer?</h2>
+<p class="why">One change, several outputs: "Export the same change as". Pick as many as you want.</p>
+<div class="opts four">
+  <button class="opt" data-v="OpenSpec change">
+    <div class="pic" style="padding:16px 14px"><div class="tree" style="font-size:9.5px"><span class="m">openspec/changes/</span>
+ 81-ping-stale-owners/
+  proposal.md
+  design.md
+  tasks.md
+  specs/…/spec.md</div></div>
+    <div class="txt"><i class="rec">recommended</i><b>OpenSpec change</b><span>The same folder, as OpenSpec reads it.</span></div>
+  </button>
+  <button class="opt" data-v="Spec Kit">
+    <div class="pic" style="padding:16px 14px"><div class="tree" style="font-size:9.5px"><span class="m">specs/</span>
+ 081-ping-stale-owners/
+  spec.md
+  plan.md
+  tasks.md</div></div>
+    <div class="txt"><b>Spec Kit</b><span>Spec, plan and tasks for GitHub's Spec Kit.</span></div>
+  </button>
+  <button class="opt" data-v="Kiro">
+    <div class="pic" style="padding:16px 14px"><div class="tree" style="font-size:9.5px"><span class="m">.kiro/specs/</span>
+ ping-stale-owners/
+  requirements.md
+  design.md
+  tasks.md</div></div>
+    <div class="txt"><b>Kiro</b><span>Requirements, design and tasks for Kiro.</span></div>
+  </button>
+  <button class="opt" data-v="PR text">
+    <div class="pic" style="padding:14px 14px">
+      <div style="font-size:11px;font-weight:650">Ping owners of stale assets</div>
+      <div class="h" style="margin-top:6px">Why</div><span class="sk l"></span>
+      <div class="h">Per floor</div><span class="sk m"></span><span class="sk l"></span>
+      <div class="chk"><span class="box on">✓</span>S1 S2 pass</div>
+    </div>
+    <div class="txt"><b>PR text</b><span>A generated PR description for spec and code.</span></div>
+  </button>
+</div>
+<input class="note" placeholder="Note (optional)">
+</section>
+
+<!-- open questions -->
+<section class="q">
+<h2><span class="n">15</span>Open questions</h2>
+<div class="open" id="open">
+  <label>What else from Mathias's mock-ups should we keep? <small>Origins (ticket, session, Slack thread), the agent pack, overlap with other changes, risks and rabbit holes…</small></label>
+  <textarea data-q="Keep from Mathias"></textarea>
+  <label>What should we drop from today's flow? <small>A screen, a step, a file, a gate.</small></label>
+  <textarea data-q="Drop from today"></textarea>
+  <label>Who reviews which floor? <small>E.g. product owner for 0, architect for 1 to 3, developer and tester for 4.</small></label>
+  <textarea data-q="Reviewers per floor"></textarea>
+</div>
+</section>
+</main>
+
+<footer class="bar">
+  <span class="count" id="count">0 of 14 picked</span>
+  <span style="flex:1"></span>
+  <button class="btn" id="reset">Reset</button>
+  <button class="btn primary" id="copy">Copy my choices</button>
+</footer>
+
+<script>
+const root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
+
+const KEY='specs-choices';
+let saved={};try{saved=JSON.parse(store.get(KEY)||'{}')||{}}catch{saved={}}
+const qs=[...document.querySelectorAll('section.q[data-q]')];
+function count(){document.getElementById('count').textContent=`${qs.filter(s=>s.querySelector('[aria-pressed=true]')).length} of ${qs.length} picked`}
+function save(){
+  const o={};
+  qs.forEach(s=>{
+    const on=[...s.querySelectorAll('.opt[aria-pressed=true]')].map(p=>p.dataset.v);
+    o[s.dataset.q]={pick:s.dataset.multi?on:(on[0]||''),note:s.querySelector('.note').value};
+  });
+  document.querySelectorAll('#open textarea').forEach(t=>o[t.dataset.q]={answer:t.value});
+  store.set(KEY,JSON.stringify(o));count();
+  return o;
+}
+qs.forEach(s=>{
+  const opts=[...s.querySelectorAll('.opt')];
+  const multi=!!s.dataset.multi;
+  const prev=saved[s.dataset.q]?.pick;
+  opts.forEach(b=>{
+    const was=multi?(Array.isArray(prev)&&prev.includes(b.dataset.v)):prev===b.dataset.v;
+    b.setAttribute('aria-pressed',was?'true':'false');
+    b.onclick=()=>{
+      const on=b.getAttribute('aria-pressed')==='true';
+      if(!multi)opts.forEach(o=>o.setAttribute('aria-pressed','false'));
+      b.setAttribute('aria-pressed',on?'false':'true');save();
+    };
+  });
+  const n=s.querySelector('.note');n.value=saved[s.dataset.q]?.note||'';n.oninput=save;
+});
+document.querySelectorAll('#open textarea').forEach(t=>{t.value=saved[t.dataset.q]?.answer||'';t.oninput=save});
+count();
+
+document.getElementById('reset').onclick=()=>{store.set(KEY,'{}');location.reload()};
+document.getElementById('copy').onclick=async()=>{
+  const o=save();
+  const pickText=p=>Array.isArray(p)?(p.length?p.join(', '):''):p;
+  const lines=Object.entries(o).map(([k,v])=>v.answer!==undefined?(v.answer?`- **${k}:** ${v.answer}`:''):`- **${k}:** ${pickText(v.pick)||'(no pick)'}${v.note?` — ${v.note}`:''}`).filter(Boolean);
+  const txt='## My choices for the spec flow (after Mathias\'s proposals)\n\n'+lines.join('\n');
+  const btn=document.getElementById('copy');
+  try{await navigator.clipboard.writeText(txt);btn.textContent='Copied ✓'}
+  catch{
+    const t=document.createElement('textarea');
+    t.value=txt;t.setAttribute('readonly','');t.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.append(t);t.select();document.execCommand('copy');t.remove();btn.textContent='Copied ✓';
+  }
+  setTimeout(()=>btn.textContent='Copy my choices',1800);
+};
+</script>
+</body>
+</html>
