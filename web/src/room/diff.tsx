@@ -100,12 +100,19 @@ function TermsDiff({ feature }: { feature: number }) {
 /** Decisions that record that nothing changes. */
 const NO_CHANGE = /\b(no (component |code |container )?changes?|unchanged|has no components|keeps (its|no) (components|containers))\b/i;
 
+/** A clause that says something stays as it is. */
+const STAYS = /\b(stays?|keeps?|unchanged|no change)\b/i;
+
 /** Which of a feature's decisions alter each element, counting an element's descendants as part of it. */
 function decisionsByElement(ds: Decision[], model: Model | null | undefined): Map<string, Decision[]> {
   const parent = new Map((model?.elements ?? []).map((e) => [e.id, e.parent ?? null] as const));
   const out = new Map<string, Decision[]>();
+  const name = new Map((model?.elements ?? []).map((e) => [e.id, e.name.toLowerCase()] as const));
   for (const d of ds)
     for (const el of d.elements) {
+      // "…; Chat agent and landscape stay as they are": the clause naming it says it stays.
+      const n = name.get(el);
+      if (n && d.title.toLowerCase().split(/[;,]/).some((c) => c.includes(n) && STAYS.test(c))) continue;
       const seen = new Set<string>();
       for (let id: string | null | undefined = el; id && !seen.has(id); id = parent.get(id)) {
         seen.add(id);
@@ -124,7 +131,8 @@ function ModelDiff({ feature, level, view: key, decisions = [], model }: { featu
   const [types, setTypes] = useState<string[]>([]);
   // Decisions still in play first; built ones count too, the diff is against main.
   // ponytail: a title check for "no change" decisions; a field on the decision if this misfires.
-  const ds = decisions.filter((d) => d.status !== 'rejected' && d.status !== 'superseded' && !NO_CHANGE.test(d.title));
+  // Only this floor's decisions: a code change is not a container change.
+  const ds = decisions.filter((d) => d.level === level && d.status !== 'rejected' && d.status !== 'superseded' && !NO_CHANGE.test(d.title));
   const byEl = decisionsByElement(ds, model);
   const byKey = [...byEl.keys()].sort().join(',');
   useEffect(() => {
@@ -162,7 +170,26 @@ function ModelDiff({ feature, level, view: key, decisions = [], model }: { featu
   const nodes = Object.entries(view.diff?.nodes ?? {}).filter(([, c]) => c.change !== 'inside');
   const edges = Object.entries(view.diff?.edges ?? {}).filter(([, c]) => c !== 'inside');
   const edge = (id: string) => view.edges.find((e) => e.id === id);
-  const order = (d: Decision) => (d.level === level ? 0 : 1) + (d.status === 'proposed' || d.status === 'accepted' ? 0 : 2);
+  const order = (d: Decision) => (d.status === 'proposed' || d.status === 'accepted' ? 0 : 1);
+  if (!nodes.length && !edges.length)
+    return (
+      <div className="rm-diff rm-pad">
+        <div className="rm-dhead">
+          <b>Nothing changes at this level</b>
+        </div>
+        <p className="rm-muted">The model is the same as on main, and no decision on this floor changes an element of {view.title ?? key}.</p>
+        {level === 'component' && types.length > 0 && (
+          <>
+            <h4>New types in the code</h4>
+            {types.map((t) => (
+              <div key={t} className="rm-dl add">
+                + {t}
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    );
   return (
     <div className="rm-diffsplit">
       <div className="rm-diffcanvas">

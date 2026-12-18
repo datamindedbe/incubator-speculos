@@ -16,7 +16,9 @@ import '../room/room.css';
 // ---------------------------------------------------------------------------
 
 export function DiffSheet({ f, level, floors, model, decisions, onClose }: { f: Feature; level: Level; floors: Level[]; model: Model | null; decisions: Decision[]; onClose: () => void }) {
-  const [floor, setFloor] = useState<Level>(level);
+  // The floor the room is on; the other floors have their own moment.
+  const floor = level;
+  void floors;
   const [what, setWhat] = useState<'stage' | 'spec'>('stage');
   const [since, setSince] = useState<'gate' | 'commit'>('gate');
   const owner = Object.values(f.crew ?? {}).map((c) => c?.Owner).filter((o): o is string => !!o).map((o) => o.replace(/^proxy:(.+)$/, "$1's cat"));
@@ -32,20 +34,13 @@ export function DiffSheet({ f, level, floors, model, decisions, onClose }: { f: 
     <div className="fw-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="fw-card fw-sheet fw-wide fw-diffsheet" role="dialog" aria-label="Diff">
         <div className="fw-gtop">
-          <h3>What changed against main</h3>
+          <h3>What changes on the {FLOOR_NAME[floor]} floor</h3>
           <span className="fw-sp" />
           <button className="fw-iconbtn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
         </div>
         <div className="fw-difftabs">
-          <div className="fw-seg">
-            {floors.map((l) => (
-              <button key={l} className={floor === l ? 'cur' : ''} onClick={() => setFloor(l)}>
-                {FLOOR_NAME[l]}
-              </button>
-            ))}
-          </div>
           <span className="fw-sp" />
           <div className="fw-seg">
             <button className={what === 'stage' ? 'cur' : ''} onClick={() => setWhat('stage')}>
