@@ -152,10 +152,10 @@
 .rm-beforeafter figcaption { font-size: 11px; color: var(--muted); }
 
 .rm-dhead { font-size: 15px; margin-bottom: 12px; }
-.rm-dnode { border-left: 3px solid var(--line); padding: 6px 10px; margin: 0 0 10px; border-radius: 0 6px 6px 0; background: var(--surface); }
-.rm-dnode.add { border-left-color: var(--added-fg); }
-.rm-dnode.chg { border-left-color: var(--changed-fg, #b7791f); }
-.rm-dnode.del { border-left-color: var(--removed-fg, #c0392b); }
+.rm-dnode { border: 1px solid var(--line); padding: 8px 10px; margin: 0 0 10px; border-radius: 6px; background: var(--surface); }
+.rm-dnode.add { background: color-mix(in srgb, var(--added-fg) 7%, var(--surface)); }
+.rm-dnode.chg { background: color-mix(in srgb, var(--changed-fg, #b7791f) 7%, var(--surface)); }
+.rm-dnode.del { background: color-mix(in srgb, var(--removed-fg, #c0392b) 7%, var(--surface)); }
 .rm-dname { font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
 .rm-dname .rm-muted { font-weight: 400; font-size: 12px; }
 .rm-dsign { width: 1ch; }
