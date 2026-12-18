@@ -43,6 +43,18 @@ pub struct Feature {
     /// What the feature does, as people described it.
     #[serde(default)]
     pub what: String,
+    /// Who fills each role on each floor (see `spec::template`).
+    #[serde(default)]
+    pub crew: BTreeMap<Level, crate::spec::Crew>,
+    /// The GitHub issue it came from, as a URL or `#46`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// The branch its specs, decisions and code land on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Its draft pull request, as a URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<String>,
     /// Markdown after the why and the what.
     #[serde(default)]
     pub body: String,
@@ -61,6 +73,14 @@ struct Front {
     delegated: Vec<Level>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     open: BTreeMap<Level, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    crew: BTreeMap<Level, crate::spec::Crew>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    issue: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pr: Option<String>,
 }
 
 const WHY: &str = "## Why\n";
@@ -75,10 +95,14 @@ impl Feature {
             status: Status::Open,
             date: date.to_string(),
             started: None,
-            level: Level::Context,
+            level: Level::Idea,
             participants: BTreeMap::new(),
             delegated: vec![],
             open: BTreeMap::new(),
+            crew: BTreeMap::new(),
+            issue: None,
+            branch: None,
+            pr: None,
             why: why.trim().to_string(),
             what: String::new(),
             body: String::new(),
@@ -94,6 +118,10 @@ impl Feature {
             participants: self.participants.clone(),
             delegated: self.delegated.clone(),
             open: self.open.clone(),
+            crew: self.crew.clone(),
+            issue: self.issue.clone(),
+            branch: self.branch.clone(),
+            pr: self.pr.clone(),
         };
         let yaml = serde_yaml::to_string(&front).unwrap_or_default();
         let what = if self.what.is_empty() {
@@ -153,10 +181,32 @@ impl Feature {
             participants: front.participants,
             delegated: front.delegated,
             open: front.open,
+            crew: front.crew,
+            issue: front.issue,
+            branch: front.branch,
+            pr: front.pr,
             why: why.to_string(),
             what: what.to_string(),
             body: rest.to_string(),
         })
+    }
+
+    /// The folder next to the feature file that holds its specs, proof,
+    /// meeting logs and event log: `0007-ping-owners`.
+    pub fn folder(&self) -> String {
+        self.file.trim_end_matches(".md").to_string()
+    }
+
+    /// Who fills the roles on a floor: what was chosen, over the floor's defaults.
+    pub fn crew_at(&self, level: Level, owner: Option<&str>) -> crate::spec::Crew {
+        let mut crew = crate::spec::default_crew(level, owner);
+        if let Some(chosen) = self.crew.get(&level) {
+            for (role, who) in chosen {
+                crew.insert(role.clone(), who.clone());
+            }
+        }
+        crew.retain(|_, w| !w.trim().is_empty());
+        crew
     }
 
     /// The people and agents taking part at a level.
@@ -184,6 +234,8 @@ mod tests {
         f.open.insert(Level::Component, vec!["Queue or direct call?".into()]);
         f.what = "Posts the title and a link of each accepted decision to the team channel.".into();
         f.body = "## Notes\n\nSlack first.\n".into();
+        f.issue = Some("#46".into());
+        f.crew.insert(Level::Idea, [("Owner".to_string(), "Jonny".to_string())].into());
         assert_eq!(f.file, "0001-decision-notifications.md");
         let back = Feature::parse(&f.file, &f.render()).unwrap();
         assert_eq!(back, f);
@@ -196,7 +248,11 @@ mod tests {
         assert_eq!(Level::of_view("landscape"), Some(Level::Context));
         assert_eq!(Level::of_view("components:server"), Some(Level::Component));
         assert_eq!(Level::of_view("code:server-api"), Some(Level::Code));
-        assert_eq!(Level::of_view("contextmap"), None);
+        assert_eq!(Level::of_view("contextmap"), Some(Level::Domain));
+        assert_eq!(Level::of_view("idea"), Some(Level::Idea));
+        assert_eq!(Level::Idea.below(), Some(Level::Domain));
+        assert_eq!(Level::Idea.above(), None);
+        assert_eq!(Level::Code.below(), None);
         assert!(Level::Container < Level::Code);
     }
 }

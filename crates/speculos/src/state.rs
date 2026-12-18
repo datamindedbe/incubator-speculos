@@ -4,10 +4,11 @@
 use crate::workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use speculos_core::decision::{Decision, Draft, Level, Status};
+use speculos_core::decision::{Decision, Draft, Level, Scope, Status};
 use speculos_core::feature::{self, Feature};
 use speculos_core::interpret::{self, Command, Context};
 use speculos_core::session::Session as Meeting;
+use speculos_core::spec::Spec;
 use speculos_core::{lint, ops, Model, Op, ViewKind};
 use std::collections::HashMap;
 use std::io::Write;
@@ -118,7 +119,7 @@ fn steer(text: &str) -> Option<Action> {
         "naar beneden",
         "zoom in",
     ]) {
-        return Some(Action::Down { into: None });
+        return Some(Action::Down { into: None, force: false });
     }
     if has(&[
         "skip this level",
@@ -160,7 +161,20 @@ fn now_stamp() -> String {
 }
 
 pub(crate) fn today() -> String {
-    let days = (now_ms() / 86_400_000) as i64 + 719_468;
+    let (y, m, d) = civil(now_ms());
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// An ISO 8601 UTC time, `2026-12-18T10:32:05Z`, of ms since the epoch.
+pub fn iso(ms: u64) -> String {
+    let (y, m, d) = civil(ms);
+    let secs = ms / 1000 % 86_400;
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// Year, month and day (UTC) of ms since the epoch (Howard Hinnant's civil_from_days).
+fn civil(ms: u64) -> (i64, i64, i64) {
+    let days = (ms / 86_400_000) as i64 + 719_468;
     let era = days.div_euclid(146_097);
     let doe = days - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -169,7 +183,7 @@ pub(crate) fn today() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
+    (y, m, d)
 }
 
 /// Something the room asks SpeculOS to do, by voice, chat or the CLI.
@@ -182,6 +196,39 @@ pub enum Action {
         why: String,
         #[serde(default)]
         what: Option<String>,
+        /// The GitHub issue it comes from: a URL or `#46`.
+        #[serde(default)]
+        issue: Option<String>,
+    },
+    /// Work on another open feature: the building's "open the doors".
+    Switch {
+        feature: u32,
+    },
+    /// Add an item to, remove one from, or rewrite one in a section of a
+    /// floor's spec: `{"do": "spec", "feature"?: 3, "level"?: "domain",
+    /// "section": "Rules", "add"?: "…", "remove"?: "…", "replace"?: {"old": "…", "new": "…"}}`.
+    /// The open feature and the room's floor when not given; `replace` with an
+    /// empty `new` removes the item.
+    Spec {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feature: Option<u32>,
+        #[serde(default)]
+        level: Option<Level>,
+        section: String,
+        #[serde(default)]
+        add: Option<String>,
+        #[serde(default)]
+        remove: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replace: Option<SpecReplace>,
+    },
+    /// Fill a role on a floor: a person's name, `proxy:Name`, or an agent id.
+    Crew {
+        #[serde(default)]
+        feature: Option<u32>,
+        level: Level,
+        role: String,
+        who: String,
     },
     /// Update the open feature from what people said about it.
     Describe {
@@ -196,6 +243,9 @@ pub enum Action {
     Down {
         #[serde(default)]
         into: Option<String>,
+        /// Leave even when the floor's gate is not green.
+        #[serde(default)]
+        force: bool,
     },
     Up,
     /// Reopen an earlier decision.
@@ -236,6 +286,67 @@ pub enum Action {
         #[serde(default)]
         level: Option<Level>,
     },
+    /// Ask a person to join the current floor, or to send their cat (a proxy agent).
+    Invite {
+        person: String,
+        #[serde(default)]
+        why: String,
+        #[serde(default)]
+        cat: bool,
+    },
+    /// Propose sending the feature back to a floor; a person confirms it.
+    #[serde(rename = "sendback")]
+    SendBack {
+        floor: Level,
+        #[serde(default)]
+        reason: String,
+        #[serde(default)]
+        proposed_by: Option<String>,
+    },
+    /// Confirm the pending send-back, to its floor or to another one.
+    #[serde(rename = "sendback.confirm")]
+    ConfirmSendBack {
+        #[serde(default)]
+        floor: Option<Level>,
+    },
+    /// Drop the pending send-back.
+    #[serde(rename = "sendback.dismiss")]
+    DismissSendBack {},
+    /// Pass the floor's gate and ride down; with a reason, even when it is not green.
+    Gate {
+        #[serde(default, alias = "override")]
+        override_reason: Option<String>,
+    },
+    /// Make a decision an ADR (`scope: architecture`): a house rule for every feature.
+    Promote {
+        #[serde(alias = "decision")]
+        number: u32,
+        #[serde(default)]
+        why: Option<String>,
+        /// Who promoted it.
+        #[serde(default)]
+        by: Option<String>,
+    },
+    /// Make an ADR a feature decision (DR) again.
+    Demote {
+        #[serde(alias = "decision")]
+        number: u32,
+        #[serde(default)]
+        by: Option<String>,
+    },
+    /// Apply a feature's proposed architecture to the shared model (the open
+    /// feature when not given); what no longer applies is reported and stays proposed.
+    #[serde(rename = "architecture.merge", alias = "mergearchitecture")]
+    MergeArchitecture {
+        #[serde(default)]
+        feature: Option<u32>,
+    },
+    /// Drop a feature's proposed architecture.
+    #[serde(rename = "architecture.discard", alias = "discardarchitecture")]
+    DiscardArchitecture {
+        #[serde(default)]
+        feature: Option<u32>,
+    },
     /// Add or remove people and agents at a level (the current one when not given).
     Participants {
         #[serde(default)]
@@ -245,6 +356,14 @@ pub enum Action {
         #[serde(default)]
         remove: Vec<String>,
     },
+}
+
+/// An item of a spec section rewritten: `{"old": "…", "new": "…"}`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpecReplace {
+    pub old: String,
+    #[serde(default)]
+    pub new: String,
 }
 
 /// The Decision section of an ADR body, shortened.
@@ -320,10 +439,122 @@ pub struct Settings {
     pub ollama_model: String,
     /// WebSocket URL of the voice service, used by browsers to stream audio.
     pub voice_url: String,
+    /// How the moderator runs the room.
+    #[serde(default)]
+    pub moderator: ModeratorSettings,
+    /// The floors a feature stops at; the others are skipped when riding down or up.
+    #[serde(default = "all_floors")]
+    pub floors: Vec<Level>,
+    /// How long the room must be quiet, in ms, before the moderator and the
+    /// agents hear what was said (and the LLM interpreter reads it).
+    #[serde(default = "default_pause_ms")]
+    pub pause_ms: u64,
+    /// Which agents speak out loud.
+    #[serde(default)]
+    pub voice: VoiceSettings,
     /// What this server offers, for the UI. Set by the server; ignored when a
     /// client sends settings.
     #[serde(default, skip_deserializing)]
     pub offers: Offers,
+    /// The code repository the Code floor builds in. Set by the server; ignored
+    /// when a client sends settings.
+    #[serde(default, skip_deserializing)]
+    pub code: code_floor::CodeSettings,
+}
+
+fn all_floors() -> Vec<Level> {
+    Level::ALL.to_vec()
+}
+
+/// Floors from names (`idea,context,container,code`), top to bottom. Idea
+/// and Code are always kept: a feature starts at the one and ends at the other.
+pub fn parse_floors(names: &[String]) -> Result<Vec<Level>, String> {
+    let mut out = vec![Level::Idea, Level::Code];
+    for n in names.iter().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()) {
+        let l: Level = serde_json::from_value(json!(n))
+            .map_err(|_| format!("unknown floor `{n}`: use idea, domain, context, container, component, code"))?;
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The pause after which the room's agents answer.
+pub const DEFAULT_PAUSE_MS: u64 = 1200;
+
+fn default_pause_ms() -> u64 {
+    DEFAULT_PAUSE_MS
+}
+
+/// Text to speech for the agents other than the moderator (which has its own setting).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceSettings {
+    /// Speak every agent's turn, each with its own voice. Text is always shown too.
+    pub agents: bool,
+}
+
+/// How direct the moderator is: the slider from very polite to off the chart.
+/// Only the wording changes; the moderator decides the same at every stop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    Jessy,
+    #[default]
+    Wim,
+    Kris,
+    Adrian,
+}
+
+impl Style {
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Jessy => "jessy",
+            Style::Wim => "wim",
+            Style::Kris => "kris",
+            Style::Adrian => "adrian",
+        }
+    }
+}
+
+/// One item on the moderator's agenda for a floor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgendaItem {
+    pub item: String,
+    /// Who answers it: a person, a cat or an agent; empty when anyone may.
+    #[serde(default)]
+    pub who: String,
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// Someone the room asked to join a floor, in person or by sending their cat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Invite {
+    pub feature: u32,
+    pub level: Option<Level>,
+    pub person: String,
+    #[serde(default)]
+    pub why: String,
+    /// They send their cat: a proxy agent that speaks for them.
+    #[serde(default)]
+    pub cat: bool,
+    pub at: u64,
+}
+
+/// A proposal to send the feature back to a floor; a person confirms it or picks another floor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendBack {
+    pub feature: u32,
+    pub floor: Level,
+    pub reason: String,
+    pub proposed_by: String,
+    /// The floor the room was on when it was proposed.
+    pub from: Option<Level>,
+    pub at: u64,
 }
 
 /// Transcription engines and the language model this server can use.
@@ -336,6 +567,30 @@ pub struct Offers {
     pub scribe_voice_url: Option<String>,
     /// The LLM interpreter's backend and model, for display.
     pub llm: String,
+    /// The server can speak (it has an ElevenLabs key).
+    pub tts: bool,
+}
+
+/// How the moderator runs the room and speaks.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModeratorSettings {
+    /// How direct it is: the slider from Jessy to Adrian.
+    pub style: Style,
+    /// Speak the moderator's turns out loud (ElevenLabs text to speech).
+    pub voice: bool,
+    /// ElevenLabs voice id.
+    pub voice_id: String,
+}
+
+impl Default for ModeratorSettings {
+    fn default() -> Self {
+        ModeratorSettings {
+            style: Style::default(),
+            voice: false,
+            voice_id: crate::tts::DEFAULT_VOICE.into(),
+        }
+    }
 }
 
 impl Default for Settings {
@@ -346,7 +601,12 @@ impl Default for Settings {
             ollama_url: std::env::var("SPECULOS_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into()),
             ollama_model: std::env::var("SPECULOS_OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:7b".into()),
             voice_url: std::env::var("SPECULOS_VOICE_URL").unwrap_or_else(|_| "ws://127.0.0.1:4322".into()),
+            moderator: ModeratorSettings::default(),
+            floors: all_floors(),
+            pause_ms: DEFAULT_PAUSE_MS,
+            voice: VoiceSettings::default(),
             offers: Offers::default(),
+            code: code_floor::CodeSettings::default(),
         }
     }
 }
@@ -362,8 +622,8 @@ pub struct Session {
     pub file: PathBuf,
     pub model: Model,
     pub version: u64,
-    undo: Vec<Model>,
-    redo: Vec<Model>,
+    undo: Vec<overlay::Snap>,
+    redo: Vec<overlay::Snap>,
     /// Last text we wrote, so the file watcher can ignore our own writes.
     pub last_written: String,
     pub transcript: Vec<Segment>,
@@ -373,6 +633,8 @@ pub struct Session {
     pub shared_view: Option<String>,
     /// Segments not yet seen by the LLM interpreter.
     pub llm_pending: Vec<Segment>,
+    /// What people said since the moderator and the agents last heard the room.
+    pub turn_pending: Vec<Segment>,
     /// Speaker names by (source, speaker id); `true` when a person typed it.
     speaker_names: HashMap<(String, String), (String, bool)>,
     /// The decision records, by number.
@@ -403,6 +665,14 @@ pub struct Session {
     pub remote: Option<String>,
     /// AG-UI endpoint of the chat agent, if one runs.
     pub agent: Option<String>,
+    /// The moderator's voice, when the server has an ElevenLabs key.
+    pub tts: Option<crate::tts::Handle>,
+    /// The moderator's agenda, per feature and floor.
+    pub agendas: HashMap<(u32, Level), Vec<AgendaItem>>,
+    /// People asked to join, per feature.
+    pub invites: Vec<Invite>,
+    /// A send-back waiting for a person to confirm it.
+    pub send_back: Option<SendBack>,
     /// The OpenRouter key and default model, for agents that run outside the agent layer.
     pub openrouter: Option<(std::sync::Arc<str>, String)>,
 }
@@ -411,6 +681,8 @@ pub struct Session {
 pub struct OpsResult {
     pub version: u64,
     pub changes: Vec<String>,
+    /// The feature whose proposed architecture took the operations; `null`: the shared model.
+    pub feature: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -440,6 +712,7 @@ impl Session {
             settings: Settings::default(),
             shared_view: None,
             llm_pending: vec![],
+            turn_pending: vec![],
             speaker_names: HashMap::new(),
             decisions,
             features,
@@ -456,6 +729,10 @@ impl Session {
             saved: None,
             remote: None,
             agent: None,
+            tts: None,
+            agendas: HashMap::new(),
+            invites: vec![],
+            send_back: None,
             openrouter: None,
         }
     }
@@ -479,6 +756,7 @@ impl Session {
             "changes": changes,
             "canUndo": !self.undo.is_empty(),
             "canRedo": !self.redo.is_empty(),
+            "overlay": self.overlay_json(),
         })
     }
 
@@ -492,7 +770,7 @@ impl Session {
             "transcript": self.session_transcript(),
             "sharedView": self.shared_view,
             "decisions": self.decisions,
-            "features": self.features,
+            "features": self.features_json(),
             "tracks": self.tracks_message(),
             "sessions": self.sessions,
             "reviewing": self.reviewing,
@@ -501,18 +779,15 @@ impl Session {
 
     fn commit(&mut self, next: Model, source: &str, changes: Vec<String>) -> anyhow::Result<()> {
         let prev = std::mem::replace(&mut self.model, next);
-        self.undo.push(prev);
-        if self.undo.len() > UNDO_DEPTH {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
         if let Err(e) = self.persist_and_broadcast(source, &changes) {
             // Not written: keep memory and disk the same.
-            if let Some(prev) = self.undo.pop() {
-                self.model = prev;
-            }
+            self.model = prev;
             return Err(e);
         }
+        self.push_undo(overlay::Snap {
+            main: Some(prev),
+            overlay: None,
+        });
         Ok(())
     }
 
@@ -526,7 +801,17 @@ impl Session {
         Ok(())
     }
 
+    /// Applies operations where the room works: the open feature's proposed
+    /// architecture on a floor that designs it, else the shared model.
     pub fn apply(&mut self, ops_: &[Op], source: &str) -> Result<OpsResult, OpsError> {
+        self.apply_to(ops_, source, Target::Auto)
+    }
+
+    /// Applies operations to the shared model or to a feature's proposal.
+    pub fn apply_to(&mut self, ops_: &[Op], source: &str, target: Target) -> Result<OpsResult, OpsError> {
+        if let Some(n) = self.resolve_target(target) {
+            return self.apply_overlay(n, ops_, source);
+        }
         let (next, changes) = ops::apply_all(&self.model, ops_).map_err(|(i, e)| OpsError {
             error: e.to_string(),
             index: Some(i),
@@ -539,22 +824,22 @@ impl Session {
         Ok(OpsResult {
             version: self.version,
             changes: described,
+            feature: None,
         })
     }
 
+    /// Undoes the last change, to the shared model or a feature's proposal.
     pub fn undo(&mut self) -> anyhow::Result<bool> {
         let Some(prev) = self.undo.pop() else { return Ok(false) };
-        let cur = std::mem::replace(&mut self.model, prev);
+        let cur = self.restore(prev, "undo")?;
         self.redo.push(cur);
-        self.persist_and_broadcast("undo", &["undo".into()])?;
         Ok(true)
     }
 
     pub fn redo(&mut self) -> anyhow::Result<bool> {
         let Some(next) = self.redo.pop() else { return Ok(false) };
-        let cur = std::mem::replace(&mut self.model, next);
+        let cur = self.restore(next, "redo")?;
         self.undo.push(cur);
-        self.persist_and_broadcast("redo", &["redo".into()])?;
         Ok(true)
     }
 
@@ -568,8 +853,10 @@ impl Session {
             Ok(m) if m == self.model => self.last_written = text,
             Ok(m) => {
                 let prev = std::mem::replace(&mut self.model, m);
-                self.undo.push(prev);
-                self.redo.clear();
+                self.push_undo(overlay::Snap {
+                    main: Some(prev),
+                    overlay: None,
+                });
                 self.version += 1;
                 self.last_written = text;
                 self.send(self.model_message("file", &["model file changed on disk".into()]));
@@ -580,6 +867,7 @@ impl Session {
 
     pub fn set_settings(&mut self, mut s: Settings) {
         s.offers = std::mem::take(&mut self.settings.offers);
+        s.code = self.settings.code.clone();
         self.settings = s;
         self.send(json!({"type": "settings", "settings": self.settings}));
     }
@@ -632,7 +920,7 @@ impl Session {
         if self.suggestions[idx].status != SuggestionStatus::Pending && self.suggestions[idx].status != SuggestionStatus::Failed {
             return Err("suggestion already decided".into());
         }
-        let before = self.model.clone();
+        let before = self.working_model();
         if accept {
             let ops_ = self.suggestions[idx].ops.clone();
             let who = format!("voice:{}", self.suggestions[idx].speaker);
@@ -668,7 +956,7 @@ impl Session {
                 .and_then(|d| d.level);
             let level = s.level.or_else(|| self.level()).or(replaced);
             let mut d = Decision::new(number, status, &today(), &draft, &s.summary, &s.said);
-            let diff = speculos_core::diff::diff(&before, &self.model);
+            let diff = speculos_core::diff::diff(&before, &self.working_model());
             for e in diff.elements.added.iter().chain(&diff.elements.changed) {
                 if !d.elements.contains(&e.id) {
                     d.elements.push(e.id.clone());
@@ -688,6 +976,14 @@ impl Session {
                 }
             }
             self.write_decision(&d);
+            if let Some(f) = self.feature().cloned() {
+                self.log_event(
+                    &f,
+                    "decision",
+                    json!({"number": d.number, "title": d.title, "status": d.status, "scope": d.scope,
+                           "actor": if by_people { d.deciders.join(", ") } else { self.suggestions[idx].source.trim_start_matches("agent:").to_string() }}),
+                );
+            }
             let (number, title, level) = (d.number, d.title.clone(), d.level);
             self.decisions.push(d);
             self.broadcast_decisions();
@@ -801,14 +1097,155 @@ impl Session {
             Some(x) => *x = f,
             None => self.features.push(f),
         }
-        self.send(json!({"type": "features", "features": self.features}));
+        self.send(json!({"type": "features", "features": self.features_json()}));
+    }
+
+    /// The folder next to a feature's file: its specs, proof, meetings and log.
+    fn feature_dir(&self, f: &Feature) -> PathBuf {
+        records_dir(&self.file, "features").join(f.folder())
+    }
+
+    /// A floor's spec as it is on disk, or an empty one.
+    pub fn spec_of(&self, f: &Feature, level: Level) -> Spec {
+        let path = self.feature_dir(f).join(Spec::file_name(level));
+        std::fs::read_to_string(path).map_or_else(|_| Spec::new(level), |t| Spec::parse(level, &t))
+    }
+
+    fn save_spec(&mut self, f: &Feature, spec: &Spec) {
+        let dir = self.feature_dir(f);
+        let written =
+            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(Spec::file_name(spec.level)), spec.render(&f.title)));
+        if let Err(e) = written {
+            eprintln!("features: cannot write the {} spec of {}: {e}", spec.level.name(), f.file);
+        }
+        self.send(json!({"type": "features", "features": self.features_json()}));
+    }
+
+    /// Whether a feature may leave a floor, line by line.
+    pub fn gate_of(&self, f: &Feature, level: Level) -> Vec<speculos_core::spec::Check> {
+        let open = self
+            .decisions
+            .iter()
+            .filter(|d| d.feature == Some(f.number) && d.level == Some(level) && d.status == Status::Proposed)
+            .count();
+        speculos_core::spec::gate(&self.spec_of(f, level), &f.crew_at(level, None), open)
+    }
+
+    /// Features with, per floor, the spec, the crew and the gate.
+    pub fn features_json(&self) -> Value {
+        let list: Vec<Value> = self
+            .features
+            .iter()
+            .map(|f| {
+                let floors: Vec<Value> = Level::ALL
+                    .iter()
+                    .map(|&l| {
+                        let t = speculos_core::spec::template(l);
+                        let gate = self.gate_of(f, l);
+                        json!({
+                            "level": l,
+                            "spec": t.spec,
+                            "sections": self.spec_of(f, l).sections,
+                            "roles": t.roles.iter().map(|r| r.name).collect::<Vec<_>>(),
+                            "crew": f.crew_at(l, None),
+                            "gateLeft": gate.iter().filter(|c| !c.ok).count(),
+                            "gate": gate,
+                            "agenda": self.agendas.get(&(f.number, l)).cloned().unwrap_or_default(),
+                            "on": self.floor_on(l),
+                        })
+                    })
+                    .collect();
+                let mut v = serde_json::to_value(f).unwrap_or_default();
+                v["floors"] = json!(floors);
+                v["invites"] = json!(self.invites.iter().filter(|i| i.feature == f.number).collect::<Vec<_>>());
+                v["sendBack"] = json!(self.send_back.as_ref().filter(|b| b.feature == f.number));
+                self.decorate_code(f, &mut v);
+                v["violations"] = json!(self.violations(f.number));
+                v["architectureOps"] = json!(self.overlay_entries(f.number).len());
+                v
+            })
+            .collect();
+        json!(list)
+    }
+
+    /// Appends one event to the feature's log, `features/<feature>/log.jsonl`.
+    pub fn log_event(&self, f: &Feature, kind: &str, data: Value) {
+        use std::io::Write;
+        let dir = self.feature_dir(f);
+        let line = json!({"at": now_stamp(), "t": now_ms(), "kind": kind, "level": self.level(), "data": data});
+        let written = std::fs::create_dir_all(&dir).and_then(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("log.jsonl"))
+                .and_then(|mut file| writeln!(file, "{line}"))
+        });
+        if let Err(e) = written {
+            eprintln!("features: cannot log to {}: {e}", f.folder());
+        }
+    }
+
+    /// What happened on a feature, floor by floor: see [`crate::activity`].
+    pub fn activity(&self, number: u32) -> Option<Value> {
+        let f = self.features.iter().find(|f| f.number == number)?;
+        let logs: Vec<crate::activity::LogLine> = self
+            .features
+            .iter()
+            .flat_map(|x| {
+                let text = std::fs::read_to_string(self.feature_dir(x).join("log.jsonl")).unwrap_or_default();
+                text.lines()
+                    .filter_map(|l| crate::activity::LogLine::parse(x.number, l, stamp_ms))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        Some(crate::activity::activity(
+            number,
+            &logs,
+            &self.transcript,
+            f.status == feature::Status::Open,
+            now_ms(),
+        ))
+    }
+
+    /// Makes an open feature the one the room works on, and rides to its floor.
+    pub fn switch_feature(&mut self, number: u32) -> Result<(), String> {
+        let i = self.features.iter().position(|f| f.number == number).ok_or("unknown feature")?;
+        let mut f = self.features.remove(i);
+        f.status = feature::Status::Open;
+        let (level, title) = (f.level, f.title.clone());
+        self.save_feature(f);
+        self.say(&format!("Feature {number:04}: {title}, on the {} floor.", level.name()));
+        self.navigate(&self.view_of_level(level));
+        Ok(())
+    }
+
+    /// A view that shows a floor: the brief, the context map, or the C4 views.
+    fn view_of_level(&self, level: Level) -> String {
+        let model = self.working_model();
+        use speculos_core::model::Kind;
+        let first = |kind: Kind| {
+            model
+                .elements
+                .iter()
+                .find(|e| e.kind == kind && !e.external && model.elements.iter().any(|c| c.parent.as_deref() == Some(e.id.as_str())))
+                .map(|e| e.id.clone())
+        };
+        match level {
+            Level::Idea => "idea".into(),
+            Level::Domain => "contextmap".into(),
+            Level::Context => "landscape".into(),
+            Level::Container => first(Kind::System).map_or("landscape".into(), |e| format!("containers:{e}")),
+            Level::Component => first(Kind::Container).map_or("landscape".into(), |e| format!("components:{e}")),
+            Level::Code => first(Kind::Component).map_or("landscape".into(), |e| format!("code:{e}")),
+        }
     }
 
     /// Starts a feature from a request and its why. Every level starts with the
     /// people heard recently and the agents meant for that level.
-    pub fn start_feature(&mut self, title: &str, why: &str) -> u32 {
+    pub fn start_feature(&mut self, title: &str, why: &str, issue: Option<String>) -> u32 {
         let number = self.features.iter().map(|f| f.number).max().unwrap_or(0) + 1;
         let mut f = Feature::new(number, title, why, &today());
+        f.issue = issue.filter(|i| !i.trim().is_empty());
         f.started = Some(now_stamp());
         let start = self.transcript.len().saturating_sub(60);
         let mut people: Vec<String> = vec![];
@@ -832,20 +1269,16 @@ impl Session {
             );
             f.participants.insert(level, who);
         }
-        for older in self
-            .features
-            .iter()
-            .filter(|x| x.status == feature::Status::Open)
-            .cloned()
-            .collect::<Vec<_>>()
-        {
-            self.save_feature(Feature {
-                status: feature::Status::Done,
-                ..older
-            });
-        }
+        // Earlier features stay open: they wait in the building.
+        let first = f.clone();
         self.save_feature(f);
-        self.bell_run(Level::Context);
+        let mut brief = Spec::new(Level::Idea);
+        brief.add("Problem", why);
+        if let Some(i) = &first.issue {
+            brief.add("Issues", i);
+        }
+        self.save_spec(&first, &brief);
+        self.bell_run(Level::Idea);
         self.session_touch();
         if let Some(mut m) = self.sessions.last().cloned() {
             if !m.features.contains(&number) {
@@ -856,7 +1289,7 @@ impl Session {
         // The new feature starts with an empty conversation.
         self.send(json!({"type": "transcript", "transcript": []}));
         self.say(&format!("New feature {number:04}: {title}. Why: {}", why.trim()));
-        self.navigate("landscape");
+        self.navigate("idea");
         number
     }
 
@@ -910,10 +1343,11 @@ impl Session {
         let Some(level) = Level::of_view(view) else { return };
         if let Some(f) = self.feature().cloned() {
             if f.level != level {
+                self.log_event(&f, "move", json!({"from": f.level, "to": level}));
                 let delegated = f.delegated.contains(&level);
                 let open = f.open.get(&level).is_some_and(|o| !o.is_empty());
                 self.save_feature(Feature { level, ..f });
-                if before != Some(level) {
+                if before != Some(level) && self.floor_on(level) {
                     // Work out a delegated level once; otherwise the bellboy checks the floor.
                     if delegated && !self.level_done(level) {
                         self.delegate_run(level);
@@ -944,7 +1378,8 @@ impl Session {
 
     /// The view a decision was made on.
     fn view_for(&self, d: &Decision) -> Option<String> {
-        let e = self.model.element(d.elements.first()?)?;
+        let model = self.working_model();
+        let e = model.element(d.elements.first()?)?;
         Some(match (d.level, e.kind) {
             (Some(Level::Code), _) => format!("code:{}", e.id),
             (_, speculos_core::model::Kind::Component) => format!("components:{}", e.parent.clone()?),
@@ -965,7 +1400,7 @@ impl Session {
             self.bell_run(level.unwrap_or(Level::Context));
             return;
         }
-        let next = level.and_then(|l| Level::ALL.into_iter().find(|n| *n > l));
+        let next = level.and_then(|l| Level::ALL.into_iter().find(|n| *n > l && self.floor_on(*n)));
         let delegated = self.feature().is_some_and(|f| next.is_some_and(|n| f.delegated.contains(&n)));
         // Written by an agent: the bellboy or the Specifier moves the room on, no advice needed.
         if !by_people && !delegated {
@@ -1034,9 +1469,20 @@ impl Session {
 
     /// Carries out something the room asked for: by voice, chat or the CLI.
     pub fn act(&mut self, a: Action) -> Result<(), String> {
+        // Everything the room does is logged with the feature it was done on;
+        // starting a feature is the first line of the new feature's own log.
+        let logged = serde_json::to_value(&a).unwrap_or_default();
+        if !matches!(a, Action::Feature { .. }) {
+            if let Some(f) = self.feature().cloned() {
+                self.log_event(&f, "action", logged.clone());
+            }
+        }
         match a {
-            Action::Feature { title, why, what } => {
-                self.start_feature(&title, &why);
+            Action::Feature { title, why, what, issue } => {
+                let number = self.start_feature(&title, &why, issue);
+                if let Some(f) = self.features.iter().find(|f| f.number == number).cloned() {
+                    self.log_event(&f, "action", logged);
+                }
                 if let Some(what) = what.filter(|w| !w.trim().is_empty()) {
                     self.act(Action::Describe {
                         title: None,
@@ -1063,8 +1509,60 @@ impl Session {
                     format!("Feature updated. What: {what}")
                 });
             }
-            Action::Down { into } => self.go_down(into.as_deref())?,
-            Action::Up => self.go_up()?,
+            Action::Down { into, force } => {
+                let leaving = self.feature().cloned().zip(self.level());
+                if let Some((f, level)) = &leaving {
+                    let missing: Vec<String> = self.gate_of(f, *level).into_iter().filter(|c| !c.ok).map(|c| c.what).collect();
+                    if !missing.is_empty() && !force {
+                        return Err(format!("not ready to leave the {} floor: {}", level.name(), missing.join("; ")));
+                    }
+                }
+                self.ride_down(into.as_deref())?;
+                // The spec as it passed the gate: what later diffs compare with.
+                if let Some((f, level)) = leaving {
+                    self.snapshot_gate(&f, level, force);
+                }
+            }
+            Action::Switch { feature } => self.switch_feature(feature)?,
+            Action::Spec {
+                feature,
+                level,
+                section,
+                add,
+                remove,
+                replace,
+            } => {
+                let f = match feature {
+                    Some(n) => self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?,
+                    None => self.feature().cloned().ok_or("no feature yet: start one with its why")?,
+                };
+                let level = level.or_else(|| self.level().filter(|_| feature.is_none())).unwrap_or(f.level);
+                let mut spec = self.spec_of(&f, level);
+                if let Some(r) = replace {
+                    if !spec.replace(&section, &r.old, &r.new) {
+                        return Err(format!("{section} has no item \"{}\"", r.old.trim()));
+                    }
+                }
+                if let Some(a) = add {
+                    spec.add(&section, &a);
+                }
+                if let Some(r) = remove {
+                    spec.remove(&section, &r);
+                }
+                self.save_spec(&f, &spec);
+            }
+            Action::Crew { feature, level, role, who } => {
+                let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
+                let mut f = self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?;
+                f.crew.entry(level).or_default().insert(role.clone(), who.trim().to_string());
+                self.save_feature(f);
+                self.say(&format!(
+                    "{role} on the {} floor: {}",
+                    level.name(),
+                    if who.trim().is_empty() { "nobody" } else { who.trim() }
+                ));
+            }
+            Action::Up => self.ride_up()?,
             Action::Review { decision } => self.review(decision)?,
             Action::Delegate { levels } => {
                 self.set_delegated(&levels, &[])?;
@@ -1083,7 +1581,21 @@ impl Session {
                 }
             }
             Action::TakeBack { levels } => self.set_delegated(&[], &levels)?,
+            Action::MergeArchitecture { feature } => {
+                let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
+                self.merge_architecture(n)?;
+            }
+            Action::DiscardArchitecture { feature } => {
+                let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
+                self.discard_architecture(n)?;
+            }
             Action::Ship { to } => {
+                // A shipped feature's architecture is the shared one from now on.
+                if let Some(n) = self.feature().map(|f| f.number) {
+                    if !self.overlay_entries(n).is_empty() {
+                        self.merge_architecture(n)?;
+                    }
+                }
                 let to = if to == "main" { "main" } else { "pr" };
                 self.say(&if to == "main" {
                     "Pushing the feature to main.".to_string()
@@ -1113,10 +1625,10 @@ impl Session {
                 self.implement_feature();
             }
             Action::Level { level } => {
-                for _ in 0..4 {
+                for _ in 0..Level::ALL.len() {
                     match self.level().unwrap_or(Level::Context) {
-                        l if l < level => self.go_down(None)?,
-                        l if l > level => self.go_up()?,
+                        l if l < level => self.ride_down(None)?,
+                        l if l > level => self.ride_up()?,
                         _ => break,
                     }
                 }
@@ -1141,18 +1653,93 @@ impl Session {
                 self.say(&format!("Session {n:04} started."));
             }
             Action::Participants { level, add, remove } => self.set_participants(level, &add, &remove)?,
+            Action::Invite { person, why, cat } => self.invite(&person, &why, cat)?,
+            Action::SendBack {
+                floor,
+                reason,
+                proposed_by,
+            } => {
+                let f = self.feature().map(|f| f.number).ok_or("no feature yet: start one with its why")?;
+                let by = proposed_by.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| "moderator".into());
+                self.say(&format!(
+                    "{by} proposes sending it back to the {} floor: {}. Confirm, or pick another floor.",
+                    floor.name(),
+                    if reason.trim().is_empty() {
+                        "no reason given"
+                    } else {
+                        reason.trim()
+                    }
+                ));
+                self.send_back = Some(SendBack {
+                    feature: f,
+                    floor,
+                    reason: reason.trim().to_string(),
+                    proposed_by: by,
+                    from: self.level(),
+                    at: now_ms(),
+                });
+                self.broadcast_features();
+            }
+            Action::ConfirmSendBack { floor } => {
+                let p = self.send_back.clone().ok_or("nothing to send back")?;
+                let to = floor.unwrap_or(p.floor);
+                self.send_back = None;
+                if self.feature().map(|f| f.number) != Some(p.feature) {
+                    self.switch_feature(p.feature)?;
+                }
+                self.say(&format!("Sent back to the {} floor: {}", to.name(), p.reason));
+                self.act(Action::Level { level: to })?;
+                self.broadcast_features();
+            }
+            Action::DismissSendBack {} => {
+                if self.send_back.take().is_some() {
+                    self.say("The send-back is dropped; the feature stays where it is.");
+                    self.broadcast_features();
+                }
+            }
+            Action::Promote { number, why, by } => self.set_scope(number, Scope::Architecture, why.as_deref(), by.as_deref())?,
+            Action::Demote { number, by } => self.set_scope(number, Scope::Feature, None, by.as_deref())?,
+            Action::Gate { override_reason } => {
+                let reason = override_reason.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+                if let (Some(r), Some(l)) = (&reason, self.level()) {
+                    self.say(&format!("Gate of the {} floor overridden: {r}", l.name()));
+                }
+                self.act(Action::Down {
+                    into: None,
+                    force: reason.is_some(),
+                })?;
+            }
         }
         Ok(())
     }
 
     /// The element one level down to open, from what the feature decided.
     fn go_down(&mut self, into: Option<&str>) -> Result<(), String> {
+        let model = self.working_model();
         use speculos_core::model::Kind;
         let level = self.level().unwrap_or(Level::Context);
         // Leaving a level with nothing decided: the Specifier writes it from the
         // levels above, in the background, so the code level has a full chain.
-        let unfinished = self.feature().is_some_and(|f| !f.delegated.contains(&level)) && !self.level_done(level);
+        let unfinished = self.floor_on(level) && self.feature().is_some_and(|f| !f.delegated.contains(&level)) && !self.level_done(level);
+        // The two floors above the C4 levels have one view each.
+        let simple = match level {
+            Level::Idea => Some("contextmap"),
+            Level::Domain => Some("landscape"),
+            _ => None,
+        };
+        if let Some(view) = simple {
+            if unfinished {
+                self.delegate_run(level);
+            }
+            let next = level.below().unwrap_or(Level::Code);
+            if self.floor_on(next) {
+                self.say(&format!("Down to the {} floor.", next.name()));
+            }
+            self.navigate(view);
+            return Ok(());
+        }
         let (kind, prefix) = match level {
+            Level::Idea | Level::Domain => unreachable!("handled above"),
             Level::Context => (Kind::System, "containers"),
             Level::Container => (Kind::Container, "components"),
             Level::Component => (Kind::Component, "code"),
@@ -1160,12 +1747,12 @@ impl Session {
         };
         // An element of that kind, or the one of that kind it sits in.
         let up_to = |id: &str| -> Option<String> {
-            let mut e = self.model.element(id)?;
+            let mut e = model.element(id)?;
             loop {
                 if e.kind == kind && !e.external {
                     return Some(e.id.clone());
                 }
-                e = self.model.element(e.parent.as_deref()?)?;
+                e = model.element(e.parent.as_deref()?)?;
             }
         };
         let feature = self.feature().map(|f| f.number);
@@ -1178,7 +1765,7 @@ impl Session {
             .filter(|d| d.status == Status::Accepted && (feature.is_none() || d.feature == feature))
             .flat_map(|d| d.elements.clone())
             .collect();
-        let linked = self.model.relationships.iter().filter_map(|r| {
+        let linked = model.relationships.iter().filter_map(|r| {
             if named.contains(&r.from) {
                 Some(r.to.clone())
             } else if named.contains(&r.to) {
@@ -1188,44 +1775,187 @@ impl Session {
             }
         });
         let candidates: Vec<String> = named.iter().cloned().chain(linked).filter_map(|id| up_to(&id)).collect();
-        let has_parts = |id: &String| self.model.elements.iter().any(|e| e.parent.as_deref() == Some(id.as_str()));
+        let has_parts = |id: &String| model.elements.iter().any(|e| e.parent.as_deref() == Some(id.as_str()));
         let target = into
             .and_then(up_to)
             .or_else(|| candidates.iter().find(|c| has_parts(c)).or(candidates.first()).cloned());
         // Nothing decided points anywhere: the one of that kind with parts, then any.
         let own = |id: &&speculos_core::model::Element| id.kind == kind && !id.external;
         let target = target
-            .or_else(|| {
-                self.model
-                    .elements
-                    .iter()
-                    .filter(own)
-                    .find(|e| has_parts(&e.id))
-                    .map(|e| e.id.clone())
-            })
-            .or_else(|| self.model.elements.iter().find(own).map(|e| e.id.clone()));
-        let target = target.ok_or_else(|| format!("there is no {} to open in the model", kind.as_str()))?;
+            .or_else(|| model.elements.iter().filter(own).find(|e| has_parts(&e.id)).map(|e| e.id.clone()))
+            .or_else(|| model.elements.iter().find(own).map(|e| e.id.clone()));
+        // Nothing to open, but every floor between here and Code is skipped:
+        // ride straight to the code of what is in view. Skipped floors never
+        // need an element of their own.
+        let straight_to_code = Level::ALL
+            .into_iter()
+            .filter(|n| *n > level && *n < Level::Code)
+            .all(|n| !self.floor_on(n));
+        let target = match target {
+            Some(t) => t,
+            None if straight_to_code => {
+                let here = self
+                    .shared_view
+                    .as_deref()
+                    .and_then(|v| v.split_once(':'))
+                    .map(|(_, id)| id.to_string())
+                    .filter(|id| model.element(id).is_some())
+                    .unwrap_or_default();
+                if unfinished {
+                    self.delegate_run(level);
+                }
+                self.say("Down to the code level.");
+                self.navigate(&format!("code:{here}"));
+                return Ok(());
+            }
+            None => return Err(format!("there is no {} to open in the model", kind.as_str())),
+        };
         if unfinished {
             self.delegate_run(level);
         }
-        let name = self.model.element(&target).map(|e| e.name.clone()).unwrap_or_default();
+        let name = model.element(&target).map(|e| e.name.clone()).unwrap_or_default();
         let next = Level::ALL.into_iter().find(|n| *n > level).unwrap_or(Level::Code);
-        self.say(&format!("Down to the {} level of {name}.", next.name()));
+        if self.floor_on(next) {
+            self.say(&format!("Down to the {} level of {name}.", next.name()));
+        }
         self.navigate(&format!("{prefix}:{target}"));
         Ok(())
     }
 
     fn go_up(&mut self) -> Result<(), String> {
+        let model = self.working_model();
         let view = self.shared_view.clone().unwrap_or_else(|| "landscape".into());
-        let parent = |id: &str| self.model.element(id).and_then(|e| e.parent.clone());
+        let parent = |id: &str| model.element(id).and_then(|e| e.parent.clone());
         let up = match view.split_once(':') {
-            Some(("code", c)) => parent(c).map(|p| format!("components:{p}")),
+            // The code of a component, or of a container or system when the
+            // floors between were skipped.
+            Some(("code", c)) => match model.element(c).map(|e| e.kind) {
+                Some(speculos_core::model::Kind::Container) => Some(format!("components:{c}")),
+                Some(speculos_core::model::Kind::System) => Some(format!("containers:{c}")),
+                Some(_) => parent(c).map(|p| format!("components:{p}")),
+                None => Some("landscape".to_string()),
+            },
             Some(("components", c)) => parent(c).map(|p| format!("containers:{p}")),
-            _ => Some("landscape".to_string()),
+            Some(("containers", _)) => Some("landscape".to_string()),
+            _ if Level::of_view(&view) == Some(Level::Context) => Some("contextmap".to_string()),
+            _ => Some("idea".to_string()),
         };
         let up = up.unwrap_or_else(|| "landscape".into());
-        self.say(&format!("Up to the {} level.", Level::of_view(&up).map_or("context", Level::name)));
+        if Level::of_view(&up).is_none_or(|l| self.floor_on(l)) {
+            self.say(&format!("Up to the {} level.", Level::of_view(&up).map_or("context", Level::name)));
+        }
         self.navigate(&up);
+        Ok(())
+    }
+
+    /// Whether features stop at a floor (the `floors` setting); every floor when the list is empty.
+    pub fn floor_on(&self, level: Level) -> bool {
+        self.settings.floors.is_empty() || self.settings.floors.contains(&level)
+    }
+
+    /// The floors features stop at, top to bottom.
+    pub fn floors_on(&self) -> Vec<Level> {
+        Level::ALL.into_iter().filter(|l| self.floor_on(*l)).collect()
+    }
+
+    /// One floor down, riding past the floors that are skipped.
+    fn ride_down(&mut self, into: Option<&str>) -> Result<(), String> {
+        self.go_down(into)?;
+        for _ in 0..Level::ALL.len() {
+            match self.level() {
+                Some(l) if !self.floor_on(l) && l != Level::Code => self.go_down(None)?,
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// One floor up, riding past the floors that are skipped.
+    fn ride_up(&mut self) -> Result<(), String> {
+        self.go_up()?;
+        for _ in 0..Level::ALL.len() {
+            match self.level() {
+                Some(l) if !self.floor_on(l) && l != Level::Idea => self.go_up()?,
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+
+    fn broadcast_features(&self) {
+        self.send(json!({"type": "features", "features": self.features_json()}));
+    }
+
+    /// The moderator's agenda for a floor of the open feature.
+    pub fn set_agenda(&mut self, level: Level, items: Vec<AgendaItem>) {
+        let Some(f) = self.feature().map(|f| f.number) else { return };
+        if self.agendas.get(&(f, level)) == Some(&items) {
+            return;
+        }
+        self.agendas.insert((f, level), items);
+        self.broadcast_features();
+    }
+
+    /// Asks a person to join the floor the room is on, or to send their cat.
+    pub fn invite(&mut self, person: &str, why: &str, cat: bool) -> Result<(), String> {
+        let person = person.trim();
+        if person.is_empty() {
+            return Err("invite whom?".into());
+        }
+        let f = self.feature().map(|f| f.number).ok_or("no feature yet: start one with its why")?;
+        let level = self.level();
+        let inv = Invite {
+            feature: f,
+            level,
+            person: person.to_string(),
+            why: why.trim().to_string(),
+            cat,
+            at: now_ms(),
+        };
+        match self
+            .invites
+            .iter_mut()
+            .find(|i| i.feature == f && i.level == level && i.person.eq_ignore_ascii_case(person))
+        {
+            Some(i) if i.cat == cat && i.why == inv.why => return Ok(()),
+            Some(i) => *i = inv,
+            None => self.invites.push(inv),
+        }
+        let seat = if cat { format!("proxy:{person}") } else { person.to_string() };
+        if let (Some(mut feat), Some(l)) = (self.feature().cloned(), level) {
+            let who = feat.participants.entry(l).or_default();
+            who.retain(|w| !w.eq_ignore_ascii_case(person) && !w.eq_ignore_ascii_case(&format!("proxy:{person}")));
+            who.push(seat);
+            self.save_feature(feat);
+        }
+        let why = if why.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": {}", why.trim())
+        };
+        self.say(&if cat {
+            format!("{person} sends their cat{why}")
+        } else {
+            format!("Inviting {person}{why}")
+        });
+        if cat {
+            // The person's own cat (agents/cat-<person>.md) when there is one, else the generic cat.
+            let own = format!("cat-{}", person.trim().to_lowercase().replace(' ', "-"));
+            let agents = crate::agents::dir(&self.file);
+            let id = if agents.join(format!("{own}.md")).exists() {
+                own
+            } else {
+                "cat".to_string()
+            };
+            self.start_agents(crate::agents::Event {
+                trigger: crate::agents::Trigger::PersonInvited,
+                decision: None,
+                agent: Some(id),
+                level,
+                said: vec![],
+            });
+        }
+        self.broadcast_features();
         Ok(())
     }
 
@@ -1343,8 +2073,9 @@ impl Session {
 
     /// Where the room stands, for the interpreter and the agents.
     pub fn room(&self) -> String {
+        let rules = self.house_rules();
         let Some(f) = self.feature() else {
-            return "\nNo feature yet. When someone asks for one, start it with its why.\n".into();
+            return format!("{rules}\nNo feature yet. When someone asks for one, start it with its why.\n");
         };
         let level = self.level().unwrap_or(f.level);
         let mut out = format!(
@@ -1366,13 +2097,15 @@ impl Session {
                 f.delegated.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ")
             );
         }
+        out += &rules;
+        out += &self.overlay_room(f.number);
         let ds: Vec<String> = self
             .decisions
             .iter()
-            .filter(|d| d.feature == Some(f.number))
+            .filter(|d| d.feature == Some(f.number) && d.scope == Scope::Feature)
             .map(|d| {
                 format!(
-                    "- {:04} [{:?}, {} level] {}: {} (elements: {})",
+                    "- DR {:04} [{:?}, {} level] {}: {} (elements: {})",
                     d.number,
                     d.status,
                     d.level.map_or("?", Level::name),
@@ -1382,11 +2115,14 @@ impl Session {
                 ) + &match d.contract() {
                     "" => String::new(),
                     c => format!("\n  Agreed contract:\n  {}", c.replace('\n', "\n  ")),
+                } + &match &d.promote_suggested {
+                    Some(w) => format!("\n  Suggested for promotion to an ADR: {w}"),
+                    None => String::new(),
                 }
             })
             .collect();
         if !ds.is_empty() {
-            out += &format!("Decisions so far:\n{}\n", ds.join("\n"));
+            out += &format!("This feature's decisions (DRs) so far:\n{}\n", ds.join("\n"));
         }
         let open: Vec<String> = f
             .open
@@ -1399,7 +2135,65 @@ impl Session {
         if let Some(r) = self.reviewing {
             out += &format!("The room is reviewing decision {r:04}: a new decision on it supersedes it.\n");
         }
+        if let Some(items) = self.agendas.get(&(f.number, level)).filter(|a| !a.is_empty()) {
+            out += "Your agenda for this floor:\n";
+            for a in items {
+                out += &format!(
+                    "- [{}] {}{}\n",
+                    if a.done { "x" } else { " " },
+                    a.item,
+                    if a.who.is_empty() { String::new() } else { format!(" ({})", a.who) }
+                );
+            }
+        }
+        let invited: Vec<String> = self
+            .invites
+            .iter()
+            .filter(|i| i.feature == f.number)
+            .map(|i| format!("- {}{}: {}", i.person, if i.cat { " (sends their cat)" } else { "" }, i.why))
+            .collect();
+        if !invited.is_empty() {
+            out += &format!("Invited:\n{}\n", invited.join("\n"));
+        }
+        let gate = self.gate_of(f, level);
+        if !gate.is_empty() {
+            let open = gate.iter().filter(|c| !c.ok).count();
+            out += &format!(
+                "Gate to leave the {} floor ({}):\n",
+                level.name(),
+                if open == 0 {
+                    "green: the room may go down".to_string()
+                } else {
+                    format!("{open} item(s) still open: the floor is not settled")
+                }
+            );
+            for c in &gate {
+                out += &format!("- [{}] {}\n", if c.ok { "x" } else { " " }, c.what);
+            }
+        }
+        if let Some(b) = self.send_back.as_ref().filter(|b| b.feature == f.number) {
+            out += &format!(
+                "Waiting for a person to confirm: send back to the {} floor ({}).\n",
+                b.floor.name(),
+                b.reason
+            );
+        }
         out
+    }
+
+    /// The house rules: accepted ADRs (`scope: architecture`), for every feature.
+    fn house_rules(&self) -> String {
+        let rules: Vec<String> = self
+            .decisions
+            .iter()
+            .filter(|d| d.scope == Scope::Architecture && matches!(d.status, Status::Accepted | Status::Implementing | Status::Implemented))
+            .map(|d| format!("- ADR {:04} {}: {}", d.number, d.title, decision_text(&d.body)))
+            .collect();
+        if rules.is_empty() {
+            String::new()
+        } else {
+            format!("House rules (ADRs, they bind every feature):\n{}\n", rules.join("\n"))
+        }
     }
 
     /// SpeculOS says what it did, in the transcript, so the room hears it.
@@ -1474,7 +2268,114 @@ impl Session {
     pub fn agent_turn(&mut self, def: &crate::agents::Def, text: &str) -> Segment {
         let seg = self.agent_segment(def, text);
         self.add_segment(seg);
-        self.transcript.last().cloned().unwrap_or_else(|| self.agent_segment(def, text))
+        let seg = self.transcript.last().cloned().unwrap_or_else(|| self.agent_segment(def, text));
+        // The moderator (and, with `voice.agents`, every agent) speaks out
+        // loud, each with its own voice; the turn is the caption.
+        // The scout (bellboy) is the moderator preparing a floor: it speaks as the moderator.
+        let as_moderator = def.moderates || def.id == "bellboy";
+        let speaks = (as_moderator && self.settings.moderator.voice) || self.settings.voice.agents;
+        if speaks && !seg.text.is_empty() {
+            if let Some(tts) = &self.tts {
+                let voice = if as_moderator {
+                    self.settings.moderator.voice_id.clone()
+                } else {
+                    crate::tts::agent_voice(&def.id).to_string()
+                };
+                tts.say(seg.id, &seg.text, &voice);
+                if let Some(f) = self.feature().cloned() {
+                    let words = seg.text.split_whitespace().count();
+                    self.log_event(
+                        &f,
+                        "tts",
+                        json!({"actor": def.name, "agent": def.id, "chars": seg.text.chars().count(), "words": words}),
+                    );
+                }
+            }
+        }
+        seg
+    }
+
+    /// An agent run ended: how long it took and the tokens it used, on the run
+    /// and in the feature's log.
+    pub fn agent_ran(&mut self, def: &crate::agents::Def, ms: u64, usage: crate::llm::Usage, note: &str, ok: bool) {
+        let run = self.agent_runs.entry(def.id.clone()).or_default();
+        run.ms = Some(ms);
+        run.tokens = Some(usage);
+        if let Some(f) = self.feature().cloned() {
+            self.log_event(
+                &f,
+                "agent",
+                json!({"actor": def.name, "agent": def.id, "ms": ms, "prompt": usage.prompt,
+                       "completion": usage.completion, "tokens": usage.total(), "ok": ok,
+                       "note": note.chars().take(200).collect::<String>()}),
+            );
+        }
+    }
+
+    /// Makes a decision an ADR (`Architecture`) or a DR (`Feature`), writes
+    /// it, and logs who did it in its feature's log.
+    pub fn set_scope(&mut self, number: u32, scope: Scope, why: Option<&str>, by: Option<&str>) -> Result<(), String> {
+        let d = self.decisions.iter_mut().find(|d| d.number == number).ok_or("unknown decision")?;
+        let was = d.scope;
+        d.scope = scope;
+        let suggested = d.promote_suggested.take();
+        d.promote_suggested_by = None;
+        let d = d.clone();
+        self.write_decision(&d);
+        self.broadcast_decisions();
+        let by = by.map(str::trim).filter(|b| !b.is_empty()).unwrap_or("a person");
+        let why = why.map(str::trim).filter(|w| !w.is_empty()).map(str::to_string).or(suggested);
+        let f = d
+            .feature
+            .and_then(|n| self.features.iter().find(|f| f.number == n))
+            .or_else(|| self.feature())
+            .cloned();
+        if let Some(f) = f {
+            self.log_event(
+                &f,
+                "promote",
+                json!({"do": if scope == Scope::Architecture { "promote" } else { "demote" },
+                       "number": number, "title": d.title, "from": was, "to": scope, "why": why, "actor": by}),
+            );
+        }
+        self.say(&match scope {
+            Scope::Architecture => format!(
+                "Decision {number:04} is now an ADR: a house rule for every feature{}.",
+                why.map(|w| format!(" ({w})")).unwrap_or_default()
+            ),
+            Scope::Feature => format!("Decision {number:04} is a feature decision (DR) again."),
+        });
+        Ok(())
+    }
+
+    /// An agent suggests promoting a decision to an ADR. It waits on the
+    /// decision (`promoteSuggested`) until a person promotes it; never automatic.
+    pub fn suggest_promote(&mut self, number: u32, why: &str, by: &str) -> Result<(), String> {
+        let d = self.decisions.iter_mut().find(|d| d.number == number).ok_or("unknown decision")?;
+        if d.scope == Scope::Architecture {
+            return Err("already an ADR".into());
+        }
+        if d.promote_suggested.is_some() {
+            return Ok(());
+        }
+        d.promote_suggested = Some(why.trim().to_string());
+        d.promote_suggested_by = Some(by.to_string());
+        let d = d.clone();
+        self.write_decision(&d);
+        self.broadcast_decisions();
+        let f = d
+            .feature
+            .and_then(|n| self.features.iter().find(|f| f.number == n))
+            .or_else(|| self.feature())
+            .cloned();
+        if let Some(f) = f {
+            self.log_event(
+                &f,
+                "promote",
+                json!({"do": "suggest", "number": number, "title": d.title, "why": why.trim(), "actor": by}),
+            );
+        }
+        Ok(())
     }
 
     pub fn agent_status(&mut self, id: &str, status: crate::agents::RunStatus, note: &str) {
@@ -1509,7 +2410,7 @@ impl Session {
 
     /// The model with every pending suggestion applied (best effort).
     pub fn preview(&self) -> Model {
-        let mut m = self.model.clone();
+        let mut m = self.working_model();
         for s in self.suggestions.iter().filter(|s| s.status == SuggestionStatus::Pending) {
             if let Ok((next, _)) = ops::apply_all(&m, &s.ops) {
                 m = next;
@@ -1538,7 +2439,12 @@ impl Session {
     }
 
     fn relabel(&mut self, source: &str, from: &str, to: &str, name: &str) {
-        for seg in self.transcript.iter_mut().chain(self.llm_pending.iter_mut()) {
+        for seg in self
+            .transcript
+            .iter_mut()
+            .chain(self.llm_pending.iter_mut())
+            .chain(self.turn_pending.iter_mut())
+        {
             if seg.source == source && seg.speaker_id.as_deref() == Some(from) {
                 seg.speaker_id = Some(to.to_string());
                 seg.speaker = name.to_string();
@@ -1546,6 +2452,20 @@ impl Session {
         }
         self.send(json!({"type": "transcript", "transcript": self.session_transcript()}));
         self.session_touch();
+    }
+
+    /// What people said, once the room has been quiet for the pause
+    /// (`pauseMs`): the moderator and the agents hear it as one batch.
+    pub fn take_turns(&mut self, now: u64) -> Option<Vec<Segment>> {
+        let last = self.turn_pending.last()?;
+        (now.saturating_sub(last.at) >= self.settings.pause_ms).then(|| std::mem::take(&mut self.turn_pending))
+    }
+
+    /// What the LLM interpreter should read, once the room has been quiet for the pause.
+    pub fn llm_quiet(&self, now: u64) -> bool {
+        self.llm_pending
+            .last()
+            .is_some_and(|l| now.saturating_sub(l.at) >= self.settings.pause_ms)
     }
 
     /// A new transcript segment arrived. Returns true when the LLM
@@ -1590,6 +2510,9 @@ impl Session {
             }
             return true;
         }
+        // The moderator and the agents hear every turn after a pause, whatever
+        // the interpreter is and whether or not it understood the turn.
+        self.turn_pending.push(seg.clone());
         // Short steering phrases act at once, without waiting for the LLM.
         if let Some(a) = steer(&seg.text) {
             if let Err(e) = self.act(a) {
@@ -1648,8 +2571,35 @@ pub fn load_transcript(file: &std::path::Path) -> Vec<Segment> {
         .unwrap_or_default()
 }
 
+/// A feature's files, their diffs and edits.
+#[path = "feature_files.rs"]
+mod feature_files;
+pub use feature_files::{DecisionEdit, FileError};
+
+/// The Code floor: a worktree, the agent service's build, the draft pull request.
+#[path = "code_floor.rs"]
+pub mod code_floor;
+
+/// A feature's proposed architecture and its rule checks.
+#[path = "overlay.rs"]
+pub mod overlay;
+pub use overlay::{RuleStatus, Target};
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn moderator_voice_is_off_by_default_and_old_settings_still_load() {
+        let s = super::Settings::default();
+        assert!(!s.moderator.voice);
+        assert_eq!(s.moderator.voice_id, crate::tts::DEFAULT_VOICE);
+        let old = serde_json::json!({"interpreter": "rules", "autoApply": false, "ollamaUrl": "", "ollamaModel": "", "voiceUrl": ""});
+        let s: super::Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(s.moderator, super::ModeratorSettings::default());
+        let on: super::Settings = serde_json::from_value(serde_json::json!({"interpreter": "rules", "autoApply": false, "ollamaUrl": "", "ollamaModel": "", "voiceUrl": "", "moderator": {"voice": true}})).unwrap();
+        assert!(on.moderator.voice);
+        assert_eq!(on.moderator.voice_id, crate::tts::DEFAULT_VOICE);
+    }
+
     use super::*;
 
     #[test]
@@ -1677,17 +2627,310 @@ mod tests {
             title: "Digest".into(),
             why: "leads want one overview".into(),
             what: None,
+            issue: None,
         })
         .unwrap();
+        // A new feature starts on the Idea floor, whose gate needs an owner and an outcome.
+        assert_eq!(s.level(), Some(Level::Idea));
+        let err = s.act(Action::Down { into: None, force: false }).unwrap_err();
+        assert!(err.contains("Owner is filled") && err.contains("Outcome"), "{err}");
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+        s.act(Action::Down { into: None, force: true }).unwrap();
         // Going down never waits for a decision; this empty model just has nowhere to go.
-        let err = s.act(Action::Down { into: None }).unwrap_err();
+        let err = s.act(Action::Down { into: None, force: true }).unwrap_err();
         assert!(err.contains("no system to open"), "{err}");
         s.act(Action::Skip { level: None }).unwrap();
         assert!(s.feature().unwrap().delegated.contains(&Level::Context));
         assert!(s.act(Action::Skip { level: Some(Level::Code) }).is_err());
     }
 
-    fn session() -> (tempdir::Dir, Session) {
+    #[test]
+    fn four_floors_skip_domain_and_component() {
+        let (_d, mut s) = session();
+        let ops: Vec<Op> = serde_json::from_value(json!([
+            {"op": "add", "id": "hub", "kind": "system", "name": "Hub"},
+            {"op": "add", "id": "api", "kind": "container", "name": "API", "in": "hub"},
+            {"op": "add", "id": "owners", "kind": "component", "name": "Owners", "in": "api"}
+        ]))
+        .unwrap();
+        s.apply(&ops, "test").unwrap();
+        s.settings.floors = vec![Level::Idea, Level::Context, Level::Container, Level::Code];
+        s.act(Action::Feature {
+            title: "Ping owners".into(),
+            why: "stale assets".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
+        assert_eq!(s.level(), Some(Level::Idea));
+        // The gate is not green: a person overrides it, with a reason.
+        assert!(s.act(Action::Gate { override_reason: None }).is_err());
+        s.act(Action::Gate {
+            override_reason: Some("demo".into()),
+        })
+        .unwrap();
+        assert_eq!(s.level(), Some(Level::Context));
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Container));
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.shared_view.as_deref(), Some("code:owners"));
+        s.act(Action::Up).unwrap();
+        assert_eq!(s.level(), Some(Level::Container));
+        s.act(Action::Level { level: Level::Idea }).unwrap();
+        assert_eq!(s.level(), Some(Level::Idea));
+        // Six floors stay the default.
+        assert_eq!(Settings::default().floors, Level::ALL.to_vec());
+        let old: Settings =
+            serde_json::from_value(json!({"interpreter": "rules", "autoApply": false, "ollamaUrl": "", "ollamaModel": "", "voiceUrl": ""}))
+                .unwrap();
+        assert_eq!((old.floors.len(), old.moderator.style), (6, Style::Wim));
+    }
+
+    #[test]
+    fn the_pause_is_configurable_and_short_by_default() {
+        assert_eq!(Settings::default().pause_ms, 1200);
+        let old: Settings =
+            serde_json::from_value(json!({"interpreter": "rules", "autoApply": false, "ollamaUrl": "", "ollamaModel": "", "voiceUrl": ""}))
+                .unwrap();
+        assert_eq!(old.pause_ms, 1200);
+        assert!(!old.voice.agents);
+        let set: Settings = serde_json::from_value(
+            json!({"interpreter": "rules", "autoApply": false, "ollamaUrl": "", "ollamaModel": "", "voiceUrl": "", "pauseMs": 800, "voice": {"agents": true}}),
+        )
+        .unwrap();
+        assert_eq!(set.pause_ms, 800);
+        assert!(set.voice.agents);
+        let (_d, mut s) = session();
+        s.settings.pause_ms = 800;
+        s.add_segment(seg("Ana", "who has this problem, really?"));
+        let at = s.turn_pending[0].at;
+        assert!(s.take_turns(at + 799).is_none());
+        assert_eq!(s.take_turns(at + 800).map(|t| t.len()), Some(1));
+        assert!(s.take_turns(at + 5000).is_none());
+    }
+
+    #[test]
+    fn the_room_hears_every_turn_in_rules_mode_even_when_understood() {
+        let (_d, mut s) = session();
+        assert_eq!(s.settings.interpreter, InterpreterMode::Rules);
+        // The rule interpreter understands this one and drafts a suggestion...
+        s.add_segment(seg("Ana", "add a system called shop"));
+        assert_eq!(s.suggestions.len(), 1);
+        // ...and the moderator and the agents still hear it, with what came after.
+        s.add_segment(seg("Ben", "the owners are the ones who suffer"));
+        assert!(s.llm_pending.is_empty());
+        let turns = s.take_turns(now_ms() + s.settings.pause_ms).unwrap();
+        assert_eq!(turns.iter().map(|t| t.speaker.as_str()).collect::<Vec<_>>(), ["Ana", "Ben"]);
+        // Agents' own turns do not wake them up again.
+        s.say("Feature updated.");
+        assert!(s.take_turns(now_ms() + 10_000).is_none());
+        // Hybrid: understood turns reach the agents but not the LLM interpreter.
+        s.settings.interpreter = InterpreterMode::Hybrid;
+        s.add_segment(seg("Ana", "add a system called billing"));
+        assert!(s.llm_pending.is_empty());
+        assert_eq!(s.turn_pending.len(), 1);
+    }
+
+    #[test]
+    fn container_rides_to_code_without_a_component() {
+        let (_d, mut s) = session();
+        let ops: Vec<Op> = serde_json::from_value(json!([
+            {"op": "add", "id": "hub", "kind": "system", "name": "Hub"},
+            {"op": "add", "id": "api", "kind": "container", "name": "API", "in": "hub"}
+        ]))
+        .unwrap();
+        s.apply(&ops, "test").unwrap();
+        s.settings.floors = parse_floors(&["idea".into(), "context".into(), "container".into(), "code".into()]).unwrap();
+        assert_eq!(s.settings.floors, [Level::Idea, Level::Context, Level::Container, Level::Code]);
+        s.act(Action::Feature {
+            title: "Ping owners".into(),
+            why: "stale assets".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Context));
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Container));
+        // No component anywhere: the skipped Component floor needs none.
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Code));
+        assert_eq!(s.shared_view.as_deref(), Some("code:api"));
+        s.act(Action::Up).unwrap();
+        assert_eq!(s.level(), Some(Level::Container));
+        // Even with no container at all, Container goes straight to Code.
+        s.navigate("containers:hub");
+        s.model.elements.retain(|e| e.id != "api");
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.shared_view.as_deref(), Some("code:hub"));
+        assert!(parse_floors(&["attic".into()]).is_err());
+    }
+
+    #[test]
+    fn a_new_feature_logs_to_its_own_log() {
+        let (_d, mut s) = session();
+        let start = |s: &mut Session, title: &str| {
+            s.act(Action::Feature {
+                title: title.into(),
+                why: "because".into(),
+                what: None,
+                issue: None,
+            })
+            .unwrap();
+        };
+        start(&mut s, "First");
+        s.act(Action::Spec {
+            feature: None,
+            level: None,
+            section: "Who".into(),
+            add: Some("Asset owners".into()),
+            remove: None,
+            replace: None,
+        })
+        .unwrap();
+        start(&mut s, "Second");
+        let log = |n: usize| {
+            let f = s.features[n].clone();
+            std::fs::read_to_string(s.feature_dir(&f).join("log.jsonl")).unwrap_or_default()
+        };
+        let (first, second) = (log(0), log(1));
+        assert_eq!(first.lines().count(), 2, "{first}");
+        assert!(first.contains("\"First\"") && !first.contains("\"Second\""), "{first}");
+        assert_eq!(second.lines().count(), 1, "{second}");
+        assert!(second.contains("\"Second\""), "{second}");
+        assert_eq!(s.spec_of(&s.features[0].clone(), Level::Idea).items("Who"), ["Asset owners"]);
+    }
+
+    #[test]
+    fn a_dr_is_promoted_to_an_adr_by_a_person_after_an_agent_suggests_it() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature {
+            title: "HubSpot link".into(),
+            why: "jump to touchpoints".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
+        let text = "---\nstatus: accepted\ndate: 2026-12-18\nfeature: 1\nlevel: idea\n---\n\n# Link out, no sync\n\n## Decision\n\nWe link out to HubSpot.\n";
+        let d = Decision::parse("0008-link-out-no-sync.md", text).unwrap();
+        s.write_decision(&d);
+        s.decisions.push(d);
+        assert!(s.room().contains("- DR 0008"), "{}", s.room());
+        assert!(!s.room().contains("House rules"));
+
+        // An agent's suggestion waits on the decision; nothing is promoted.
+        s.suggest_promote(8, "every feature should link out the same way", "Rules guard")
+            .unwrap();
+        assert_eq!(s.decisions[0].scope, Scope::Feature);
+        assert_eq!(
+            s.decisions[0].promote_suggested.as_deref(),
+            Some("every feature should link out the same way")
+        );
+        assert!(s.room().contains("Suggested for promotion to an ADR"));
+        assert!(s.suggest_promote(99, "", "x").is_err());
+
+        // A person promotes it, through /api/act.
+        let a: Action = serde_json::from_value(json!({"do": "promote", "number": 8, "by": "Jonny"})).unwrap();
+        s.act(a).unwrap();
+        let on_disk = std::fs::read_to_string(decisions_dir(&s.file).join("0008-link-out-no-sync.md")).unwrap();
+        assert!(on_disk.contains("scope: architecture"), "{on_disk}");
+        assert!(!on_disk.contains("promote_suggested"), "{on_disk}");
+        let room = s.room();
+        assert!(
+            room.contains("House rules (ADRs, they bind every feature):\n- ADR 0008 Link out, no sync"),
+            "{room}"
+        );
+        assert!(!room.contains("- DR 0008"), "{room}");
+        assert!(s.suggest_promote(8, "", "x").is_err(), "already an ADR");
+
+        let log = std::fs::read_to_string(s.feature_dir(&s.features[0].clone()).join("log.jsonl")).unwrap();
+        assert!(log.contains("\"kind\":\"promote\"") && log.contains("\"actor\":\"Jonny\""), "{log}");
+        let v = s.activity(1).unwrap();
+        let promotes: Vec<&Value> = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "promote").collect();
+        assert_eq!(promotes.len(), 2, "{v}");
+        assert!(promotes[1]["text"].as_str().unwrap().starts_with("promoted 0008 to an ADR"));
+        assert!(s.activity(42).is_none());
+
+        s.act(Action::Demote { number: 8, by: None }).unwrap();
+        assert_eq!(s.decisions[0].scope, Scope::Feature);
+        assert!(s
+            .act(Action::Promote {
+                number: 9,
+                why: None,
+                by: None
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn the_room_state_shows_the_gate() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature {
+            title: "Ping owners".into(),
+            why: "stale assets".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
+        let room = s.room();
+        assert!(room.contains("Gate to leave the idea floor"), "{room}");
+        assert!(room.contains("- [ ] Outcome has at least one item"), "{room}");
+        assert!(room.contains("- [x] Problem has at least one item"), "{room}");
+    }
+
+    #[test]
+    fn invites_and_a_send_back_a_person_confirms() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature {
+            title: "Ping owners".into(),
+            why: "stale assets".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
+        s.act(Action::Down { into: None, force: true }).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+        s.act(Action::Invite {
+            person: "Jan".into(),
+            why: "API shape".into(),
+            cat: true,
+        })
+        .unwrap();
+        s.act(Action::Invite {
+            person: "Jan".into(),
+            why: "API shape".into(),
+            cat: true,
+        })
+        .unwrap();
+        assert_eq!(s.invites.len(), 1);
+        assert!(s.feature().unwrap().at(Level::Domain).contains(&"proxy:Jan".to_string()));
+        s.set_agenda(
+            Level::Domain,
+            vec![AgendaItem {
+                item: "HR rule".into(),
+                who: "Pieter".into(),
+                done: false,
+            }],
+        );
+        let fs = s.features_json();
+        assert_eq!(fs[0]["floors"][1]["agenda"][0]["who"], "Pieter");
+        assert_eq!(fs[0]["invites"][0]["person"], "Jan");
+        // The moderator proposes; nothing moves until a person confirms, here to another floor.
+        let sb: Action =
+            serde_json::from_value(json!({"do": "sendback", "floor": "idea", "reason": "outcome unclear", "proposed_by": "moderator"}))
+                .unwrap();
+        s.act(sb).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+        assert_eq!(s.features_json()[0]["sendBack"]["proposedBy"], "moderator");
+        s.act(Action::ConfirmSendBack { floor: Some(Level::Idea) }).unwrap();
+        assert_eq!(s.level(), Some(Level::Idea));
+        assert!(s.send_back.is_none());
+        assert!(s.act(Action::ConfirmSendBack { floor: None }).is_err());
+    }
+
+    pub(crate) fn session() -> (tempdir::Dir, Session) {
         let d = tempdir::Dir::new();
         let file = d.0.join("speculos.yaml");
         let m = Model::new("t");

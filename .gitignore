@@ -7,3 +7,11 @@ __pycache__/
 /voice/.venv
 /voice/models
 .DS_Store
+
+# Photos of colleagues for the moderator slider: local only, never in this public repo.
+/web/public/moderators/
+/mockups/flow/img/
+# The Knowledge Hub demo workspace lives in the private incubator-knowledge-hub repo.
+/examples/knowledge-hub/
+# Worktrees made by agents.
+/.claude/worktrees/

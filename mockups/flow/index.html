@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeculOS one flow · v1</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffffcc; --solid:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e4e7ee; --soft:#eef0f6;
+  --accent:#5b5bf6; --glow:#8b7bff55; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
+  --f1:#f59e0b; --f2:#8b5cf6; --f3:#3b82f6; --f4:#10b981;
+  --shadow:0 1px 2px #0000000d, 0 8px 24px #1b1f2a14;
+  color-scheme:light;
+}
+[data-theme=dark]{
+  --bg:#0f1117; --panel:#171a23cc; --solid:#171a23; --ink:#e8eaf0; --mute:#9aa1b2; --line:#262a36; --soft:#1d212c;
+  --accent:#8b8bff; --glow:#8b7bff44; --shadow:0 1px 2px #0006, 0 8px 24px #0008; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+button{font:inherit;cursor:pointer;color:inherit}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+header{flex:none;display:flex;align-items:center;gap:18px;height:56px;padding:0 20px;background:var(--panel);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);z-index:40}
+header h1{font-size:15px;margin:0;font-weight:650}
+nav{display:flex;gap:2px}
+nav button{border:0;background:none;padding:6px 12px;border-radius:9px;font-size:13.5px;color:var(--mute)}
+nav button:hover{color:var(--ink)}
+nav button.cur{background:var(--soft);color:var(--ink);font-weight:600}
+header .sp{flex:1}
+.persona{display:flex;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:3px}
+.persona button{display:flex;gap:7px;align-items:center;border:0;background:none;border-radius:9px;padding:3px 10px 3px 4px;font-size:12.5px;line-height:1.15;text-align:left}
+.persona button small{display:block;color:var(--mute);font-size:10.5px}
+.persona button.cur{background:var(--solid);box-shadow:var(--shadow);font-weight:600}
+.btn{border:1px solid var(--line);background:var(--solid);border-radius:10px;padding:6px 12px;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+#app{flex:1;min-height:0;overflow:auto}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 24px 40px}
+h2{font-size:11.5px;margin:22px 0 10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:700}
+h2:first-child{margin-top:0}
+.card{background:var(--solid);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.muted{color:var(--mute)}
+.small{font-size:12px}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.acc{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.tag.warn{color:#b45309;border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.tag.ok{color:#047857;border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
+.tag.bad{color:#b91c1c;border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+[data-theme=dark] .tag.warn{color:var(--warn)} [data-theme=dark] .tag.ok{color:var(--ok)} [data-theme=dark] .tag.bad{color:#f87171}
+.sp{flex:1}
+
+/* lamps */
+.lamps{display:inline-flex;gap:5px;align-items:center}
+.lamp{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--line);flex:none;display:inline-block}
+.lamp.on{background:var(--ok);border-color:var(--ok)}
+.lamp.here{background:var(--accent);border-color:var(--accent);animation:blink 1.4s ease-in-out infinite}
+.lamp.wait{background:var(--warn);border-color:var(--warn)}
+.lamp.bad{background:var(--bad);border-color:var(--bad)}
+@keyframes blink{50%{opacity:.3}}
+
+/* faces */
+.av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:#fff;box-shadow:0 0 0 2px var(--solid);flex:none;position:relative}
+.av.sm{width:20px;height:20px;font-size:8px}
+.av.me{box-shadow:0 0 0 2px var(--solid),0 0 0 4px var(--accent)}
+.c1{background:linear-gradient(135deg,#f97316,#ec4899)}.c2{background:linear-gradient(135deg,#06b6d4,#3b82f6)}
+.c3{background:linear-gradient(135deg,#84cc16,#10b981)}.c4{background:linear-gradient(135deg,#a855f7,#6366f1)}
+.ag{width:26px;height:26px;border-radius:8px;display:inline-grid;place-items:center;font-size:12px;color:#fff;background:linear-gradient(135deg,#6d5efc,#9f7aea);box-shadow:0 0 0 2px var(--solid),0 0 10px 1px var(--glow);flex:none;position:relative}
+.ag.sm{width:20px;height:20px;font-size:9px;border-radius:6px}
+.ag.cat{background:linear-gradient(135deg,#06b6d4,#6d5efc);font-size:9px;font-weight:700}
+.ag.cat::after{content:"🐈";position:absolute;right:-7px;bottom:-6px;font-size:11px;line-height:1;filter:drop-shadow(0 0 1px var(--solid))}
+.modimg{width:26px;height:26px;border-radius:50%;object-fit:cover;object-position:center 35%;background:#ece9ff;box-shadow:0 0 0 2px var(--solid),0 0 0 3px #64748b;flex:none}
+.modimg.sm{width:20px;height:20px}
+.who{display:flex;align-items:center}
+.who>*+*{margin-left:-5px}
+
+/* home + zoom */
+.needs{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}
+.need{display:flex;gap:12px;align-items:center;padding:11px 14px;border-left:4px solid var(--warn);cursor:pointer}
+.need .t{flex:1}
+.calm{padding:12px 16px;border-left:4px solid var(--line)}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start}
+.board.zoomed{grid-template-columns:210px minmax(0,1fr);grid-auto-flow:row dense}
+.board.zoomed>.fc{grid-column:1}
+.board.zoomed>.fc.big{grid-column:2;grid-row:1 / span 20}
+.fc{padding:14px 16px;cursor:pointer;transition:border-color .15s,box-shadow .15s;min-width:0;will-change:transform}
+.fc:hover{border-color:var(--accent)}
+.fc .t b{display:block;font-size:14.5px}
+.fc .t span{font-size:12.5px;color:var(--mute)}
+.fc .row2{display:flex;align-items:center;gap:8px;margin-top:10px}
+.cost{font-size:11.5px;color:var(--mute);white-space:nowrap}
+.fc.mini{padding:10px 12px}
+.fc.mini b{font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc.mini .lamp{width:8px;height:8px;border-width:1.2px}
+.fc.mini .row2{margin-top:5px}
+.fc.mini .cost{font-size:10.5px}
+.fc.big{cursor:default;padding:0;border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.fc.big:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.newcard{display:grid;place-items:center;min-height:96px;border-style:dashed;color:var(--mute);box-shadow:none;background:transparent}
+.bighead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px 0}
+.bighead h3{margin:0;font-size:16.5px}
+.x{border:0;background:var(--soft);border-radius:8px;width:28px;height:28px;color:var(--mute)}
+.lift{display:inline-flex;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:3px}
+.lift span{font-size:11px;padding:2px 10px;border-radius:99px;color:var(--mute);display:inline-flex;gap:5px;align-items:center}
+.lift span.cur{background:var(--solid);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.ftabs{display:flex;gap:4px;padding:8px 18px 0;border-bottom:1px solid var(--line)}
+.ftabs button,.tabs button{border:0;background:none;padding:6px 10px;font-size:12.5px;color:var(--mute);border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:5px;align-items:center}
+.ftabs button.cur,.tabs button.cur{color:var(--ink);border-color:var(--accent);font-weight:600}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+.pick{font-size:9.5px;color:#64748b;border:1px solid var(--line);border-radius:99px;padding:0 5px}
+.fresh{font-size:9.5px;font-weight:700;color:#fff;background:var(--accent);border-radius:99px;padding:0 6px}
+.bigbody{padding:14px 18px 18px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:12px;flex-wrap:wrap}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+
+/* start */
+.ask{display:flex;gap:10px;align-items:center;padding:10px 12px}
+.ask input{flex:1;border:0;background:transparent;font:inherit;font-size:15px;color:var(--ink);outline:none}
+.spec{font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;margin:0}
+.thinking{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:13px}
+.dots i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--accent);margin:0 1px;animation:dot 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes dot{50%{opacity:.2}}
+
+/* session inside the big card */
+.sgrid{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px}
+.mid{display:flex;flex-direction:column;gap:12px;min-width:0}
+.view{position:relative;min-height:240px}
+.view svg{display:block;width:100%;height:250px}
+.flowlist{display:flex;flex-direction:column;gap:3px;font-size:12.5px;margin-top:6px}
+.flowlist div{display:flex;gap:8px;align-items:center}
+.num{width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight:700;display:inline-grid;place-items:center;flex:none}
+.artmeta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--mute);padding:8px 0 4px}
+.talk{display:flex;flex-direction:column;gap:9px;padding:12px 14px}
+.msg{display:flex;gap:9px;align-items:flex-start;font-size:13px}
+.msg .b{flex:1}
+.msg .b small{color:var(--mute);font-size:11px;display:block}
+.msg.sys{color:var(--mute);font-size:12px;justify-content:center}
+.msg.mod .b{background:color-mix(in srgb,#64748b 9%,var(--solid));border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.round{border:1px dashed color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--accent) 4%,var(--solid))}
+.right{display:flex;flex-direction:column;gap:12px}
+.box{padding:10px 12px}
+.box .h{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.li{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;padding:3px 0}
+.li .xx{flex:1;min-width:0}
+.check{width:14px;height:14px;border-radius:4px;border:1.5px solid var(--line);flex:none;margin-top:2px;display:grid;place-items:center;font-size:9px;color:#fff}
+.check.on{background:var(--ok);border-color:var(--ok)}
+.link{border:0;background:none;padding:0;color:var(--accent);font-size:11.5px;text-align:left}
+.link:hover{text-decoration:underline}
+.mod-panel{border-left:4px solid #64748b}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;display:inline-block}
+.banner{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:12px;font-size:13px;margin-bottom:12px;flex-wrap:wrap}
+.banner.in{background:color-mix(in srgb,var(--ok) 8%,var(--solid));border:1px solid color-mix(in srgb,var(--ok) 30%,var(--line))}
+.banner.inv{background:color-mix(in srgb,var(--accent) 8%,var(--solid));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+.banner.calm{background:var(--soft);border:1px solid var(--line);color:var(--mute)}
+.banner.calm b{color:var(--ink)}
+
+/* moderator slider */
+.mslider{position:relative;height:66px;margin:6px 4px 2px}
+.mtrack{position:absolute;left:12px;right:12px;top:15px;height:4px;border-radius:4px;background:linear-gradient(90deg,#fde68a,#93c5fd 66%,transparent 66%)}
+.mred{position:absolute;left:calc(12px + 66% * 0.95);right:0;top:11px;height:12px;border-radius:6px;background:repeating-linear-gradient(135deg,#ef444433 0 5px,#ef444415 5px 10px);border:1px dashed #ef444499}
+.mstop{position:absolute;top:0;transform:translateX(-50%);border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:var(--mute)}
+.mstop img{width:30px;height:30px;border-radius:50%;object-fit:cover;object-position:center 35%;background:#ece9ff;box-shadow:0 0 0 2px var(--solid);transition:transform .15s}
+.mstop.cur{color:var(--ink);font-weight:700}
+.mstop.cur img{transform:scale(1.18);box-shadow:0 0 0 2px var(--solid),0 0 0 4px var(--accent)}
+.mstop.off.cur img{box-shadow:0 0 0 2px var(--solid),0 0 0 4px var(--bad)}
+.mends{display:flex;justify-content:space-between;font-size:9.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:0 4px}
+.mends .off{color:var(--bad)}
+
+/* files, specs, artifacts, rules */
+.split{display:grid;grid-template-columns:minmax(260px,38%) minmax(0,1fr);gap:14px}
+.files{display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px;min-height:240px}
+.ftree{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;border-right:1px solid var(--line);padding-right:8px}
+.fdir{color:var(--mute);padding:2px 0}
+.frow{display:flex;gap:6px;align-items:center;padding:2px 4px;border-radius:6px;cursor:pointer}
+.frow:hover{background:var(--soft)}
+.frow.cur{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.frow .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fk{width:10px;text-align:center;font-weight:700}
+.fleg{display:flex;gap:10px;margin-top:10px;font-size:10.5px;color:var(--mute);flex-wrap:wrap}
+.fhead{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.list{display:flex;flex-direction:column}
+.lrow{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.lrow:last-child{border-bottom:0}
+.lrow:hover{background:var(--soft)}
+.lrow.cur{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.lrow .xx{flex:1;min-width:0}
+.lrow .xx small{display:block;color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ico{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--soft);border:1px solid var(--line);font-size:12px;flex:none}
+.pane{padding:14px 16px;min-width:0}
+.diff{font:12.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0}
+.add{color:#16a34a}.del{color:#dc2626}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.shot{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);font-size:12px}
+.grp{font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;padding:12px 12px 4px}
+
+/* overlay */
+.scrim{position:fixed;inset:56px 0 64px;background:#0f111766;display:grid;place-items:center;z-index:20;backdrop-filter:blur(2px)}
+.sheet{width:min(760px,92vw);max-height:100%;overflow:auto;padding:22px 24px}
+.sheet h3{margin:0 0 4px;font-size:18px}
+.acts{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.reason{width:100%;margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font:inherit}
+.signer{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:2px 10px 2px 3px;font-size:12px}
+.signer.meS{border-color:var(--accent)}
+.meRow{background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:8px;padding:3px 6px;margin:0 -6px}
+
+/* story bar */
+footer{flex:none;height:64px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);backdrop-filter:blur(14px);border-top:1px solid var(--line);z-index:30}
+footer .stp{font-size:12px;color:var(--mute);white-space:nowrap}
+footer .st{flex:1;min-width:0}
+footer .st b{display:block;font-size:13.5px}
+footer .st span{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pips{display:flex;gap:3px}
+.pips i{width:14px;height:4px;border-radius:2px;background:var(--line);cursor:pointer}
+.pips i.on{background:var(--accent)}
+@media (prefers-reduced-motion:reduce){.lamp.here,.dots i{animation:none}}
+@media (max-width:1100px){.sgrid{grid-template-columns:1fr}.persona small{display:none}}
+@media (max-width:800px){.board.zoomed{grid-template-columns:1fr}.board.zoomed>.fc.big{grid-column:1;grid-row:auto}.files,.split{grid-template-columns:1fr}}
+
+/* choices-page round */
+.board.zoomed{grid-template-columns:270px minmax(0,1fr)}
+.fc .intent{font-size:12px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc .why{font-size:12.5px;margin-top:8px;color:var(--mute)}
+.fc .why.w,.fc.mini .cost.w{color:#b45309}
+[data-theme=dark] .fc .why.w,[data-theme=dark] .fc.mini .cost.w{color:var(--warn)}
+.minwave{margin:6px 0 2px;opacity:.95}
+.newcard{display:block;text-align:left;padding:16px}
+.seg{display:inline-flex;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:none;border-radius:8px;padding:4px 12px;font-size:12.5px;color:var(--mute)}
+.seg button.cur{background:var(--solid);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.seg button:disabled{opacity:.45;cursor:default}
+.rules{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 10px;border-radius:12px;background:color-mix(in srgb,#64748b 9%,var(--solid));border:1px solid var(--line);font-size:12px;margin-bottom:12px}
+.rule{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);background:var(--solid);border-radius:99px;padding:1px 9px;font-size:11.5px;white-space:nowrap}
+.rule.applies{border-color:var(--accent)}.rule.bad{border-color:var(--bad)}.rule.draft{border-color:var(--warn)}
+.sgrid{grid-template-columns:minmax(0,1fr) 310px}
+.archbtn{display:flex;gap:10px;align-items:center}
+.modgrid{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:16px}
+.voice{display:flex;gap:10px;align-items:center;margin-top:10px}
+.bars{display:inline-flex;gap:3px;align-items:center;height:22px}
+.bars i{width:3px;height:6px;border-radius:2px;background:var(--accent);animation:bar 1s ease-in-out infinite}
+.bars i:nth-child(2n){animation-delay:-.3s}.bars i:nth-child(3n){animation-delay:-.6s}.bars i:nth-child(5n){animation-delay:-.15s}
+@keyframes bar{50%{height:20px}}
+.caption{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px;background:var(--soft);border-radius:10px;padding:7px 10px}
+.person{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px}
+.person:first-of-type{border-top:0}
+.person.dimp{opacity:.55}
+.suggest{display:flex;gap:6px;align-items:center;margin-top:4px;font-size:11.5px;color:var(--mute)}
+.gprog{display:flex;font-size:12px;color:var(--mute);margin-top:8px}
+.prog{height:6px;border-radius:6px;background:var(--soft);overflow:hidden;margin-top:4px}
+.prog i{display:block;height:100%;background:var(--ok);border-radius:6px}
+.prog.big{height:8px}
+.gatecard{width:min(600px,92vw);padding:24px 26px}
+.gtop{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.fchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:color-mix(in srgb,var(--c) 14%,var(--solid));border:1px solid color-mix(in srgb,var(--c) 45%,var(--line))}
+.checks{margin:16px 0 6px;display:flex;flex-direction:column;gap:2px}
+.crow{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;font-size:13.5px;color:var(--mute)}
+.crow.ok{color:var(--ink)}
+.crow+.crow{border-top:1px solid var(--line)}
+.tick{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;color:#fff;flex:none}
+.crow.ok .tick{background:var(--ok);border-color:var(--ok)}
+.gdiff{margin-top:10px;font-size:12.5px}
+.gdiff summary{cursor:pointer;color:var(--mute)}
+.signers{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.link.quiet{color:var(--mute);font-size:12px;margin-left:6px}
+.ovr{display:flex;gap:8px;align-items:center;margin-top:12px}
+.ovr .reason{margin:0;flex:1}
+.fsec{font:700 10px/1 Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:12px 0 4px}
+.fsec:first-child{margin-top:0}
+@media (prefers-reduced-motion:reduce){.bars i{animation:none}}
+@media (max-width:1100px){.modgrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>speculOS</h1>
+  <nav id="nav"></nav>
+  <span class="sp"></span>
+  <div class="persona" id="persona" title="Whose screen you see"></div>
+  <button class="btn ghost" id="theme" title="Light or dark">◐</button>
+</header>
+<div id="app"></div>
+<div id="overlay"></div>
+<footer>
+  <button class="btn" id="back">← Back</button>
+  <span class="stp" id="stp"></span>
+  <div class="st"><b id="stTitle"></b><span id="stText"></span></div>
+  <div class="pips" id="pips"></div>
+  <button class="btn primary" id="next">Next →</button>
+</footer>
+
+<script>
+// ---------- settings you may rename ----------
+const PROXY_LABEL='Send your cat';
+const MODERATOR_STYLES=[
+  {id:'jessy', name:'Jessy', label:'Vlaming',       blurb:'Polite and hedged. Never pushes.',              sample:'If it suits everyone, maybe we could perhaps…', img:'img/jessy.png'},
+  {id:'wim',   name:'Wim',   label:'Friendly',      blurb:'Friendly, says what it needs.',                  sample:'Two open questions, both yours.',               img:'img/wim.png'},
+  {id:'kris',  name:'Kris',  label:'Hollander',     blurb:'Straight, Dutch-direct. No padding.',            sample:'Two questions. Go.',                            img:'img/kris.png'},
+  {id:'adrian',name:'Adrian',label:'Off the chart', blurb:'Brutally blunt, but funny. Use with care.',      sample:'The spec has holes you could drive a tractor through.', img:'img/adrian.png'},
+];
+
+// ---------- theme + storage ----------
+const root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+root.dataset.theme=store.get('floors-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('floors-theme',root.dataset.theme)};
+
+// ---------- people ----------
+const FLOORS=['Idea','Context','Container','Code'];
+const FCOL=['--f1','--f2','--f3','--f4'];
+const PEOPLE={
+  SO:{n:'Sofie',role:'feature owner',c:'c1'},
+  JV:{n:'Jan',role:'architect',c:'c2'},
+  AK:{n:'An',role:'developer',c:'c4'},
+  PV:{n:'Pieter',role:'HR, domain expert',c:'c3'},
+};
+const PERSONAS=['SO','JV','AK'];
+const AGENTS={idea:{n:'Idea agent',i:'✦'},ctx:{n:'Context agent',i:'✦'},arch:{n:'Container agent',i:'✦'},build:{n:'Builder',i:'✦'},test:{n:'Tester',i:'✦'}};
+let me=store.get('flow-persona');if(!PERSONAS.includes(me))me='SO';
+let modStyle=+store.get('flow-mod');if(!(modStyle>=0&&modStyle<MODERATOR_STYLES.length))modStyle=1;
+
+// ---------- moderator lines, one per style (Jessy · Wim · Kris · Adrian) ----------
+const MOD={
+ idea_open:[
+  'Sofie, if it is not too much trouble, maybe we could have a little look at two small things, whenever it suits you? How long before an asset counts as stale, and who the owner is. No rush at all!',
+  'Sofie, two open questions, both yours: after how long is an asset stale, and who counts as the owner?',
+  'Sofie. Two questions. Stale after how long? Who is the owner? Go.',
+  'Sofie, the spec has two holes you could drive a tractor through. Stale after how long? Owner is who? I\'ll wait. Not long.'],
+ ctx_invite:[
+  'Perhaps, if Pieter happens to have a moment, he might kindly help us with one small HR question? And Sofie, it would be lovely if you could decide afterwards. Jan and An can surely enjoy their day.',
+  'Inviting Pieter for one HR question, then Sofie decides. Jan and An are not needed on this floor.',
+  'Pieter: one question, five minutes. Sofie decides after. Jan, An: not needed.',
+  'Pieter, you\'re up. One question, then you\'re free. Sofie decides. Jan and An: go do something useful.'],
+ ctx_ask:[
+  'Pieter, so sorry to bother you. Might you perhaps know who ought to hear about stale assets when the owner has, um, moved on?',
+  'Pieter, one question: when an owner has left, who should hear about their stale assets?',
+  'Pieter: owner left the company. Who gets the ping?',
+  'Pieter. The owner is gone. Who inherits the guilt?'],
+ ctx_adr:[
+  'Mail could certainly work too! Although, very gently, ADR-4 does mention Slack… would we maybe like to follow it, or have a little chat about changing it?',
+  'ADR-4 says notifications go through Slack. Follow it, or challenge ADR-4?',
+  'No. ADR-4: Slack. Follow it, or open a change to the ADR.',
+  'Mail? In 2026? ADR-4 says Slack. Follow it, or write an ADR explaining your love for 2004.'],
+ cont_invite:[
+  'Jan, I\'m terribly sorry, the Hub API would change shape a tiny bit, and I believe you like to be involved in that? Only if you have time!',
+  'The Hub API changes shape. Jan asked to be in for that: inviting him.',
+  'API shape change. That is Jan\'s rule. Jan, you\'re in.',
+  'We\'re touching Jan\'s precious API. Jan, get in here. Or send your cat.'],
+ cont_cat:[
+  'Oh, how nice, Jan\'s cat is here! It will kindly follow Jan\'s rules, and Jan can have a look later, if he would like.',
+  'Jan sent his cat. It follows his rules; Jan reviews the result later.',
+  'Jan\'s cat is here. Its rules count. Jan reviews later.',
+  'Jan sent his cat. Honestly, the cat is more punctual. Jan reviews later.'],
+ code_review:[
+  'An, whenever you have a quiet moment, would you mind perhaps glancing at PR #212? Then the proof could go up to Sofie, if that is alright.',
+  'Asking An to review PR #212. Then the proof goes up to Sofie.',
+  'An: review PR #212 today. Then the proof goes to Sofie.',
+  'An, PR #212. Read it, don\'t just click approve. Then Sofie.'],
+ sendback:[
+  'I might be wrong, of course, but could it be that this goes a little against rule 2 in context.md, the 12 months? Maybe, if everyone agrees, we could go back to Context?',
+  'This contradicts context.md, rule 2 (team lead for 12 months). Back to Context?',
+  'That is context.md rule 2. The spec is wrong, not the code. Back to Context.',
+  'The code is fine. The spec is wrong. You wrote it. Back to Context.'],
+};
+const M=k=>MOD[k][modStyle];
+
+// ---------- other features ----------
+const others=[
+  {id:'106',t:'Filter search by owner',lamps:['on','on','wait','off'],note:'Container gate waits for Jan',who:['JV'],cost:'⏱ 4 days · 3 laps · €22 tokens'},
+  {id:'58',t:'Innovation days calendar',lamps:['bad','off','off','off'],note:'Blocked: the idea has no owner',who:[],cost:'⏱ 6 days · 1 lap · €2 tokens'},
+  {id:'77',t:'Tags on assets',lamps:['on','on','on','on'],note:'Done · ran alone after Context',who:[],cost:'⏱ 1 day · 2 laps · €9 tokens'},
+];
+const STATIC_NEEDS={
+  SO:[['58','Innovation days calendar','Blocked on Idea: it needs an owner','Take it']],
+  JV:[['106','Filter search by owner','Container gate: approve the new owner index','Review gate']],
+  AK:[],
+};
+
+// ---------- diagrams ----------
+const DIAG={
+  0:{nodes:[['o','Asset owner',60,60],['h','Knowledge Hub',300,60],['a','Stale asset',300,190],['p','Ping',540,125,1]],
+     edges:[['o','h',1],['h','a',2],['a','p',3],['p','o',4]],
+     steps:['An owner publishes an asset','Nobody touches it for weeks','It counts as stale','The owner hears about it']},
+  1:{nodes:[['o','Asset owner',60,60],['h','Knowledge Hub',300,60],['hr','HR directory',300,195,1],['s','Slack',540,60],['l','Team lead',540,195]],
+     edges:[['h','hr',1],['hr','s',2],['s','o',3],['hr','l',4]],
+     steps:['Nightly: find assets untouched for 14 days','Look up the owner in HR','Ping the owner on Slack (ADR-4)','Owner left → ping the former team lead']},
+  2:{nodes:[['w','Hub web',60,60],['api','Hub API',300,60],['n','Notifier',300,195,1],['sch','Scheduler',60,195],['hr','HR API',540,195],['s','Slack',540,60]],
+     edges:[['sch','n',1],['n','api',2],['n','hr',3],['n','s',4]],
+     steps:['Scheduler starts the Notifier at 02:00','GET /assets?stale_since=14d (new filter)','Resolve the owner, or the team lead if they left','Post to Slack']},
+};
+
+// ---------- story ----------
+const S=[
+ {title:'Home: the overview',text:'Feature cards with floor lamps and a small cost line. Switch persona at the top: each one sees a different "Needs you".',screen:'home',f81:null},
+ {title:'Start: talk it in',text:'Sofie clicks New feature: the card grows in place. No form; she says the problem.',screen:'start',start:'typing'},
+ {title:'The Idea agent drafts',text:'A first idea.md lands on disk. The agent asks only what it could not guess.',screen:'start',start:'proposal'},
+ {title:'Idea session',text:'Sofie, the Idea agent and the moderator. Two answers fill the gaps. Jan and An are not needed.',screen:'session',floor:0,f81:['here','off','off','off'],sess:'idea'},
+ {title:'Gate: Idea → Context',text:'Checklist and spec diff. Sofie approves; idea.md v1 goes down.',screen:'session',floor:0,f81:['here','off','off','off'],sess:'idea',overlay:'gate0'},
+ {title:'Context: agents round 1',text:'No humans yet. The agents list what they settled and what needs a human; the moderator invites only Pieter (HR) and Sofie.',screen:'session',floor:1,f81:['on','wait','off','off'],sess:'ctx1'},
+ {title:'Context: decide, with a rule',text:'Pieter answers and leaves. Sofie suggests mail; the moderator points at ADR-4. Try the moderator slider.',screen:'session',floor:1,f81:['on','here','off','off'],sess:'ctx2'},
+ {title:'Gate: Context → Container',text:'Sofie owns the feature, Jan guards the architecture: both sign context.md v2.',screen:'session',floor:1,f81:['on','here','off','off'],sess:'ctx2',overlay:'gate1'},
+ {title:'Container: Jan sends his cat',text:'Round 1 finds one thing for a human: the Hub API changes shape. Jan is in a meeting and sends his cat, which follows his rules.',screen:'session',floor:2,f81:['on','on','here','off'],sess:'cont'},
+ {title:'Code: artifacts come up',text:'The builder opens PR #212, the tester runs the scenarios from context.md. An is asked to review the PR.',screen:'session',floor:3,f81:['on','on','on','here'],sess:'code'},
+ {title:'Proof comes up',text:'The proof is a set of artifacts: tests, deploy, screenshot, PR, architecture diff. Sofie accepts, or sends it back.',screen:'session',floor:3,f81:['on','on','on','here'],sess:'code',overlay:'proof'},
+ {title:'Done',text:'All four lamps green. Specs went down, artifacts came up; all of it in .speculoos/. Look around in Specs, Artifacts and Rules.',screen:'home',f81:['on','on','on','on'],done:true},
+];
+const COST=['','⏱ 1 min · 0 laps · €0.10 tokens','⏱ 5 min · 0 laps · €0.40 tokens','⏱ 20 min · 1 lap · €1 tokens','⏱ 25 min · 1 lap · €1 tokens','⏱ 1 h · 2 laps · €3 tokens','⏱ 2 h · 2 laps · €4 tokens','⏱ 2 h · 2 laps · €4 tokens','⏱ 5 h · 3 laps · €7 tokens','⏱ 1 day · 4 laps · €11 tokens','⏱ 2 days · 4 laps · €14 tokens','⏱ 2 days · 4 laps · €14 tokens'];
+// what each persona has to do with #81 at each step: [state, text]; state: in · invited · approve · reviewed · cat · not
+const STATUS=[
+ {},
+ {SO:['in','You are starting #81']},
+ {SO:['in','Check the proposal and start']},
+ {SO:['in','Answer two questions on the Idea floor'],JV:['not','Idea floor: the owner decides. You sign the Context gate.'],AK:['not','Nothing to build yet. You are asked once there is a PR.']},
+ {SO:['approve','Approve idea.md v1'],JV:['not','The Idea gate is the owner\'s call.'],AK:['not','Nothing to build yet.']},
+ {SO:['invited','Pieter answers an HR rule first, then you decide'],JV:['not','Context runs with agents, Sofie and Pieter. You sign the gate.'],AK:['not','Nothing to build yet.']},
+ {SO:['in','Decide: mail or Slack, and the HR rule'],JV:['not','You sign the Context gate next.'],AK:['not','Nothing to build yet.']},
+ {SO:['approve','Approve context.md v2 (feature owner)'],JV:['approve','Approve context.md v2 (architecture)'],AK:['not','You are asked once there is a PR.']},
+ {SO:['not','Container is technical; agents handle it. You hear back with proof.'],JV:['cat','The Hub API changes shape, and you asked to be in for that. You were in a meeting, so your cat went'],AK:['not','Agents design the containers; you review the code later.']},
+ {SO:['not','Agents are building. You accept the proof when it comes up.'],JV:['not','Your cat handled the API; your review is queued in the proof.'],AK:['invited','Review PR #212']},
+ {SO:['approve','Accept #81: the proof is in'],JV:['reviewed','Your API review is part of the proof'],AK:['reviewed','Your PR review is part of the proof']},
+ {},
+];
+
+// ---------- artifacts: they come UP ----------
+const ATYPE={diagram:['◇','Diagram'],sequence:['⇄','Sequence'],mockup:['▭','UI design'],archdiff:['±','Architecture diff'],pr:['⑂','Implementation'],tests:['✓','Test results'],deploy:['▲','Deployment'],screenshot:['▣','Screenshot']};
+// st: [[step,status]] · status: review · accepted · rejected
+const ARTS=[
+ {id:'a1',type:'diagram',t:'Flow sketch',floor:0,by:'agent:idea',spec:'idea.md § Outcome',sess:'idea',st:[[3,'review'],[4,'accepted']],file:'flow-sketch.svg',view:()=>diagram(0)},
+ {id:'a2',type:'diagram',t:'Collaboration diagram',floor:1,by:'agent:ctx',spec:'context.md § Flow',sess:'context',st:[[5,'review'],[7,'accepted']],file:'collaboration.svg',view:()=>diagram(1)},
+ {id:'a3',type:'mockup',t:'Slack message design',floor:1,by:'agent:ctx',spec:'context.md § Rules',sess:'context',st:[[6,'review'],[7,'accepted']],file:'slack-message.mock.md',view:()=>mockView()},
+ {id:'a4',type:'archdiff',t:'Notifier + stale filter',floor:2,by:'agent:arch',spec:'container.md § Containers',sess:'container',st:[[8,'review'],[11,'accepted']],file:'arch-diff.md',view:()=>archDiff(true)},
+ {id:'a4b',type:'archdiff',t:'New endpoint /stale-assets',floor:2,by:'agent:arch',spec:'container.md § APIs',sess:'container',st:[[8,'rejected']],file:'arch-diff-endpoint.md',why:'Rejected by Jan\'s cat: ADR-7 prefers query filters',view:()=>archDiff(false)},
+ {id:'a5',type:'sequence',t:'Nightly run',floor:2,by:'agent:arch',spec:'container.md § APIs',sess:'container',st:[[8,'review'],[9,'accepted']],file:'nightly-run.seq.md',view:()=>sequence()},
+ {id:'a6',type:'pr',t:'PR #212',floor:3,by:'agent:build',spec:'code.md § PR',sess:'code',st:[[9,'review'],[10,'accepted']],file:'pr-212.md',view:()=>prView()},
+ {id:'a7',type:'tests',t:'12 tests green',floor:3,by:'agent:test',spec:'context.md § Scenarios',sess:'code',st:[[9,'accepted']],file:'tests.md',verifiable:1,view:()=>tests()},
+ {id:'a8',type:'deploy',t:'Deployed to dev',floor:3,by:'agent:build',spec:'container.md § Deploy',sess:'code',st:[[9,'accepted']],file:'deploy-dev.md',verifiable:1,view:()=>deployView()},
+ {id:'a9',type:'screenshot',t:'Ping on Slack, from dev',floor:3,by:'agent:test',spec:'context.md § Flow 3',sess:'code',st:[[9,'review'],[11,'accepted']],file:'slack-ping.png',view:()=>uidiff()},
+];
+const OTHER_ARTS=[
+ {f:'106',type:'archdiff',t:'Owner index on assets',floor:2,by:'agent:arch',status:'review',spec:'container.md § Data'},
+ {f:'106',type:'mockup',t:'Owner filter in search',floor:1,by:'agent:ctx',status:'accepted',spec:'context.md § Flows'},
+ {f:'77',type:'pr',t:'PR #198',floor:3,by:'agent:build',status:'accepted',spec:'code.md § PR'},
+ {f:'77',type:'tests',t:'9 tests green',floor:3,by:'agent:test',status:'accepted',spec:'context.md § Scenarios'},
+];
+function artsAt(i){return ARTS.map(a=>{const s=a.st.filter(x=>x[0]<=i);if(!s.length)return null;return {...a,status:s[s.length-1][1],since:a.st[0][0],fresh:s[s.length-1][0]===i}}).filter(Boolean)}
+const STATUS_TAG={review:'<span class="tag warn">in review</span>',accepted:'<span class="tag ok">accepted</span>',rejected:'<span class="tag bad">rejected</span>'};
+
+// ---------- sessions ----------
+// talk: [who,text] · ['sys',text] · ['mod',key] · ['round',{...}] · ['cat',text] (proxy, or Jan if he joined)
+const SESS={
+ idea:{
+  present:['SO','agent:idea','mod'],arts:['a1'],show:'a1',
+  talk:[
+   ['agent:idea','I drafted idea.md from what you said, and a flow sketch. Two things I could not guess.'],
+   ['mod','idea_open'],
+   ['SO','14 days without a view or edit. Owner is whoever published it.'],
+   ['agent:idea','Added to idea.md. The Idea floor is complete.'],
+  ],
+  agenda:[['done','Stale after how long?','SO'],['done','Who is the owner?','SO'],['next','Gate to Context']],
+  decisions:[['Stale = 14 days without view or edit'],['Owner = publisher of the asset']],
+  gate:[[1,'Problem in one sentence'],[1,'Who is affected'],[1,'What "done" looks like']],
+  spec:['idea.md','v1',[['Problem',1],['Users',1],['Outcome',1],['Open questions',1]]],
+  links:[['ADR','none apply yet']],
+ },
+ ctx1:{
+  present:['agent:ctx','mod'],invited:['PV','SO'],arts:['a2'],show:'a2',
+  talk:[
+   ['sys','Round 1 · agents only · 3 min'],
+   ['agent:ctx','Read idea.md v1, the Knowledge Hub context and the ADRs. Drafted context.md v0 and a collaboration diagram.'],
+   ['round',{done:['Actors: asset owner, Knowledge Hub, HR directory','Flow: nightly scan → owner lookup → notify','Mail or Slack? Settled by ADR-4: Slack'],human:[['What if the owner left the company? An HR rule, in no doc','PV'],['Pieter\'s answer changes who gets pinged: the owner decides','SO']]}],
+   ['mod','ctx_invite'],
+   ['sys','Pieter and Sofie are invited'],
+  ],
+  agenda:[['open','What if the owner left the company?','PV'],['done','Mail or Slack? (ADR-4)'],['next','Gate to Container']],
+  decisions:[['Notify via Slack','ADR-4']],
+  gate:[[1,'Actors named'],[1,'Every decision has a reason'],[0,'Scenario: owner left the company']],
+  spec:['context.md','v0',[['Actors',1],['Flows',1],['Rules',2],['Scenarios',2],['Open questions',0]]],
+  links:[['ADR','ADR-4 Notifications go through Slack']],
+ },
+ ctx2:{
+  present:['SO','PV','agent:ctx','mod'],arts:['a2','a3'],show:'a3',
+  talk:[
+   ['mod','ctx_ask'],
+   ['PV','Their former team lead. HR keeps that link for 12 months.'],
+   ['sys','Pieter left the session'],
+   ['SO','Can we just mail the team lead?'],
+   ['mod','ctx_adr'],
+   ['SO','Follow it. Show me what the Slack message looks like.'],
+   ['agent:ctx','Here is a design for the message. Also proposing: every nightly job logs its owner. That reaches beyond #81.'],
+  ],
+  agenda:[['done','What if the owner left the company?','PV'],['done','Mail or Slack? (ADR-4)'],['next','Gate to Container']],
+  decisions:[['Notify via Slack','ADR-4'],['Owner left → former team lead (12 months)'],['Every nightly job logs its owner',null,'promote']],
+  gate:[[1,'Actors named'],[1,'Every decision has a reason'],[1,'Scenario: owner left the company']],
+  spec:['context.md','v1',[['Actors',1],['Flows',1],['Rules',1],['Scenarios',1],['Open questions',1]]],
+  links:[['ADR','ADR-4 Notifications go through Slack'],['ADR','ADR-9 draft · nightly jobs log their owner']],
+ },
+ cont:{
+  present:['agent:arch','mod','cat:JV'],arts:['a4','a4b','a5'],show:'a4',
+  talk:[
+   ['sys','Round 1 · agents only'],
+   ['agent:arch','Read context.md v2. Two options: a new endpoint, or a filter on GET /assets. Plus a new container, the Notifier.'],
+   ['round',{done:['Notifier as its own container (ADR-5: it has an owner)','Scheduler and Slack client reused','ADR-4 respected'],human:[['The Hub API changes shape: Jan asked to be in for API changes','JV']]}],
+   ['mod','cont_invite'],
+   ['sys','Jan is in a meeting · '+PROXY_LABEL.toLowerCase()+': on'],
+   ['mod','cont_cat'],
+   ['cat','Jan\'s rules: API shape changes need him, and ADR-7 says prefer query filters. So: the filter, not the new endpoint. Queued for Jan to look at.'],
+   ['agent:arch','Rejected the endpoint option. <code>GET /assets?stale_since=14d</code>. container.md v1.'],
+  ],
+  agenda:[['done','API shape change','cat:JV'],['open','Jan looks at the API himself (async)','JV'],['next','Gate to Code (automatic: all green)']],
+  decisions:[['Notifier as its own container'],['Stale filter on GET /assets, no new endpoint','ADR-7']],
+  gate:[[1,'Every container has an owner'],[1,'API change follows the architect\'s rules'],[1,'ADRs respected (ADR-4, ADR-7)']],
+  spec:['container.md','v1',[['Containers',1],['APIs',1],['Data',1],['Deploy',1]]],
+  links:[['ADR','ADR-7 Prefer query filters'],['PR','none yet']],
+ },
+ code:{
+  present:['agent:build','agent:test','mod'],invited:['AK'],arts:['a6','a7','a8','a9'],show:'a7',
+  talk:[
+   ['sys','Agents only · the gate to Code passed automatically'],
+   ['agent:build','PR #212: notifier job, stale filter, Slack client. Deployed to dev.'],
+   ['agent:test','Wrote 4 scenarios from context.md, plus 8 unit tests. All 12 green. Ran the nightly job on dev and took a screenshot.'],
+   ['round',{done:['Tests green','Deployed to dev','Screenshot saved'],human:[['Code review of PR #212','AK'],['Accept the feature','SO']]}],
+   ['mod','code_review'],
+   ['AK','Reviewed. One rename, already fixed by the builder. Approved.'],
+  ],
+  agenda:[['done','Build'],['done','Test'],['done','Code review','AK'],['next','Proof up: Sofie accepts']],
+  decisions:[],
+  gate:[[1,'Scenarios from the spec pass'],[1,'Deployed to dev'],[1,'Code reviewed']],
+  spec:['code.md','v1',[['PR',1],['Scenarios',1],['Deploy',1]]],
+  links:[['PR','#212 Ping owners of stale assets'],['ADR','ADR-3 No PII in logs']],
+ },
+};
+
+// ---------- rules: the ADR repo ----------
+const ADRS=[
+ {n:1,t:'Postgres is the only database',s:'accepted',d:'2025-03-11',body:'Every container that stores data uses the shared Postgres cluster. No second database without a new ADR.',why:'One backup, one skill set, one bill.',applied:[['77','Container','Tags stored in Postgres'],['106','Container','Owner index in Postgres']]},
+ {n:2,t:'Notifications by mail',s:'superseded',by:4,d:'2024-10-02',body:'User notifications are sent by mail.',why:'Superseded: mail from tools is ignored.',applied:[]},
+ {n:3,t:'No PII in logs',s:'accepted',d:'2025-01-20',body:'Logs hold ids, never names or emails.',why:'GDPR, and logs leave the cluster.',applied:[['81','Code','Notifier logs owner ids only']]},
+ {n:4,t:'Notifications go through Slack',s:'accepted',d:'2025-09-02',body:'Every user notification goes through Slack. No mail.',why:'People read Slack; mail from tools is ignored.',applied:[['81','Context','Sofie followed it instead of mail'],['77','Context','Tag suggestions as Slack messages']]},
+ {n:5,t:'Every container has a named owner',s:'accepted',d:'2025-05-14',body:'A container without an owning team does not pass the Container gate.',why:'Orphan services rot.',applied:[['81','Container','Notifier owned by the platform team'],['106','Container','Gate item']]},
+ {n:6,t:'Search runs on OpenSearch',s:'superseded',by:8,d:'2024-06-01',body:'Full-text search uses a separate OpenSearch cluster.',why:'Superseded: too much to run for our size.',applied:[]},
+ {n:7,t:'APIs prefer query filters over new endpoints',s:'accepted',d:'2025-11-03',body:'Extend an existing resource with a filter before adding an endpoint.',why:'Fewer endpoints, one way to list things.',applied:[['81','Container','Jan\'s cat rejected /stale-assets'],['106','Container','?owner= on GET /assets']]},
+ {n:8,t:'Search runs in Postgres full text',s:'accepted',d:'2025-02-08',body:'Search uses Postgres full-text indexes (see ADR-1).',why:'Good enough, one database.',applied:[['106','Context','Owner filter in search']]},
+ {n:9,t:'Every nightly job logs its owner',s:'draft',d:'2026-12-18',from:'81',body:'A nightly job writes the id of its owning team to its log line.',why:'Found while specifying #81: nobody knew who owned the old scan.',applied:[['81','Context','Promoted from a decision in the Context session']],since:6},
+];
+
+// ---------- files on disk ----------
+const F81='.speculoos/features/81-ping-owners/';
+const FILES=[
+ {p:'.speculoos/adr/ADR-004-slack.md',k:'rule',v:[[0,'accepted','# ADR-4 Notifications go through Slack\nstatus: accepted · 2025-09-02\n\n## Decision\nEvery user notification goes through Slack. No mail.\n\n## Why\nPeople read Slack; mail from tools is ignored.\n\n## Supersedes\nADR-2']]},
+ {p:'.speculoos/adr/ADR-007-query-filters.md',k:'rule',v:[[0,'accepted','# ADR-7 APIs prefer query filters over new endpoints\nstatus: accepted · 2025-11-03\n\n## Decision\nExtend an existing resource with a filter before adding an endpoint.']]},
+ {p:'.speculoos/adr/ADR-009-job-owners.md',k:'rule',v:[[6,'draft','# ADR-9 Every nightly job logs its owner\nstatus: draft · born in #81 Context session\n\n## Decision\nA nightly job writes the id of its owning team to its log line.\n\n## Why\nFound while specifying #81: nobody knew who owned the old scan.'],[7,'draft · Jan reviews','# ADR-9 Every nightly job logs its owner\nstatus: draft · reviewer: Jan\nborn in: #81 Context session\n\n## Decision\nA nightly job writes the id of its owning team to its log line.\n\n## Why\nFound while specifying #81: nobody knew who owned the old scan.']]},
+ {p:F81+'feature.md',k:'log',v:[[2,'Idea','# #81 Ping owners of stale assets\nowner: Sofie\nfloor: Idea\nstatus: drafting'],[5,'Context','# #81 Ping owners of stale assets\nowner: Sofie\nfloor: Context\ngates: Idea ✓ 2026-12-18 (Sofie)'],[8,'Container','# #81 Ping owners of stale assets\nowner: Sofie\nfloor: Container\ngates: Idea ✓ (Sofie) · Context ✓ (Sofie, Jan)'],[9,'Code','# #81 Ping owners of stale assets\nowner: Sofie\nfloor: Code\ngates: Idea ✓ · Context ✓ · Container ✓ (auto)'],[11,'done','# #81 Ping owners of stale assets\nowner: Sofie\nfloor: done\ngates: Idea ✓ · Context ✓ · Container ✓ · Code ✓\nproof: accepted by Sofie · 2026-12-18\ncost: 2 days · 4 laps · €14 tokens']]},
+ {p:F81+'idea.md',k:'down',v:[[2,'v0 draft','# Idea · Ping owners of stale assets\n\n## Problem\nAssets in the Knowledge Hub go stale; their owners never find out.\n\n## Users\nAsset owners, people who search the Hub.\n\n## Outcome\nOwners hear about stale assets and update or archive them.\n\n## Open questions\n- After how long is an asset stale?\n- Who counts as the owner?'],[3,'v0 + answers','# Idea · Ping owners of stale assets\n\n## Problem\nAssets in the Knowledge Hub go stale; their owners never find out.\n\n## Users\nAsset owners, people who search the Hub.\n\n## Outcome\nOwners hear about stale assets and update or archive them.\n\n## Definitions\n- Stale: no view or edit for 14 days\n- Owner: the person who published the asset'],[4,'v1 approved ↓','# Idea · Ping owners of stale assets\napproved: Sofie · 2026-12-18\n\n## Problem\nAssets in the Knowledge Hub go stale; their owners never find out.\n\n## Users\nAsset owners, people who search the Hub.\n\n## Outcome\nOwners hear about stale assets and update or archive them.\n\n## Definitions\n- Stale: no view or edit for 14 days\n- Owner: the person who published the asset']]},
+ {p:F81+'context.md',k:'down',v:[[5,'v0 agent draft','# Context · Ping owners of stale assets\nfrom: idea.md v1\n\n## Actors\nAsset owner · Knowledge Hub · HR directory\n\n## Flow\n1. Nightly: find assets untouched for 14 days\n2. Look up the owner in HR\n3. Ping the owner on Slack (ADR-4)\n\n## Open questions\n- What if the owner left the company? → Pieter (HR)'],[6,'v1','# Context · Ping owners of stale assets\nfrom: idea.md v1\n\n## Actors\nAsset owner · Knowledge Hub · HR directory · former team lead\n\n## Flow\n1. Nightly: find assets untouched for 14 days\n2. Look up the owner in HR\n3. Ping the owner on Slack (ADR-4)\n4. Owner left → ping the former team lead\n\n## Rules\n1. Notify via Slack (ADR-4)\n2. HR keeps the team-lead link for 12 months (Pieter)\n\n## Scenarios\n- Owner gets pinged after 14 days\n- Owner left → former team lead\n- Fresh asset: no ping'],[7,'v2 approved ↓','# Context · Ping owners of stale assets\nfrom: idea.md v1 · approved: Sofie, Jan\n\n## Actors\nAsset owner · Knowledge Hub · HR directory · former team lead\n\n## Flow\n1. Nightly: find assets untouched for 14 days\n2. Look up the owner in HR\n3. Ping the owner on Slack (ADR-4)\n4. Owner left → ping the former team lead\n\n## Rules\n1. Notify via Slack (ADR-4)\n2. HR keeps the team-lead link for 12 months (Pieter)\n\n## Scenarios\n- Owner gets pinged after 14 days\n- Owner left → former team lead\n- Snoozed asset is skipped\n- Fresh asset: no ping']]},
+ {p:F81+'container.md',k:'down',v:[[8,'v1 ↓','# Container · Ping owners of stale assets\nfrom: context.md v2\n\n## Containers\n- Notifier (new) · nightly job · owner: platform team (ADR-5)\n- Hub API · gets a filter\n- Scheduler, Slack client · reused\n\n## APIs\nGET /assets?stale_since=14d   (ADR-7 · Jan\'s cat)\n\n## Deploy\nNotifier as a cron job next to the Hub API']]},
+ {p:F81+'code.md',k:'down',v:[[9,'v1','# Code · Ping owners of stale assets\nfrom: container.md v1\n\n## PR\n#212 · notifier job, stale filter, Slack client\n\n## Scenarios\ntests/features/ping_owners.feature (4)\n\n## Review\nAn · approved']]},
+ {p:F81+'decisions.md',k:'log',v:[[3,'2','# Decisions · #81\n\n- Idea · Stale = 14 days without view or edit (Sofie)\n- Idea · Owner = publisher of the asset (Sofie)'],[6,'5','# Decisions · #81\n\n- Idea · Stale = 14 days without view or edit (Sofie)\n- Idea · Owner = publisher of the asset (Sofie)\n- Context · Notify via Slack, because ADR-4 (Sofie)\n- Context · Owner left → former team lead (Pieter)\n- Context · Nightly jobs log their owner → ADR-9 draft'],[8,'7','# Decisions · #81\n\n- Idea · Stale = 14 days without view or edit (Sofie)\n- Idea · Owner = publisher of the asset (Sofie)\n- Context · Notify via Slack, because ADR-4 (Sofie)\n- Context · Owner left → former team lead (Pieter)\n- Context · Nightly jobs log their owner → ADR-9 draft\n- Container · Notifier as its own container (agents)\n- Container · Filter on GET /assets, not a new endpoint (Jan\'s cat, ADR-7)']]},
+ {p:F81+'sessions/2026-12-18-idea.md',k:'log',v:[[3,'','# Session · Idea · 2026-12-18 09:40\npresent: Sofie, Idea agent, Moderator\n\n- Idea agent drafted idea.md v0\n- Sofie: stale after 14 days; owner = publisher\n- Gate: 3/3']]},
+ {p:F81+'sessions/2026-12-18-context.md',k:'log',v:[[5,'','# Session · Context · 2026-12-18 10:05\nround 1: agents only\n\n## Settled by agents\n- Actors, flow\n- Mail or Slack → ADR-4\n\n## Needs a human\n- Owner left the company? → Pieter (HR)\n- Then Sofie decides\n\n## Not needed\nJan, An'],[6,'','# Session · Context · 2026-12-18 10:05\nround 1: agents only · round 2: Sofie, Pieter\n\n## Settled by agents\n- Actors, flow\n- Mail or Slack → ADR-4\n\n## Settled by people\n- Pieter: former team lead, 12 months\n- Sofie: follow ADR-4']]},
+ {p:F81+'sessions/2026-12-18-container.md',k:'log',v:[[8,'','# Session · Container · 2026-12-18 10:40\nround 1: agents only\n\n## Needs a human\n- Hub API changes shape → Jan\n\n## Jan sent his cat\nproxy followed Jan\'s rules + ADR-7:\nfilter on GET /assets, not /stale-assets\nqueued for Jan (async)']]},
+ {p:'tests/unit/test_stale_filter.py',k:'code',v:[[9,'','def test_stale_since_parses_days():\n    assert parse_stale_since("14d") == timedelta(days=14)\n\ndef test_fresh_asset_is_not_stale():\n    ...']]},
+ {p:'src/notifier/job.py',k:'code',v:[[9,'','# Notifier · nightly job · owner: platform team (ADR-5)\n# spec: .speculoos/features/81-ping-owners/container.md\n\ndef run():\n    for asset in hub.assets(stale_since="14d"):\n        who = hr.owner_or_former_lead(asset.owner_id)\n        slack.ping(who, asset)          # ADR-4\n        log.info("pinged", owner_id=who.id)  # ADR-3: ids only']]},
+ {p:'src/notifier/slack.py',k:'code',v:[[9,'','def ping(person, asset):\n    ...']]},
+ {p:'src/hub_api/assets.py',k:'code',v:[[9,'','@router.get("/assets")\ndef list_assets(stale_since: Duration | None = None):  # ADR-7: filter, not endpoint\n    ...']]},
+ {p:F81+'specs/owner_pinged.feature',k:'exec',fl:1,v:[[7,'context v2','Feature: Owner gets pinged\n  # from context.md v2 · Flow 1-3 · ADR-4\n\n  Scenario: asset untouched for 14 days\n    Given an asset nobody viewed or edited for 14 days\n    And its owner still works here\n    When the nightly scan runs\n    Then the owner gets one Slack message about it\n\n  Scenario: fresh asset\n    Given an asset viewed yesterday\n    When the nightly scan runs\n    Then nobody gets a message']]},
+ {p:F81+'specs/owner_left.feature',k:'exec',fl:1,v:[[7,'context v2','Feature: Owner left the company\n  # from context.md v2 · Rule 2 (Pieter, HR)\n\n  Scenario: owner left 3 months ago\n    Given the owner left the company 3 months ago\n    And their team lead was Karin\n    When the nightly scan runs\n    Then Karin gets the Slack message\n\n  Scenario: owner left 14 months ago\n    Given the owner left the company 14 months ago\n    When the nightly scan runs\n    Then the asset goes to the archive queue']]},
+ {p:F81+'specs/notifier_api.feature',k:'exec',fl:2,v:[[8,'container v1','Feature: Stale filter on the Hub API\n  # from container.md v1 · ADR-7\n\n  Scenario: list stale assets\n    When I GET /assets?stale_since=14d\n    Then only assets untouched for 14 days are listed']]},
+ {p:'tests/features/ping_owners.feature',k:'code',v:[[9,'','Feature: Ping owners of stale assets\n  # from .speculoos/features/81-ping-owners/context.md v2\n\n  Scenario: Owner gets pinged after 14 days\n    Given an asset nobody opened for 14 days\n    When the nightly scan runs\n    Then its owner gets a Slack ping\n\n  Scenario: Owner left the company\n    Given the owner left the company 3 months ago\n    When the nightly scan runs\n    Then their former team lead gets the ping']]},
+];
+// artifact files are derived from ARTS
+function artFile(a){return {p:F81+'artifacts/'+a.file,k:'up',art:a.id,v:a.st.map(([s,status])=>[s,status==='review'?'in review':status,`# ${ATYPE[a.type][1]} · ${a.t}\nfloor: ${FLOORS[a.floor]}\nby: ${agentOrPerson(a.by)}\nstatus: ${status==='review'?'in review':status}\nanswers: ${a.spec}\nsession: sessions/2026-12-18-${a.sess}.md${a.why?'\nnote: '+a.why:''}`])}}
+function filesAt(i){
+  return FILES.concat(ARTS.map(artFile)).map(f=>{const vs=f.v.filter(v=>v[0]<=i);if(!vs.length)return null;const v=vs[vs.length-1];return {...f,step:v[0],label:v[1],body:v[2],fresh:v[0]===i,isNew:f.v[0][0]===i}}).filter(Boolean)
+    .sort((a,b)=>a.p.localeCompare(b.p));
+}
+const OTHER_SPECS=[
+ {f:'106',floor:0,p:'.speculoos/features/106-filter-owner/idea.md',v:'v1',gate:'Idea ✓ (Sofie)',body:'# Idea · Filter search by owner\n\n## Problem\nYou cannot find what a colleague published.'},
+ {f:'106',floor:1,p:'.speculoos/features/106-filter-owner/context.md',v:'v2',gate:'Context ✓ (Sofie, Jan)',body:'# Context · Filter search by owner\n\n## Flow\n1. Pick an owner in search\n2. Only their assets show\n\n## Rules\n- Search stays in Postgres (ADR-8)'},
+ {f:'106',floor:2,p:'.speculoos/features/106-filter-owner/container.md',v:'v1',gate:'waits for Jan',body:'# Container · Filter search by owner\n\n## Data\nNew index on assets(owner_id) (ADR-1)'},
+ {f:'58',floor:0,p:'.speculoos/features/58-innovation-days/idea.md',v:'v0',gate:'blocked: no owner',body:'# Idea · Innovation days calendar\n\n## Open questions\n- Who owns this?'},
+ {f:'77',floor:0,p:'.speculoos/features/77-tags/idea.md',v:'v1',gate:'Idea ✓',body:'# Idea · Tags on assets'},
+ {f:'77',floor:1,p:'.speculoos/features/77-tags/context.md',v:'v1',gate:'Context ✓',body:'# Context · Tags on assets\n\n## Rules\n- Tag suggestions via Slack (ADR-4)'},
+ {f:'77',floor:2,p:'.speculoos/features/77-tags/container.md',v:'v1',gate:'Container ✓ (auto)',body:'# Container · Tags on assets\n\n## Data\ntags table in Postgres (ADR-1)'},
+ {f:'77',floor:3,p:'.speculoos/features/77-tags/code.md',v:'v1',gate:'Code ✓ · accepted',body:'# Code · Tags on assets\n\n## PR\n#198'},
+];
+
+// ---------- choices-page additions: overview notes, waves, house rules, people, C4 ----------
+const WAIT81=['','Drafting with the Idea agent','Drafting with the Idea agent','Idea · Sofie answers 2 questions','Idea gate · waits for Sofie','Context · waits for Pieter (HR rule)','Context · Sofie decides','Context gate · waits for Sofie and Jan','Container · ran alone, Jan\'s cat for the API','Code · waits for An\'s review','Proof · waits for Sofie','Done · ran alone after Context'];
+const INTENT={'81':'Owners hear when their assets go stale','106':'Find everything a colleague published','58':'One calendar for innovation days','77':'Tag assets so search finds them'};
+// path over time: [t in hours, floor, step it appears, sentBack?]
+const PATH81=[[0,0,3],[0.4,0,4],[0.7,1,5],[1.1,1,6],[1.4,1,7],[1.8,2,8],[2.5,2,8],[2.9,3,9],[4,3,9],[4.4,2,10],[4.7,1,10],[5,0,11]];
+const PATHS={
+  '106':[[0,0],[0.6,1],[1.2,2],[1.6,1,0,1],[2.3,1],[2.9,2],[3.6,2]],
+  '58':[[0,0],[1.4,0]],
+  '77':[[0,0],[0.3,1],[0.6,2],[0.9,3],[1.3,2],[1.6,1],[2,0]],
+};
+function path81(){return PATH81.filter(p=>p[2]<=step).map(p=>[p[0],p[1],0,p[3]])}
+const SEXTRA={
+ idea:{mode:'talk',rules:[],
+  people:[['SO','in','Answers the two open questions'],['JV','not','Signs the Context gate later'],['AK','not','Reviews the PR later']]},
+ ctx1:{mode:'c4',c4:'ctx',rules:[[4,'applies','Mail or Slack: ADR-4 settles it'],[3,'ok','No personal data leaves HR']],
+  people:[['PV','invited','HR rule: what if the owner left?'],['SO','invited','Decides once Pieter answered'],['JV','not','Signs the Context gate'],['AK','not','Reviews the PR later']]},
+ ctx2:{mode:'talk',rules:[[4,'ok','Sofie proposed mail, then followed ADR-4'],[3,'ok','No personal data leaves HR']],
+  people:[['SO','in','Decides: mail or Slack, the HR rule'],['PV','left','Answered: former team lead, 12 months'],['JV','not','Signs the Context gate next'],['AK','not','Reviews the PR later']]},
+ cont:{mode:'c4',c4:'cont',rules:[[7,'ok','Endpoint option ✗ rejected, filter ✓'],[5,'ok','Notifier owned by the platform team'],[4,'ok','Only Slack is called'],[1,'ok','No new database']],
+  people:[['JV','cat','API shape change (his rule). Looks later, async'],['SO','not','Hears back with proof'],['AK','not','Reviews the PR next']]},
+ code:{mode:'up',rules:[[3,'ok','Logs hold ids only'],[4,'ok','Only Slack is called'],[7,'ok','Filter on GET /assets'],[5,'ok','Notifier has an owner']],
+  people:[['AK','invited','Review PR #212'],['SO','not','Accepts the proof'],['JV','not','API look queued in the proof']]},
+};
+const C4={
+ ctx:{title:'System context · Knowledge Hub',nodes:[['o','Asset owner',30,95,'hi'],['h','Knowledge Hub',240,95,'hi'],['hr','HR directory',450,30,'new'],['s','Slack',450,160,'hi'],['p','Portal',240,10,'dim'],['id','Identity',240,190,'dim'],['dp','Data platform',30,190,'dim']],
+      edges:[['h','hr',1],['h','s',2],['s','o',3]]},
+ cont:{title:'Containers · Knowledge Hub',nodes:[['w','Hub web',20,20,'dim'],['api','Hub API',190,20,'hi'],['db','Postgres',360,20,'dim'],['srch','Search index',510,20,'dim'],['sch','Scheduler',20,110,'hi'],['n','Notifier',190,110,'new'],['hr','HR API',360,110,'hi'],['s','Slack',510,110,'hi'],['auth','Auth',190,195,'dim']],
+      edges:[['sch','n',1],['n','api',2],['n','hr',3],['n','s',4]]},
+};
+
+function c4(key){
+  const d=C4[key],bw=118,bh=38;const pos={};d.nodes.forEach(n=>pos[n[0]]=n);
+  let s=`<svg viewBox="0 0 640 240" preserveAspectRatio="xMidYMid meet"><defs><marker id="arc${key}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker></defs>`;
+  d.edges.forEach(([a,b,n])=>{
+    const A=pos[a],B=pos[b];const ax=A[2]+bw/2,ay=A[3]+bh/2,bx=B[2]+bw/2,by=B[3]+bh/2;
+    const clip=(x,y,tx,ty)=>{const dx=tx-x,dy=ty-y,sx=dx?(bw/2)/Math.abs(dx):1e9,sy=dy?(bh/2+4)/Math.abs(dy):1e9,t=Math.min(sx,sy);return [x+dx*t,y+dy*t]};
+    const [x1,y1]=clip(ax,ay,bx,by),[x2,y2]=clip(bx,by,ax,ay);
+    s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arc${key})"/><circle cx="${(x1+x2)/2}" cy="${(y1+y2)/2}" r="9" fill="var(--accent)"/><text x="${(x1+x2)/2}" y="${(y1+y2)/2+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${n}</text>`;
+  });
+  d.nodes.forEach(([id,l,x,y,st])=>{
+    const dim=st==='dim';
+    s+=`<g opacity="${dim?.35:1}"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="8" fill="${dim?'var(--solid)':'color-mix(in srgb, var(--f3) 12%, var(--solid))'}" stroke="${dim?'var(--line)':'var(--f3)'}" stroke-width="1.5" ${st==='new'?'stroke-dasharray="5 4"':''}/><text x="${x+bw/2}" y="${y+bh/2+4}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">${l}</text></g>`;
+    if(st==='new') s+=`<text x="${x+bw-4}" y="${y-4}" text-anchor="end" font-size="9.5" fill="var(--mute)">new</text>`;
+  });
+  return s+'</svg>';
+}
+
+function wave(pts,big){
+  const W=big?640:240,H=big?150:54,L=big?70:4,R=6,T=big?12:5,B=big?24:5;
+  const tmax=Math.max(5.5,...pts.map(p=>p[0]))*1.02;
+  const X=t=>L+(W-L-R)*t/tmax,Y=f=>T+(H-T-B)*f/3;
+  let s=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block">`;
+  FLOORS.forEach((f,i)=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(i)}" y2="${Y(i)}" stroke="var(--line)" stroke-width="1"/>`;if(big)s+=`<text x="${L-8}" y="${Y(i)+4}" text-anchor="end" font-size="11" fill="var(${FCOL[i]})" font-weight="600">${f}</text>`});
+  // optimal: straight down, straight up
+  const mid=tmax*.4;s+=`<polyline points="${X(0)},${Y(0)} ${X(mid*.5)},${Y(3)} ${X(mid)},${Y(0)}" fill="none" stroke="var(--mute)" stroke-width="1.4" stroke-dasharray="3 4" opacity=".7"/>`;
+  if(pts.length>1) s+=`<polyline points="${pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="${big?2.6:2}" stroke-linejoin="round"/>`;
+  pts.forEach(p=>{if(p[3])s+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${big?6:4}" fill="var(--warn)"/>`});
+  if(pts.length){const p=pts[pts.length-1];s+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${big?5:3.2}" fill="var(--accent)"/>`}
+  if(big) s+=`<text x="${L}" y="${H-6}" font-size="10.5" fill="var(--mute)">time →</text><text x="${W-R}" y="${H-6}" text-anchor="end" font-size="10.5" fill="var(--mute)">┄ optimal: straight down, straight up · ● sent back by a human</text>`;
+  return s+'</svg>';
+}
+
+// ---------- state ----------
+let step=0, closed=false;
+let ui={};
+function resetUi(){ui={arch:undefined,voice:false,from:null,tab:null,ftab:null,override:false,sendBack:0,file:null,zoom:undefined,joined:false,cat:false,promoted:false,page:'home',sel:null}}
+resetUi();
+
+// ---------- helpers ----------
+const $=id=>document.getElementById(id);
+const escH=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function modFace(sm){const m=MODERATOR_STYLES[modStyle];return `<img class="modimg ${sm?'sm':''}" src="${m.img}" alt="Moderator ${m.name}" title="Moderator · ${m.name} (${m.label})" onerror="this.style.visibility='hidden'">`}
+function face(k,sm){
+  if(k==='mod') return modFace(sm);
+  if(k.startsWith('cat:')){const p=k.slice(4);return `<span class="ag cat ${sm?'sm':''}" title="${PEOPLE[p].n}'s cat · ${PROXY_LABEL}">${p}</span>`}
+  if(k.startsWith('agent:')){const a=AGENTS[k.slice(6)];return `<span class="ag ${sm?'sm':''}" title="${a.n}">${a.i}</span>`}
+  const p=PEOPLE[k];return `<span class="av ${p.c} ${sm?'sm':''} ${k===me?'me':''}" title="${p.n} · ${p.role}">${k}</span>`;
+}
+function agentOrPerson(k){if(k==='mod')return 'Moderator';if(k.startsWith('cat:'))return PEOPLE[k.slice(4)].n+'\'s cat';if(k.startsWith('agent:'))return AGENTS[k.slice(6)].n;return PEOPLE[k].n}
+function nameOf(k){if(k==='mod')return 'Moderator · '+MODERATOR_STYLES[modStyle].name;return agentOrPerson(k)+(k===me?' (you)':'')}
+function lamps(arr){return `<span class="lamps">${arr.map((s,i)=>`<span class="lamp ${s}" title="${FLOORS[i]}"></span>`).join('')}</span>`}
+function f81lamps(){return S[step].f81||['off','off','off','off']}
+function mine(){return (STATUS[step]||{})[me]}
+function f81(){
+  const st=S[step];
+  if(!st.f81&&st.screen!=='start')return null;
+  const present=st.sess?SESS[st.sess].present.filter(k=>PEOPLE[k]||k.startsWith('cat:')):(st.screen==='start'?['SO']:[]);
+  return {id:'81',t:st.f81?'Ping owners of stale assets':'New feature',lamps:f81lamps(),note:WAIT81[step],who:st.done?[]:present,cost:COST[step],path:path81()};
+}
+function features(){const f=f81();return (f?[f]:[]).concat(others)}
+
+// ---------- pages ----------
+function homePage(){
+  const st=S[step];
+  let zoom=ui.zoom!==undefined?ui.zoom:(st.screen==='session'||st.screen==='start'?'81':null);
+  const fs=features();
+  if(zoom&&!fs.find(f=>f.id===zoom))zoom=null;
+  if(!zoom){
+    const m=mine();const needs=[];
+    if(m&&!['not','reviewed','cat'].includes(m[0])) needs.push(['81','Ping owners of stale assets',m[1],m[0]==='approve'?'Approve':m[0]==='invited'?'Join':'Open']);
+    needs.push(...STATIC_NEEDS[me]);
+    const p=PEOPLE[me];
+    return `<div class="wrap">
+     <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+       <div style="flex:1"><div style="font-size:22px;font-weight:650;letter-spacing:-.01em">Knowledge Hub</div><div class="muted">Good morning, ${p.n}. You are the ${p.role}.</div></div>
+     </div>
+     ${st.done?`<div class="card" style="padding:14px 16px;margin-bottom:18px;border-left:4px solid var(--ok)"><b>#81 Ping owners of stale assets is done.</b><div class="muted small">Specs went down Idea → Context → Container → Code; artifacts came up as proof. Pieter answered one question, Jan's cat handled the API, An reviewed one PR, Sofie accepted. ${COST[step]}.</div></div>`:''}
+     <h2>Needs you</h2>
+     ${needs.length?`<div class="needs">${needs.map(n=>`<div class="card need" data-open="${n[0]}"><div class="t"><b>#${n[0]} ${n[1]}</b><div class="muted small">${n[2]}</div></div><span class="tag warn">${n[3]}</span></div>`).join('')}</div>`:`<div class="card calm"><b>Nothing needs you.</b><div class="muted small">Features are moving without you. You're asked when one touches what you watch.</div></div>`}
+     <h2>Features</h2>
+     <div class="board" id="board">${fs.map(f=>featCard(f,'grid')).join('')}${me==='SO'&&!f81()?`<div class="card fc newcard" data-card="81"><button class="btn primary" data-go="start">+ New feature</button><div class="small" style="display:flex;gap:12px;margin-top:8px"><button class="link" data-go="issue">Start from an issue</button><span title="Later" style="opacity:.5">Use template</span></div><div class="small" style="margin-top:6px">one flow: Idea → Context → Container → Code</div></div>`:''}</div>
+     <div class="legend"><span><i class="lamp on"></i>done</span><span><i class="lamp here"></i>here now</span><span><i class="lamp wait"></i>waits for a human</span><span><i class="lamp bad"></i>blocked</span><span><i class="lamp"></i>not yet</span><span>⏱ time · laps up and down · agent cost</span></div>
+    </div>`;
+  }
+  const big=fs.find(f=>f.id===zoom);
+  return `<div class="wrap" style="max-width:1400px;padding-top:16px">
+    <div class="board zoomed" id="board">${fs.filter(f=>f.id!==zoom).map(f=>featCard(f,'mini')).join('')}${featCard(big,'big')}</div>
+  </div>`;
+}
+function featCard(f,mode){
+  const intent=INTENT[f.id];
+  if(mode==='big') return `<div class="card fc big" data-card="${f.id}">${f.id==='81'?bigBody():otherBig(f)}</div>`;
+  const waits=/waits|blocked|Blocked/.test(f.note);
+  if(mode==='mini') return `<div class="card fc mini" data-card="${f.id}" data-zoom="${f.id}"><b>#${f.id} ${f.t}</b><div class="intent">${intent}</div><div class="row2">${lamps(f.lamps)}<span class="sp"></span><span class="who">${f.who.map(w=>face(w,1)).join('')}</span></div><div class="cost ${waits?'w':''}">${f.note}</div></div>`;
+  return `<div class="card fc" data-card="${f.id}" data-zoom="${f.id}"><div class="t"><b>#${f.id} ${f.t}</b><span>${intent}</span></div><div class="row2">${lamps(f.lamps)}<span class="sp"></span><span class="who">${f.who.map(w=>face(w,1)).join('')}</span></div><div class="why ${waits?'w':''}">${f.note}</div><div class="minwave">${wave(f.path||PATHS[f.id]||[],0)}</div><div class="cost">${f.cost}</div></div>`;
+}
+function otherBig(f){
+  return `<div class="bighead"><h3>#${f.id} ${f.t}</h3>${lamps(f.lamps)}<span class="cost">${f.cost}</span><span class="sp"></span><button class="x" data-zoom="none" title="Back to the overview">✕</button></div>
+   <div class="bigbody"><div class="muted">${f.note}.</div><div class="banner calm" style="margin-top:12px">${modFace(1)}<span>This feature is not part of the demo story. Specs and artifacts for it are in the Specs and Artifacts pages.</span></div></div>`;
+}
+function bigBody(){
+  const st=S[step];
+  const close=`<button class="x" data-zoom="none" title="Back to the overview">✕</button>`;
+  if(st.screen==='start') return `<div class="bighead"><h3>New feature</h3><span class="tag acc">Idea floor</span><span class="cost">${COST[step]}</span><span class="sp"></span>${close}</div><div class="bigbody">${startBody()}</div>`;
+  const c=SESS[st.sess],floor=st.floor;
+  const ftab=ui.ftab||'Session';
+  const nArts=artsAt(step).length,nFresh=filesAt(step).filter(f=>f.fresh).length;
+  const present=c.present.filter(k=>!(k==='cat:JV'&&ui.joined&&me==='JV')).concat(ui.joined&&!c.present.includes(me)?[me]:[]);
+  const inv=(c.invited||[]).filter(k=>!(ui.joined&&k===me));
+  return `<div class="bighead"><h3>#81 Ping owners of stale assets</h3>
+     <span class="lift">${FLOORS.map((f,i)=>`<span class="${i===floor?'cur':''}"><i class="lamp ${f81lamps()[i]}" style="width:7px;height:7px"></i>${f}</span>`).join('')}</span>
+     <span class="cost">${COST[step]}</span><span class="sp"></span>
+     <span class="who">${present.map(k=>face(k)).join('')}</span>${inv.length?`<span class="who" style="opacity:.45" title="invited">${inv.map(k=>face(k)).join('')}</span><span class="muted small">invited</span>`:''}
+     ${close}</div>
+   <div class="ftabs">${['Session','Artifacts','Files'].map(t=>`<button class="${t===ftab?'cur':''}" data-ftab="${t}">${t}${t==='Artifacts'?` <span class="tag">${nArts}</span>`:''}${t==='Files'&&nFresh?` <span class="fresh">${nFresh}</span>`:''}</button>`).join('')}</div>
+   <div class="bigbody">${ftab==='Session'?sessionBody():ftab==='Artifacts'?artifactsList(artsAt(step),true):filesView()}</div>`;
+}
+function startBody(){
+  const prop=S[step].start==='proposal';
+  if(me!=='SO') return `<div class="banner calm">${modFace(1)}<span><b>Sofie is starting a new feature.</b> ${PEOPLE[me].n}, nothing for you yet. You're asked ${me==='JV'?'at the Context gate':'once there is a PR'}.</span></div>${prop?filesView():''}`;
+  const from=ui.from||'talk';
+  const src=from==='issue'
+   ?`<div class="card" style="padding:10px 12px;box-shadow:none"><b>#81</b> Owners don't know their assets are stale <span class="tag">GitHub issue</span><div class="muted small">opened by Pieter · 3 comments · the Idea agent reads the issue and its comments, and invites who commented</div></div>`
+   :`<div class="card ask"><span style="font-size:16px">🎙</span><input value="Owners never hear that their assets in the Knowledge Hub went stale. Nobody cleans up." aria-label="Describe the problem"></div>`;
+  return `<div class="seg" style="margin-bottom:12px"><button class="${from==='talk'?'cur':''}" data-from="talk">Describe it</button><button class="${from==='issue'?'cur':''}" data-from="issue">From an issue</button><button disabled title="Later">Use template · later</button></div>
+   <div class="muted small" style="margin-bottom:10px">One opinionated flow: Idea → Context → Container → Code. No form; the agent asks what it needs.</div>
+   ${src}
+   <div style="margin-top:16px">${prop?`
+     <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">${face('agent:idea')}<b style="flex:1">Proposal · #81 Ping owners of stale assets</b><span class="muted small">2 open questions · written to disk</span></div>
+     ${filesView()}
+     <div class="acts"><span class="sp"></span><button class="btn">Edit</button><button class="btn primary" data-next>Start the Idea session</button></div>`
+   :`<div class="thinking">${face('agent:idea',1)} Idea agent is reading ${from==='issue'?'the issue':'the Hub context'} <span class="dots"><i></i><i></i><i></i></span></div>`}</div>`;
+}
+function banner(){
+  const m=mine();if(!m)return '';
+  const [s,t]=m;
+  if(s==='in'||(ui.joined&&s!=='approve')) return `<div class="banner in">${face(me,1)}<span>You're in this session. ${ui.joined?'You joined.':t+'.'}</span></div>`;
+  if(s==='invited') return ui.cat?`<div class="banner calm">${face('cat:'+me,1)}<span><b>Your cat goes for you.</b> It answers with your rules; anything outside them waits for you.</span><span class="sp"></span><button class="btn" data-join>Join after all</button></div>`
+    :`<div class="banner inv">${modFace(1)}<span><b>The moderator asks for you.</b> ${t}.</span><span class="sp"></span><button class="btn" data-cat>🐈 ${PROXY_LABEL}</button><button class="btn primary" data-join>Join</button></div>`;
+  if(s==='cat') return `<div class="banner calm">${face('cat:'+me,1)}<span><b>${PROXY_LABEL}: your cat went in.</b> ${t}. It followed your rules (API shape changes need you, prefer filters) and queued the change for you.</span><span class="sp"></span><button class="btn" data-join>Join yourself</button></div>`;
+  if(s==='approve') return `<div class="banner inv">${modFace(1)}<span><b>Your approval is needed.</b> ${t}.</span><span class="sp"></span><button class="btn primary" data-gate>Open</button></div>`;
+  if(s==='reviewed') return `<div class="banner in"><span class="check on">✓</span><span>${t}.</span></div>`;
+  return `<div class="banner calm">${modFace(1)}<span><b>You're not needed here.</b> ${t}</span></div>`;
+}
+
+function sessionBody(){
+  const st=S[step],c=SESS[st.sess],x=SEXTRA[st.sess],floor=st.floor;
+  // centre: depends on stage. down: conversation (+ C4 while discussing structure); up: artifact tabs
+  let centre='';
+  if(x.mode==='up'){
+    const avail=artsAt(step);
+    const tabs=c.arts.map(id=>avail.find(a=>a.id===id)).filter(Boolean);
+    const cur=tabs.find(a=>a.id===ui.tab)||tabs.find(a=>a.id===c.show)||tabs[0];
+    centre=`<div class="card" style="padding:4px 16px 12px">
+       <div class="tabs">${tabs.map(a=>`<button class="${a===cur?'cur':''}" data-tab="${a.id}"><span>${ATYPE[a.type][0]}</span>${a.t}${a.id===c.show?' <span class="pick" title="The moderator shows this one for the current topic">◎ shown</span>':''}</button>`).join('')}<span class="sp"></span><span class="muted small">↑ coming up</span></div>
+       ${cur?`<div class="artmeta">${ATYPE[cur.type][1]} · by ${agentOrPerson(cur.by)} · ${STATUS_TAG[cur.status]} · answers <button class="link" data-file="${F81+cur.spec.split(' ')[0]}">${cur.spec}</button></div><div class="view">${cur.view()}</div>`:''}
+     </div>`;
+  } else {
+    const show=ui.arch!==undefined?ui.arch:x.mode==='c4';
+    const key=x.c4||(floor>=2?'cont':'ctx');
+    centre=show?`<div class="card" style="padding:10px 16px 12px"><div class="fhead"><b style="font-size:13px">${C4[key].title}</b><span class="muted small">highlighted: what this feature touches · dashed: new</span><span class="sp"></span><button class="link" data-arch="0">Hide</button></div><div class="view" style="min-height:0">${c4(key)}</div></div>`
+      :`<div class="archbtn"><button class="btn ghost" data-arch="1">◇ Show architecture</button><span class="muted small">the conversation leads on this floor; pull the C4 view up when you need it</span></div>`;
+  }
+  const talk=`<div class="card talk">
+       ${c.talk.map(([k,t])=>{
+         if(k==='sys')return `<div class="msg sys">— ${t} —</div>`;
+         if(k==='round')return roundCard(t);
+         if(k==='mod')return `<div class="msg mod">${modFace(1)}<div class="b"><small>${nameOf('mod')}</small>${M(t)}</div></div>`;
+         if(k==='cat'){const j=ui.joined&&me==='JV';return `<div class="msg">${face(j?'JV':'cat:JV',1)}<div class="b"><small>${j?nameOf('JV'):'Jan\'s cat · '+PROXY_LABEL}</small>${j?'Filter, not a new endpoint. Good that the cat caught it.':t}</div></div>`}
+         const inline=st.sess==='ctx2'&&/design for the message/.test(t)?`<div class="shot" style="margin-top:6px;max-width:420px">${slackShot()}</div>`:'';
+         return `<div class="msg">${face(k,1)}<div class="b"><small>${nameOf(k)}</small>${t}${inline}</div></div>`;
+       }).join('')}
+     </div>`;
+  const lastMod=[...c.talk].reverse().find(t=>t[0]==='mod');
+  const modCard=`<div class="card box mod-panel"><div class="modgrid">
+      <div><div class="h">${modFace(1)} Moderator · agenda</div>
+        ${c.agenda.map(([s,t,w])=>`<div class="li"><span class="dot" style="background:${s==='done'?'var(--ok)':s==='open'?'var(--warn)':'var(--accent)'}"></span><span class="xx" style="${s==='done'?'color:var(--mute);text-decoration:line-through':''}">${s==='next'?'Next: ':''}${t}</span>${w?face(w,1):''}</div>`).join('')}
+        <div class="voice ${ui.voice?'on':''}"><button class="btn ${ui.voice?'primary':''}" data-voice>🎙 ${ui.voice?'Listening…':'Talk to the moderator'}</button>${ui.voice?`<span class="bars">${'<i></i>'.repeat(9)}</span>`:''}</div>
+        ${ui.voice?`<div class="caption">${modFace(1)}<span>“${lastMod?M(lastMod[1]):'I\'m listening. Ask me what\'s open, or say "show the architecture".'}”</span></div>`:''}
+      </div>
+      <div><div class="h">Directness · ${MODERATOR_STYLES[modStyle].name}</div>${slider()}<div class="muted small" style="margin-top:4px">${MODERATOR_STYLES[modStyle].blurb}</div></div>
+    </div></div>`;
+  // house rules bar
+  const rules=x.rules.concat(st.sess==='ctx2'&&ui.promoted?[[9,'draft','Promoted from a decision; Jan reviews']]:[]);
+  const rmark={ok:'<b style="color:var(--ok)">✓</b>',bad:'<b style="color:var(--bad)">✗</b>',applies:'<b style="color:var(--accent)">◎ applies</b>',draft:'<b style="color:var(--warn)">draft</b>'};
+  const bar=`<div class="rules"><b>House rules</b>${rules.length?rules.map(([n,s,t])=>{const a=ADRS.find(z=>z.n===n);return `<span class="rule ${s}" title="${t}">ADR-${n} ${a.t.length>26?a.t.slice(0,24)+'…':a.t} ${rmark[s]}</span>`}).join(''):'<span class="muted small">no rule touched yet</span>'}<span class="sp"></span><button class="link" data-page="rules">all rules</button></div>`;
+  // right pane: state, people, decisions
+  const g=c.gate.filter(z=>z[0]).length,gn=c.gate.length;
+  const pstate={in:['in','ok'],invited:['invited','acc'],cat:['🐈 sent the cat','acc'],left:['answered, left',''],not:['not needed','']};
+  const peopleRows=x.people.map(([k,s,t])=>{
+    let state=s;if(k===me&&ui.joined)state='in';else if(k===me&&ui.cat&&s==='invited')state='cat';
+    return `<div class="person ${state==='not'?'dimp':''}">${face(state==='cat'?'cat:'+k:k)}<div class="xx"><b>${PEOPLE[k].n}${k===me?' (you)':''}</b> <span class="muted small">${PEOPLE[k].role}</span><div class="small muted">${t}</div></div><span class="tag ${pstate[state][1]}">${pstate[state][0]}</span></div>`}).join('');
+  const agents=c.present.filter(k=>k.startsWith('agent:'));
+  const right=`<aside class="right">
+     <div class="card box"><div class="h">Now</div>
+       <div class="li"><span class="lamp ${f81lamps()[floor]}"></span><span class="xx"><b>${FLOORS[floor]}</b> floor · ${WAIT81[step]}</span></div>
+       <div class="gprog"><span>Gate to ${FLOORS[floor+1]||'done'}</span><span class="sp"></span><span>${g}/${gn}</span></div><div class="prog"><i style="width:${g/gn*100}%"></i></div>
+       <button class="btn" style="width:100%;margin-top:8px" data-gate>${floor===3?'Send proof up ↑':'Open the gate'}</button>
+       <div class="minwave" style="margin-top:10px">${wave(path81(),0)}</div><div class="cost">${COST[step]}</div>
+     </div>
+     <div class="card box"><div class="h">People<span class="sp"></span><span class="who">${agents.map(a=>face(a,1)).join('')}</span></div>${peopleRows}</div>
+     <div class="card box"><div class="h">Decisions<span class="sp"></span><button class="link" data-file="${F81+c.spec[0]}">in ${c.spec[0]} ↗</button></div>
+       ${c.decisions.length?c.decisions.map(([t,adr,pr])=>`<div class="li"><span style="color:var(--ok)">✓</span><span class="xx">${t}${adr?` <span class="tag">${adr}</span>`:''}${pr?(ui.promoted?'<br><span class="tag acc">ADR-9 draft · Jan reviews</span>':`<div class="suggest">${modFace(1)}<span>Reaches beyond #81.</span><button class="link" data-promote>Promote to ADR ↑</button></div>`):''}</span></div>`).join(''):'<div class="muted small">None on this floor.</div>'}
+     </div>
+   </aside>`;
+  return `${banner()}${bar}<div class="sgrid"><section class="mid">${centre}${modCard}${talk}</section>${right}</div>`;
+}
+function slider(){
+  const pos=[4,33,62,93];
+  return `<div class="mslider" aria-label="Moderator directness"><div class="mtrack"></div><div class="mred"></div>
+    ${MODERATOR_STYLES.map((m,i)=>`<button class="mstop ${i===modStyle?'cur':''} ${i===3?'off':''}" style="left:${pos[i]}%" data-mod="${i}" title="${m.name}: ${m.blurb}"><img src="${m.img}" alt="${m.name}" onerror="this.style.visibility='hidden'"><span>${m.name}</span></button>`).join('')}
+  </div><div class="mends"><span>Vlaming</span><span style="margin-left:22%">Hollander</span><span class="off">⚠ off the chart</span></div>`;
+}
+function roundCard(r){
+  return `<div class="round"><div style="display:flex;gap:8px;align-items:center;font-weight:600;font-size:12.5px;margin-bottom:6px">${modFace(1)} Agents round 1 · what needs a human?</div>
+    <div class="cols" style="margin:0;gap:12px">
+      <div><div class="muted small" style="margin-bottom:3px">Settled by agents</div>${r.done.map(t=>`<div class="li"><span class="check on">✓</span><span class="xx">${t}</span></div>`).join('')}</div>
+      <div><div class="muted small" style="margin-bottom:3px">Needs a human</div>${r.human.map(([t,w])=>`<div class="li">${face(w,1)}<span class="xx">${t}</span></div>`).join('')}</div>
+    </div>
+    <div class="muted small" style="margin-top:6px">Not needed: ${['SO','JV','AK','PV'].filter(k=>!r.human.some(h=>h[1]===k)).map(k=>PEOPLE[k].n).join(', ')}</div></div>`;
+}
+
+// ---------- artifact views ----------
+function diagram(floor){
+  const d=DIAG[floor],W=640,H=250,bw=120,bh=40;
+  const pos={};d.nodes.forEach(n=>pos[n[0]]=n);
+  let s=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"><defs><marker id="ar${floor}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker></defs>`;
+  d.edges.forEach(([a,b,n])=>{
+    const A=pos[a],B=pos[b];
+    const ax=A[2]+bw/2,ay=A[3]+bh/2,bx=B[2]+bw/2,by=B[3]+bh/2;
+    const clip=(x,y,tx,ty)=>{const dx=tx-x,dy=ty-y,sx=dx?(bw/2)/Math.abs(dx):1e9,sy=dy?(bh/2+4)/Math.abs(dy):1e9,t=Math.min(sx,sy);return [x+dx*t,y+dy*t]};
+    const [x1,y1]=clip(ax,ay,bx,by),[x2,y2]=clip(bx,by,ax,ay);
+    s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#ar${floor})"/>`;
+    const mx=(x1+x2)/2,my=(y1+y2)/2;
+    s+=`<circle cx="${mx}" cy="${my}" r="10" fill="var(--accent)"/><text x="${mx}" y="${my+3.5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">${n}</text>`;
+  });
+  const col=`var(${FCOL[floor]})`;
+  d.nodes.forEach(([id,l,x,y,nw])=>{
+    s+=`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="9" fill="color-mix(in srgb, ${col} 10%, var(--solid))" stroke="${col}" stroke-width="1.5" ${nw?'stroke-dasharray="5 4"':''}/><text x="${x+bw/2}" y="${y+bh/2+4}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">${l}</text>`;
+    if(nw) s+=`<text x="${x+bw-6}" y="${y-5}" text-anchor="end" font-size="9.5" fill="var(--mute)">new</text>`;
+  });
+  return s+`</svg><div class="flowlist">${d.steps.map((t,i)=>`<div><span class="num">${i+1}</span>${t}</div>`).join('')}</div>`;
+}
+function sequence(){
+  const lanes=['Scheduler','Notifier','Hub API','HR API','Slack'];
+  const msgs=[[0,1,'02:00 run'],[1,2,'GET /assets?stale_since=14d'],[2,1,'7 assets'],[1,3,'owner of each'],[3,1,'5 active · 2 left → team lead'],[1,4,'7 pings']];
+  const W=640,lw=W/lanes.length;let s=`<svg viewBox="0 0 ${W} 250"><defs><marker id="arS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker></defs>`;
+  lanes.forEach((l,i)=>{const x=lw*i+lw/2;s+=`<text x="${x}" y="16" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">${l}</text><line x1="${x}" y1="24" x2="${x}" y2="245" stroke="var(--line)" stroke-dasharray="3 3"/>`});
+  msgs.forEach(([a,b,t],i)=>{const y=48+i*33,x1=lw*a+lw/2,x2=lw*b+lw/2;s+=`<line x1="${x1}" y1="${y}" x2="${x2+(x2>x1?-4:4)}" y2="${y}" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arS)"/><text x="${(x1+x2)/2}" y="${y-5}" text-anchor="middle" font-size="10.5" fill="var(--mute)">${t}</text>`});
+  return s+'</svg>';
+}
+function slackShot(){
+  return `<div style="display:flex;gap:8px;align-items:flex-start"><span class="ag sm" style="background:#4a154b;box-shadow:none">#</span><div><b style="font-size:12px">Knowledge Hub</b> <span class="muted small">02:00</span><div style="font-size:12.5px">Your asset <b>"Churn model v2"</b> has not been opened for 14 days. Still current?</div><div style="display:flex;gap:6px;margin-top:6px"><span class="tag">Yes, keep</span><span class="tag">Update</span><span class="tag">Archive</span></div></div></div>`;
+}
+function mockView(){
+  return `<div class="cols" style="margin:6px 0"><div><div class="muted small" style="margin-bottom:6px">To the owner</div><div class="shot">${slackShot()}</div></div><div><div class="muted small" style="margin-bottom:6px">Owner left → to the former team lead</div><div class="shot"><div style="display:flex;gap:8px"><span class="ag sm" style="background:#4a154b;box-shadow:none">#</span><div style="font-size:12.5px"><b style="font-size:12px">Knowledge Hub</b><br>2 assets of <b>K. M.</b> (left in September) went stale. Take them over or archive?<div style="display:flex;gap:6px;margin-top:6px"><span class="tag">Take over</span><span class="tag">Archive</span></div></div></div></div></div></div>
+   <div class="muted small">Design, not code: the Context agent drew it so Sofie could decide before anyone builds.</div>`;
+}
+function uidiff(){
+  return `<div class="cols" style="margin:4px 0"><div><div class="muted small" style="margin-bottom:6px">Before</div><div class="shot" style="min-height:110px;display:grid;place-items:center;color:var(--mute)">No message. The asset stays stale.</div></div><div><div class="muted small" style="margin-bottom:6px">After · screenshot from dev</div><div class="shot" style="border-color:var(--ok)">${slackShot()}</div></div></div>`;
+}
+function archDiff(ok){
+  return ok?`<div class="diff" style="margin-top:6px"><div class="muted">containers · Knowledge Hub</div><span class="add">+ Notifier          nightly job · owner: platform team</span><br>~ Hub API           GET /assets <span class="add">+ ?stale_since=</span><br>  Scheduler         reused<br>  Slack client      reused<br><span class="add">+ Notifier → HR API  (read owner, team lead)</span></div><div class="muted small">Respects ADR-4 (Slack), ADR-5 (owner), ADR-7 (filters).</div>`
+   :`<div class="diff" style="margin-top:6px;opacity:.75"><div class="muted">containers · Knowledge Hub · option B</div><span class="add">+ Notifier</span><br><span class="add">+ Hub API  GET /stale-assets   (new endpoint)</span></div><div class="banner calm" style="margin:0">${face('cat:JV',1)}<span>Rejected by Jan's cat: against ADR-7, prefer query filters.</span></div>`;
+}
+function prView(){
+  const files=[['notifier/job.py','+142 −0'],['hub_api/assets.py','+18 −3'],['notifier/slack.py','+64 −0'],['tests/features/ping_owners.feature','+31 −0'],['tests/unit/test_stale_filter.py','+48 −0']];
+  return `<div style="padding-top:6px"><b>#212 Ping owners of stale assets</b> <span class="tag">${S[step].floor===3&&step>=10?'approved · An':'review requested · An'}</span>
+   <div class="diff">${files.map(([f,d])=>`${f}<span style="float:right" class="add">${d}</span>`).join('<br>')}</div>
+   <div class="muted small">Links back: container.md v1 · context.md v2 scenarios.</div></div>`;
+}
+function tests(){
+  const t=[['Owner gets pinged after 14 days','scenario'],['Owner left → former team lead','scenario'],['Snoozed asset is skipped','scenario'],['Fresh asset: no ping','scenario'],['stale_since filter parses durations','unit'],['Notifier retries on Slack 429','unit'],['…6 more','unit']];
+  return `<div style="display:flex;flex-direction:column;gap:4px;padding-top:4px">${t.map(([n,k])=>`<div class="li"><span class="check on">✓</span><span class="xx">${n}</span><span class="tag">${k}</span></div>`).join('')}<div class="muted small" style="margin-top:6px">12 of 12 green · PR #212</div></div>`;
+}
+function deployView(){
+  return `<div class="diff" style="margin-top:6px">dev · hub-notifier · build 212<br><span class="add">✓ deployed 14:02</span><br>manual run 14:05 · 7 stale assets<br>  5 owners pinged · 2 former team leads pinged<br><span class="add">✓ no errors</span> · logs hold ids only (ADR-3)</div>`;
+}
+
+// ---------- artifacts list (per feature and across features) ----------
+function artifactsList(list,feature){
+  const sel=list.find(a=>a.id===ui.sel)||list.find(a=>a.fresh)||list[list.length-1];
+  if(!list.length)return '<div class="muted">No artifacts yet. They come up from the floors as the work is done.</div>';
+  return `<div class="split"><div class="card list">${list.map(a=>`<div class="lrow ${a===sel?'cur':''}" data-sel="${a.id}"><span class="ico" title="${ATYPE[a.type][1]}">${ATYPE[a.type][0]}</span><span class="xx">${a.t}<small>${ATYPE[a.type][1]} · ${FLOORS[a.floor]} · ${agentOrPerson(a.by)}</small></span>${a.fresh?'<span class="fresh">new</span>':''}${STATUS_TAG[a.status]}</div>`).join('')}</div>
+   <div class="card pane">${sel?`<div class="fhead"><span class="ico">${ATYPE[sel.type][0]}</span><b>${sel.t}</b>${STATUS_TAG[sel.status]}<span class="sp"></span><span class="muted small">↑ came up from ${FLOORS[sel.floor]}</span></div>
+     <div class="muted small">by ${agentOrPerson(sel.by)} · answers <button class="link" data-file="${F81+sel.spec.split(' ')[0]}">${sel.spec}</button> · session <button class="link" data-file="${F81}sessions/2026-12-18-${sel.sess}.md">${sel.sess}</button> · file <button class="link" data-file="${F81}artifacts/${sel.file}">artifacts/${sel.file}</button></div>
+     ${sel.why?`<div class="muted small" style="margin-top:4px">${sel.why}</div>`:''}
+     <div class="view" style="margin-top:8px">${sel.view()}</div>`:''}</div></div>`;
+}
+function artifactsPage(){
+  const mine81=artsAt(step).map(a=>({...a,f:'81'}));
+  const all=mine81.concat(OTHER_ARTS.map((a,i)=>({...a,id:'o'+i,view:()=>`<div class="muted" style="padding:20px 0">Preview of #${a.f} artifacts is not in this mockup.</div>`,sess:'-',file:'-'})));
+  const sel=all.find(a=>a.id===ui.sel)||all[0];
+  const groups=[['review','In review'],['accepted','Accepted'],['rejected','Rejected']];
+  return `<div class="wrap"><div style="font-size:22px;font-weight:650">Artifacts</div>
+   <div class="muted" style="margin-bottom:16px">Specs go down; artifacts come up: implementation, UI designs, screenshots, diagrams, architecture diffs, test results, deployments. Each one answers a spec section and is reviewed or checked.</div>
+   <div class="split"><div class="card list">${groups.map(([g,l])=>{const xs=all.filter(a=>a.status===g);return xs.length?`<div class="grp">${l} · ${xs.length}</div>`+xs.map(a=>`<div class="lrow ${a===sel?'cur':''}" data-sel="${a.id}"><span class="ico">${ATYPE[a.type][0]}</span><span class="xx">${a.t}<small>#${a.f} · ${ATYPE[a.type][1]} · ${FLOORS[a.floor]} · ${agentOrPerson(a.by)}</small></span></div>`).join(''):''}).join('')}</div>
+   <div class="card pane">${sel?`<div class="fhead"><span class="ico">${ATYPE[sel.type][0]}</span><b>#${sel.f} · ${sel.t}</b>${STATUS_TAG[sel.status]}</div><div class="muted small">${ATYPE[sel.type][1]} · from ${FLOORS[sel.floor]} · by ${agentOrPerson(sel.by)} · answers ${sel.spec}</div><div class="view" style="margin-top:8px">${sel.view()}</div>`:''}</div></div></div>`;
+}
+
+// ---------- files ----------
+const KIND={exec:['▶','executable spec','var(--accent)'],code:['{}','code','var(--mute)'],down:['↓','spec, goes down','var(--accent)'],up:['↑','artifact, comes up','var(--ok)'],log:['·','log','var(--mute)'],rule:['§','rule','#64748b']};
+function filesView(){
+  const fs=filesAt(step);
+  const sel=fs.find(f=>f.p===ui.file)||fs.find(f=>f.fresh&&f.k==='down')||fs.find(f=>f.fresh)||fs[0];
+  const rows=[];let lastDir='',lastTop='';
+  fs.forEach(f=>{
+    const parts=f.p.split('/');const dir=parts.slice(0,-1).join('/')+'/';
+    const top=parts[0]==='.speculoos'?'arch':'code';
+    if(top!==lastTop){rows.push(`<div class="fsec">${top==='arch'?'Architecture · .speculoos/':'Code · the normal repo'}</div>`);lastTop=top;lastDir=''}
+    if(dir!==lastDir){
+      const prev=lastDir.split('/').filter(Boolean),cur=dir.split('/').filter(Boolean);
+      let k=0;while(k<prev.length&&prev[k]===cur[k])k++;
+      for(let j=k;j<cur.length;j++) rows.push(`<div class="fdir" style="padding-left:${j*12}px">${cur[j]}/</div>`);
+      lastDir=dir;
+    }
+    const K=KIND[f.k];
+    rows.push(`<div class="frow ${sel&&sel.p===f.p?'cur':''}" data-file="${f.p}" style="padding-left:${(parts.length-1)*12}px"><span class="fk" style="color:${K[2]}" title="${K[1]}">${K[0]}</span><span class="fn">${parts[parts.length-1]}</span>${f.fresh?`<span class="fresh">${f.isNew?'new':'upd'}</span>`:''}</div>`);
+  });
+  if(!sel) return '<div class="muted">Nothing on disk yet.</div>';
+  const K=KIND[sel.k];
+  const a=sel.art&&ARTS.find(x=>x.id===sel.art);
+  return `<div class="files">
+    <div class="ftree">${rows.join('')}<div class="fleg"><span style="color:var(--accent)">↓ spec</span><span style="color:var(--accent)">▶ executable spec</span><span style="color:var(--ok)">↑ artifact</span><span>§ rule</span><span>· log</span><span>{} code</span></div></div>
+    <div style="min-width:0"><div class="fhead"><code>${sel.p.split('/').pop()}</code><span class="tag" style="color:${K[2]}">${K[0]} ${K[1]}</span>${sel.label?`<span class="tag">${sel.label}</span>`:''}<span class="sp"></span><span class="muted small">${sel.fresh?'updated in this step':'updated in step '+(sel.step+1)}</span></div>
+      ${sel.k==='exec'?`<div class="banner inv" style="margin:0 0 8px">${modFace(1)}<span>Specs should become tests. These run in CI against the code in <code>src/</code>. <i>Mathias is looking into this.</i></span></div>`:''}
+      <pre class="spec">${escH(sel.body)}</pre>${a&&a.type==='screenshot'?`<div class="shot" style="margin-top:8px">${slackShot()}</div>`:''}</div>
+  </div>`;
+}
+// ---------- specs page ----------
+function specsPage(){
+  const names=['idea','context','container','code'];
+  const mine=filesAt(step).filter(f=>f.k==='down'||f.k==='exec').map(f=>{const nm=f.p.split('/').pop();const fl=f.fl!==undefined?f.fl:names.indexOf(nm.replace('.md',''));return {f:'81',floor:fl,p:f.p,v:f.k==='exec'?'executable':f.label,gate:(f81lamps()[fl]==='on'?FLOORS[fl]+' ✓':'open'),body:f.body,stepNo:f.step,exec:f.k==='exec'}});
+  const all=mine.concat(OTHER_SPECS);
+  const sel=all.find(s=>s.p===ui.sel)||all[0];
+  return `<div class="wrap"><div style="font-size:22px;font-weight:650">Specs</div>
+   <div class="muted" style="margin-bottom:8px">One markdown file per feature per floor, in <code>.speculoos/features/</code>. They go down; each passes a gate before the next floor starts. Architecture lives in <code>.speculoos/</code>; code lives in the normal <code>src/</code> tree.</div>
+   <div class="banner inv" style="margin-bottom:16px">${modFace(1)}<span><b>Specs should become tests.</b> From Context down, scenarios are also written as executable <code>.feature</code> files in <code>specs/</code>. <i>Mathias is looking into this.</i></span></div>
+   <div class="split"><div class="card list">${FLOORS.map((fl,i)=>{const xs=all.filter(s=>s.floor===i);return `<div class="grp" style="color:var(${FCOL[i]})">${fl} · ${xs.length}</div>`+xs.map(s=>`<div class="lrow ${s===sel?'cur':''}" data-sel="${s.p}"><span class="ico" style="color:var(${FCOL[i]})">${s.exec?'▶':'↓'}</span><span class="xx">#${s.f} ${s.p.split('/').pop()}<small>${s.p}</small></span><span class="tag">${s.v}</span></div>`).join('')}).join('')}</div>
+   <div class="card pane">${sel?`<div class="fhead"><b>#${sel.f} · ${FLOORS[sel.floor]}</b><span class="tag">${sel.v}</span><span class="tag ${/✓/.test(sel.gate)?'ok':/blocked|waits/.test(sel.gate)?'warn':''}">gate: ${sel.gate}</span><span class="sp"></span>${sel.stepNo!==undefined?`<span class="muted small">updated in step ${sel.stepNo+1}</span>`:''}</div><div class="muted small" style="margin-bottom:8px"><code>${sel.p}</code></div><pre class="spec">${escH(sel.body)}</pre>`:'<div class="muted">No specs yet.</div>'}</div></div></div>`;
+}
+// ---------- rules page ----------
+function rulesPage(){
+  const list=ADRS.filter(a=>!a.since||step>=a.since||ui.promoted);
+  const sel=list.find(a=>'adr'+a.n===ui.sel)||list.find(a=>a.n===9)||list[0];
+  const st={accepted:'<span class="tag ok">accepted</span>',draft:'<span class="tag warn">draft</span>',superseded:'<span class="tag">superseded</span>'};
+  return `<div class="wrap"><div style="font-size:22px;font-weight:650">Rules</div>
+   <div class="muted" style="margin-bottom:16px">The ADR repo, <code>.speculoos/adr/</code>. System-wide rules the moderator applies in every session. A feature decision with wider impact can be promoted to one.</div>
+   <div class="split"><div class="card list">${list.map(a=>`<div class="lrow ${a===sel?'cur':''}" data-sel="adr${a.n}"><span class="ico">§</span><span class="xx">ADR-${a.n} ${a.t}<small>${a.applied.length?'applied in '+[...new Set(a.applied.map(x=>'#'+x[0]))].join(', '):a.by?'superseded by ADR-'+a.by:'not applied yet'}</small></span>${st[a.s]}</div>`).join('')}</div>
+   <div class="card pane"><div class="fhead"><b>ADR-${sel.n} ${sel.t}</b>${st[sel.s]}<span class="sp"></span><span class="muted small">${sel.d}</span></div>
+     ${sel.from?`<div class="banner inv" style="margin:6px 0 10px">${modFace(1)}<span>Born in <b>#${sel.from}</b>, Context session: promoted from the decision "every nightly job logs its owner". Jan reviews.</span></div>`:''}
+     ${sel.by?`<div class="muted small">Superseded by <button class="link" data-sel="adr${sel.by}">ADR-${sel.by}</button></div>`:''}
+     <h2>Decision</h2><div>${sel.body}</div><h2>Why</h2><div class="muted">${sel.why}</div>
+     <h2>Applied</h2>${sel.applied.length?sel.applied.map(([f,fl,t])=>`<div class="li"><span class="tag">#${f}</span><span class="tag">${fl}</span><span class="xx">${t}</span></div>`).join(''):'<div class="muted small">Nowhere yet.</div>'}
+   </div></div></div>`;
+}
+
+// ---------- overlays ----------
+function signer(k,state){return `<span class="signer ${k===me?'meS':''}">${face(k,1)} ${PEOPLE[k].n} <span class="muted small">${PEOPLE[k].role}</span> ${state}</span>`}
+function gate(which){
+  const g=which==='gate0'?{
+    from:0,file:'idea.md v0 → v1',
+    diff:['<span class="add">+ Stale: no view or edit for 14 days</span>','<span class="add">+ Owner: the person who published the asset</span>','<span class="del">- Open question: after how long?</span>','<span class="del">- Open question: who is the owner?</span>'],
+    checks:SESS.idea.gate,signers:['SO'],agents:['agent:idea']
+  }:{
+    from:1,file:'context.md v1 → v2',
+    diff:['<span class="add">+ Actor: former team lead (owner left, up to 12 months)</span>','<span class="add">+ Rule 1: notify via Slack (ADR-4)</span>','<span class="add">+ Rule 2: team lead for 12 months (Pieter)</span>','<span class="add">+ Scenario: snoozed asset is skipped</span>'],
+    checks:SESS.ctx2.gate,signers:['SO','JV'],agents:['agent:ctx']
+  };
+  const mineSign=g.signers.includes(me);
+  const done=g.checks.filter(c=>c[0]).length;
+  return `<div class="scrim"><div class="card sheet gatecard">
+    <div class="gtop"><span class="fchip" style="--c:var(${FCOL[g.from]})">${FLOORS[g.from]}</span><span class="muted">→</span><span class="fchip" style="--c:var(${FCOL[g.from+1]})">${FLOORS[g.from+1]}</span><span class="sp"></span><span class="muted small">Gate</span></div>
+    <h3>${done===g.checks.length?'Ready to ride down':'Not ready yet'}</h3>
+    <div class="gprog"><span>${done} of ${g.checks.length} ready</span></div><div class="prog big"><i style="width:${done/g.checks.length*100}%"></i></div>
+    <div class="checks">${g.checks.map(([ok,t])=>`<div class="crow ${ok?'ok':''}"><span class="tick">${ok?'✓':''}</span>${t}</div>`).join('')}</div>
+    <details class="gdiff" open><summary>Spec diff · features/81-ping-owners/${g.file}</summary><div class="diff" style="margin:8px 0 0">${g.diff.join('<br>')}</div></details>
+    <div class="signers">${g.signers.map(k=>signer(k,k===me?'<b style="color:var(--accent)">← you</b>':'<span style="color:var(--ok)">✓</span>')).join('')}${g.agents.map(a=>`<span class="signer">${face(a,1)} ${AGENTS[a.slice(6)].n} <span style="color:var(--ok)">✓</span></span>`).join('')}</div>
+    ${mineSign?'':`<div class="banner calm" style="margin-top:12px">${modFace(1)}<span>You don't sign this gate, ${PEOPLE[me].n}. You can read along.</span></div>`}
+    ${ui.override?`<div class="ovr"><input class="reason" placeholder="Why go down anyway? Kept in decisions.md"><button class="btn" data-next>Go down anyway</button></div>`:''}
+    <div class="acts"><button class="btn ghost" data-close>Back</button>${mineSign&&!ui.override?'<button class="link quiet" data-override>Override with a reason…</button>':''}<span class="sp"></span><button class="btn primary" data-next>${mineSign?'Approve and ride down ↓':'Next →'}</button></div>
+  </div></div>`;
+}
+function proof(){
+  const as=artsAt(step).filter(a=>a.status!=='rejected');
+  const ver=as.filter(a=>a.verifiable),rev=as.filter(a=>!a.verifiable&&a.floor>=2);
+  const mineAccept=me==='SO';
+  const reviewer={a4:'JV',a6:'AK',a9:'SO',a5:null};
+  const row=a=>{const r=reviewer[a.id];return `<div class="li ${r===me?'meRow':''}"><span class="ico" style="width:22px;height:22px;font-size:11px">${ATYPE[a.type][0]}</span><span class="xx"><b>${a.t}</b> <span class="muted small">${ATYPE[a.type][1]} · ${FLOORS[a.floor]}</span><br><span class="muted small">answers ${a.spec}${r?' · '+(a.id==='a4'?'Jan\'s cat ✓, Jan ✓':a.id==='a6'?'An ✓':'Sofie, now'):''}</span></span>${a.id==='a9'?'<span class="tag warn">your call</span>':'<span class="check on">✓</span>'}</div>`};
+  let back='';
+  if(ui.sendBack===1) back=`<div class="card" style="padding:12px;margin-top:12px;box-shadow:none"><b style="font-size:13px">What's wrong?</b><input class="reason" value="Team leads should not get pings for people who left more than a year ago."><div class="acts" style="margin-top:8px"><span class="sp"></span><button class="btn primary" data-ask>Ask the moderator where it goes</button></div></div>`;
+  if(ui.sendBack===2) back=`<div class="card" style="padding:12px;margin-top:12px;box-shadow:none"><div class="msg mod">${modFace(1)}<div class="b"><small>${nameOf('mod')} · proposes a floor</small>${M('sendback')}</div></div>
+     <div class="acts" style="margin-top:10px"><span class="muted small">Humans decide. Override:</span>${[0,2,3].map(i=>`<button class="btn" data-back="${i}">${FLOORS[i]}</button>`).join('')}<span class="sp"></span><button class="btn primary" data-back="1">Yes, back to Context ↑</button></div></div>`;
+  return `<div class="scrim"><div class="card sheet" style="width:min(860px,94vw)">
+    <h3>↑ Proof for #81</h3><div class="muted">Specs went down; these artifacts came back up. Accept them, or send the feature back.</div>
+    <div class="card" style="padding:10px 12px;margin-top:12px;box-shadow:none">${wave(path81(),1)}<div class="cost" style="margin-top:4px">${COST[step]} · no human sent it back</div></div>
+    <div class="cols">
+      <div><h2>Verifiable · checked by machines</h2>${ver.map(row).join('')}</div>
+      <div><h2>Reviewable · checked by people</h2>${rev.map(row).join('')}</div>
+    </div>
+    ${back}
+    <div class="acts"><button class="btn ghost" data-close>Back to the session</button><span class="sp"></span>${mineAccept?(ui.sendBack?'':'<button class="btn" data-sendback>Send back…</button>')+'<button class="btn primary" data-next>Accept ✓</button>':`<span class="muted small">Sofie accepts. You see this read-only.</span><button class="btn primary" data-next>Next →</button>`}</div>
+  </div></div>`;
+}
+// ---------- render with FLIP for the zooming cards ----------
+function render(){
+  const before={};document.querySelectorAll('#app [data-card]').forEach(e=>before[e.dataset.card]=e.getBoundingClientRect());
+  const st=S[step];
+  const page=ui.page;
+  $('app').innerHTML={home:homePage,specs:specsPage,artifacts:artifactsPage,rules:rulesPage}[page]();
+  $('overlay').innerHTML=(page==='home'&&st.overlay&&!closed)?(st.overlay==='proof'?proof():gate(st.overlay)):'';
+  $('nav').innerHTML=[['home','Home'],['specs','Specs'],['artifacts','Artifacts'],['rules','Rules']].map(([k,l])=>`<button class="${k===page?'cur':''}" data-page="${k}">${l}</button>`).join('');
+  $('persona').innerHTML=PERSONAS.map(k=>`<button class="${k===me?'cur':''}" data-persona="${k}">${face(k,1)}<span>${PEOPLE[k].n}<small>${PEOPLE[k].role}</small></span></button>`).join('');
+  $('stp').textContent=`${step+1} / ${S.length}`;
+  $('stTitle').textContent=st.title;$('stText').textContent=st.text;
+  $('pips').innerHTML=S.map((_,i)=>`<i class="${i<=step?'on':''}" data-step="${i}" title="${S[i].title}"></i>`).join('');
+  $('back').disabled=step===0;$('next').textContent=step===S.length-1?'Restart ↺':'Next →';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  document.querySelectorAll('#app [data-card]').forEach(e=>{
+    const a=before[e.dataset.card];if(!a||!e.animate)return;const b=e.getBoundingClientRect();
+    if(Math.abs(a.left-b.left)<1&&Math.abs(a.top-b.top)<1&&Math.abs(a.width-b.width)<1)return;
+    e.animate([{transformOrigin:'top left',transform:`translate(${a.left-b.left}px,${a.top-b.top}px) scale(${a.width/b.width},${a.height/b.height})`},{transformOrigin:'top left',transform:'none'}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'});
+  });
+}
+function go(i){step=Math.max(0,Math.min(S.length-1,i));resetUi();closed=false;render();$('app').scrollTop=0}
+$('next').onclick=()=>go(step===S.length-1?0:step+1);
+$('back').onclick=()=>go(step-1);
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('back').click()});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-arch],[data-voice],[data-from],[data-page],[data-persona],[data-mod],[data-zoom],[data-ftab],[data-tab],[data-sel],[data-file],[data-next],[data-go],[data-open],[data-gate],[data-close],[data-override],[data-sendback],[data-ask],[data-back],[data-step],[data-promote],[data-join],[data-cat]');
+  if(!t)return;
+  const d=t.dataset;
+  if(d.arch!==undefined){ui.arch=d.arch==='1';render()}
+  else if('voice' in d){ui.voice=!ui.voice;render()}
+  else if(d.from){ui.from=d.from;render()}
+  else if(d.page){ui.page=d.page;ui.sel=null;render()}
+  else if(d.persona){me=d.persona;store.set('flow-persona',me);ui.joined=false;ui.cat=false;render()}
+  else if(d.mod){modStyle=+d.mod;store.set('flow-mod',modStyle);render()}
+  else if(d.zoom){ui.zoom=d.zoom==='none'?null:d.zoom;closed=true;render()}
+  else if(d.ftab){ui.ftab=d.ftab;render()}
+  else if(d.tab){ui.tab=d.tab;render()}
+  else if(d.sel){ui.sel=d.sel;render()}
+  else if(d.file){ui.file=d.file;if(ui.page==='home'&&S[step].screen==='session'){ui.ftab='Files';ui.zoom='81'}closed=true;render()}
+  else if('join' in d){ui.joined=true;ui.cat=false;render()}
+  else if('cat' in d){ui.cat=true;render()}
+  else if('next' in d) go(step+1);
+  else if(d.step) go(+d.step);
+  else if(d.go==='start') go(S.findIndex(s=>s.screen==='start'));
+  else if(d.go==='issue'){go(S.findIndex(s=>s.screen==='start'));ui.from='issue';render()}
+  else if(d.open){
+    if(d.open==='81'){
+      if(S[step].screen==='session'){ui.zoom='81';ui.page='home';render()}
+      else if(!S[step].f81) go(1);
+      else {ui.zoom='81';render()}
+    } else {ui.zoom=d.open;render()}
+  }
+  else if('gate' in d){
+    ui.page='home';
+    const i=S.findIndex((s,k)=>k>=step&&s.overlay);if(i>=0){if(i===step){closed=false;ui.zoom='81';render()}else go(i)}
+  }
+  else if('close' in d){closed=true;render()}
+  else if('override' in d){ui.override=true;render();const r=document.querySelector('.reason');r&&r.focus()}
+  else if('sendback' in d){ui.sendBack=1;render()}
+  else if('ask' in d){ui.sendBack=2;render()}
+  else if(d.back){const f=+d.back;const i=f===1?S.findIndex(s=>s.sess==='ctx2'&&!s.overlay):S.findIndex(s=>s.floor===f&&!s.overlay);go(i>=0?i:step)}
+  else if('promote' in d){ui.promoted=true;render()}
+});
+render();
+</script>
+</body>
+</html>

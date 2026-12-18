@@ -59,6 +59,9 @@ pub enum Trigger {
     /// The room arrived at a level of the feature: the bellboy checks it.
     #[serde(rename = "level.entered")]
     LevelEntered,
+    /// Someone was invited and sends their cat: the cat agent speaks for them.
+    #[serde(rename = "person.invited")]
+    PersonInvited,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +109,10 @@ pub struct Def {
     /// Picks which agents speak after a pause in the conversation, instead of all of them.
     #[serde(default)]
     pub moderates: bool,
+    /// Watches the room on its triggers, whoever is on the floor and whatever
+    /// the moderator picks, and is never routed by it (the rules guard).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watches: bool,
     #[serde(skip)]
     pub instructions: String,
 }
@@ -143,6 +150,12 @@ pub struct Run {
     /// The parts of a long job, from the agent's own task list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
+    /// How long the last run took, in ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+    /// Tokens the last run used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<llm::Usage>,
 }
 
 /// How far a long job is: parts done, the part in hand, and a guess at the time left.
@@ -158,7 +171,7 @@ pub struct Progress {
 
 impl Progress {
     /// From a TodoWrite call: [{content, status, activeForm}].
-    fn from_todos(todos: &Value, started: u64, now: u64) -> Option<Progress> {
+    pub(crate) fn from_todos(todos: &Value, started: u64, now: u64) -> Option<Progress> {
         let todos = todos.as_array().filter(|t| !t.is_empty())?;
         let parts: Vec<String> = todos.iter().filter_map(|t| t["content"].as_str().map(str::to_string)).collect();
         let done = todos.iter().filter(|t| t["status"] == "completed").count();
@@ -256,6 +269,7 @@ const RULES: &str = r#"You take part in a live software design session around a 
 Answer with JSON: {"say": "...", "ops": [...], "decision": {...}}
 - "say": what you would say out loud to the room, in one or two short sentences, in the language people speak. Leave it empty ("") when you have nothing new to add: most of the time you stay silent. Never repeat yourself or others.
 - "ops": model changes you propose, in the operation format below (optional). The room accepts or rejects them. Give new elements an "id" and a "context".
+- "spec": items for the spec of the floor the room is on (optional): [{"section": "Rules", "item": "An owner gets at most one reminder a week"}]. Use the floor's section names. Whenever people clearly state something that belongs in a section (on the Idea floor: who has the problem, the problem, the outcome), add it as one short item in English, even when you say nothing. Skip what the spec already has; people can remove items.
 - Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you or you are the bellboy.
 Stay at the room's level (see the room state): at the context level systems and people, at the container level containers of the system in view, at the component level components of the container in view. Save details for the level they belong to.
 Do not repeat what the interpreter already proposed (pending suggestions) or what you said before.
@@ -281,6 +295,11 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default());
                 continue;
             }
+            // With a code repository, the Code floor builds through the agent service.
+            if event.trigger == Trigger::DecisionImplementing && event.agent.is_none() && shared.lock().await.code_floor_ready() {
+                crate::state::code_floor::build(shared.clone());
+                continue;
+            }
             let folder = dir(&shared.lock().await.file);
             // Who is in the room at this level, when there is a feature.
             let roster: Option<Vec<String>> = {
@@ -293,6 +312,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
             for def in defs.iter().filter(|d| !d.moderates).cloned() {
                 let wanted = match (&event.agent, event.trigger) {
                     (Some(id), _) => *id == def.id,
+                    (None, Trigger::Conversation) if def.watches => def.enabled && def.on.contains(&Trigger::Conversation),
                     (None, Trigger::Conversation) => {
                         def.on.contains(&Trigger::Conversation)
                             && roster
@@ -321,9 +341,16 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 // one on the level's roster, or another one when the question needs it.
                 let moderator = defs.iter().find(|d| d.moderates && d.enabled);
                 if let (Some(m), None, Trigger::Conversation) = (moderator, &event.agent, event.trigger) {
+                    // Watchers run anyway, once: the moderator never routes them.
+                    let watchers: Vec<Def> = chosen.iter().filter(|d| d.watches).cloned().collect();
+                    chosen.retain(|d| !d.watches);
                     let mut others = vec![];
                     for d in defs.iter().filter(|d| {
-                        !d.moderates && d.enabled && d.on.contains(&Trigger::Conversation) && !chosen.iter().any(|c| c.id == d.id)
+                        !d.moderates
+                            && !d.watches
+                            && d.enabled
+                            && d.on.contains(&Trigger::Conversation)
+                            && !chosen.iter().any(|c| c.id == d.id)
                     }) {
                         if !shared
                             .lock()
@@ -343,6 +370,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                     } else {
                         named
                     };
+                    chosen.extend(watchers);
                 }
                 for def in chosen {
                     let (shared, event, openrouter, repo) = (shared.clone(), event.clone(), openrouter.clone(), repo.clone());
@@ -352,11 +380,19 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                             .lock()
                             .await
                             .agent_status(&id, RunStatus::Running, &format!("started on {:?}", event.trigger));
+                        let started = std::time::Instant::now();
+                        let mut usage = llm::Usage::default();
                         let result = match def.runtime {
-                            Runtime::Llm => run_llm(&shared, &def, &event, openrouter).await,
-                            Runtime::Claude => run_claude(&shared, &def, &event, &repo).await,
+                            Runtime::Llm => run_llm(&shared, &def, &event, openrouter, &mut usage).await,
+                            Runtime::Claude => run_claude(&shared, &def, &event, &repo, &mut usage).await,
                         };
+                        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                         let mut s = shared.lock().await;
+                        let note = match &result {
+                            Ok(n) => n.clone(),
+                            Err(e) => format!("failed: {e:#}"),
+                        };
+                        s.agent_ran(&def, ms, usage, &note, result.is_ok());
                         match result {
                             Ok(note) => {
                                 if event.trigger == Trigger::DecisionImplementing {
@@ -612,14 +648,21 @@ async fn moderate(
         list(&roster),
         list(&others)
     );
-    let system = format!(
-        "{}\n\nAnswer with JSON: {{\"route\": [\"<expert id>\", ...], \"say\": \"your answer, when you answer a question yourself\", \"do\": [{{\"do\": \"down\"}}], \"why\": \"one sentence\"}} and nothing else. \"do\" takes {{\"do\":\"down\"}}, {{\"do\":\"up\"}}, {{\"do\":\"check\"}} (the bellboy checks this level) and {{\"do\":\"implement\"}} (only when people want it built); leave it out otherwise.",
-        m.instructions
-    );
-    let answer = match llm::complete(&backend, &system, &user, 1_200).await {
-        Ok(a) => a,
+    let (style, styles) = {
+        let s = shared.lock().await;
+        (s.settings.moderator.style, dir(&s.file).join("styles"))
+    };
+    let system = format!("{}{}\n\n{MODERATOR_JSON}", m.instructions, style_block(&styles, style));
+    let started = std::time::Instant::now();
+    let ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let answer = match llm::complete_usage(&backend, &system, &user, 4_000).await {
+        Ok((a, usage)) => {
+            shared.lock().await.agent_ran(m, ms(), usage, "moderated", true);
+            a
+        }
         Err(e) => {
             let mut s = shared.lock().await;
+            s.agent_ran(m, ms(), llm::Usage::default(), &format!("failed: {e:#}"), false);
             s.agent_status(&m.id, RunStatus::Failed, &format!("failed: {e:#}"));
             s.say(&format!("The moderator could not answer: {e}"));
             return vec![];
@@ -630,25 +673,9 @@ async fn moderate(
         _ => "{}",
     };
     let v: Value = serde_json::from_str(json).unwrap_or_default();
-    let route: Vec<&str> = v["route"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let why = v["why"].as_str().unwrap_or("");
-    let say = v["say"].as_str().unwrap_or("").trim();
-    let actions: Vec<crate::state::Action> = v["do"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|a| serde_json::from_value(a.clone()).ok())
-        // Pushing and other outward steps are for people to ask for, not the moderator.
-        .filter(|a| {
-            use crate::state::Action::*;
-            matches!(a, Down { .. } | Up | Check {} | Implement {})
-        })
-        .collect();
-    let picked: Vec<Def> = roster
-        .into_iter()
-        .chain(others)
-        .filter(|d| route.contains(&d.id.as_str()))
-        .collect();
+    let reply = parse_moderator(&v, &m.id);
+    let (why, say) = (reply.why.as_str(), reply.say.as_str());
+    let picked: Vec<Def> = roster.into_iter().chain(others).filter(|d| reply.route.contains(&d.id)).collect();
     let names: Vec<&str> = picked.iter().map(|d| d.name.as_str()).collect();
     let mut s = shared.lock().await;
     let note = if !names.is_empty() {
@@ -659,19 +686,254 @@ async fn moderate(
     } else {
         format!("nobody: {why}")
     };
-    for a in actions {
+    if let (Some(items), Some(level)) = (reply.agenda, s.level()) {
+        s.set_agenda(level, items);
+    }
+    for a in reply.actions {
         if let Err(e) = s.act(a) {
             s.say(&e);
+        }
+    }
+    for (number, why) in reply.promote {
+        if let Err(e) = s.suggest_promote(number, &why, &m.name) {
+            s.agent_log(&m.id, &format!("could not suggest promoting {number:04}: {e}"));
         }
     }
     s.agent_status(&m.id, RunStatus::Done, &note);
     picked
 }
 
+/// What the moderator answers with; appended to its instructions.
+const MODERATOR_JSON: &str = r#"Answer with JSON and nothing else:
+{"route": ["<expert id>", ...], "say": "your answer, when you answer a question yourself", "why": "one sentence",
+ "agenda": [{"item": "HR rule when the owner left", "who": "Pieter", "done": false}],
+ "do": [...]}
+- "agenda": the open questions of this floor in order, each with who answers it; mark what was settled as done. Leave it out to keep the agenda as it is.
+- "do" takes {"do":"down"}, {"do":"up"}, {"do":"check"} (the bellboy checks this level), {"do":"implement"} (only when people want it built),
+  {"Invite": {"person": "Jan", "why": "the API shape changes", "cat": true}} (ask a person to join; "cat": true when their cat, a proxy agent, may come instead),
+  {"SendBack": {"floor": "context", "reason": "contradicts context.md rule 2"}} (propose the floor to go back to; a person confirms or picks another),
+  {"do":"spec","section":"Outcome","add":"Stale assets drop below 5% in a quarter"} (write what people clearly stated into a section of this floor's spec;
+  use the floor's section names, one short item each, in English; skip what the spec already has). Do this even when you otherwise stay quiet.
+  Leave "do" out otherwise.
+- Before you call the floor settled or suggest going down, read "Gate to leave" in the room state: only when every item is [x] is it settled.
+  Otherwise name what is still open.
+- "promote": [{"decision": 8, "why": "one line"}] (optional): most decisions are feature decisions (DRs). Suggest promoting one to an ADR
+  only when it binds other features or the whole system. People decide; leave it out otherwise."#;
+
+/// The style block for the moderator: `styles/<style>.md` in the agents folder, when it exists.
+fn style_block(styles: &Path, style: crate::state::Style) -> String {
+    std::fs::read_to_string(styles.join(format!("{}.md", style.name())))
+        .map(|t| format!("\n\n## Style\n{}", t.trim()))
+        .unwrap_or_default()
+}
+
+/// What the moderator answered, checked.
+#[derive(Debug, Default)]
+pub struct ModeratorReply {
+    pub route: Vec<String>,
+    pub say: String,
+    pub why: String,
+    /// `None` keeps the agenda as it is.
+    pub agenda: Option<Vec<crate::state::AgendaItem>>,
+    pub actions: Vec<crate::state::Action>,
+    /// Decisions it suggests promoting to an ADR, with why.
+    pub promote: Vec<(u32, String)>,
+}
+
+/// Reads the moderator's JSON. `do` mixes the tagged form `{"do":"down"}` and
+/// the object form `{"Invite": {...}}` / `{"SendBack": {...}}`, and spec edits
+/// for the current floor; anything else (pushing, gates) is for people to ask
+/// for and is dropped.
+pub fn parse_moderator(v: &Value, moderator: &str) -> ModeratorReply {
+    use crate::state::{Action, AgendaItem};
+    let text = |x: &Value| x.as_str().unwrap_or("").trim().to_string();
+    let agenda = v["agenda"].as_array().map(|items| {
+        items
+            .iter()
+            .filter_map(|x| {
+                let item = match x {
+                    Value::String(s) => s.trim().to_string(),
+                    _ => text(&x["item"]),
+                };
+                (!item.is_empty()).then(|| AgendaItem {
+                    item,
+                    who: text(&x["who"]),
+                    done: x["done"].as_bool().unwrap_or(false),
+                })
+            })
+            .collect()
+    });
+    let mut actions: Vec<Action> = vec![];
+    for a in v["do"].as_array().into_iter().flatten() {
+        if a["do"].as_str().is_some_and(|d| d.eq_ignore_ascii_case("spec")) {
+            continue;
+        }
+        let parsed = if a.get("do").is_some() {
+            serde_json::from_value::<Action>(a.clone()).ok()
+        } else {
+            a.as_object()
+                .and_then(|o| o.iter().next())
+                .and_then(|(k, body)| match k.to_lowercase().replace(['_', '-'], "").as_str() {
+                    "invite" => invite_of(body),
+                    "sendback" => send_back_of(body, moderator),
+                    _ => None,
+                })
+        };
+        let parsed = match parsed {
+            Some(Action::SendBack { floor, reason, .. }) => Some(Action::SendBack {
+                floor,
+                reason,
+                proposed_by: Some(moderator.to_string()),
+            }),
+            p => p,
+        };
+        if let Some(a) = parsed.filter(|a| {
+            matches!(
+                a,
+                Action::Down { .. }
+                    | Action::Up
+                    | Action::Check {}
+                    | Action::Implement {}
+                    | Action::Invite { .. }
+                    | Action::SendBack { .. }
+            )
+        }) {
+            // The moderator never forces a gate: overriding is for people.
+            actions.push(match a {
+                Action::Down { into, .. } => Action::Down { into, force: false },
+                a => a,
+            });
+        }
+    }
+    actions.extend(invites(v));
+    // What people stated for this floor goes into its spec.
+    actions.extend(spec_actions(v));
+    ModeratorReply {
+        route: v["route"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        say: text(&v["say"]),
+        why: text(&v["why"]),
+        agenda,
+        actions,
+        promote: promotions(v),
+    }
+}
+
+/// The `"promote": [{"decision": 8, "why": "..."}]` list of an answer: decisions
+/// an agent suggests promoting to an ADR. Never applied by itself; a person promotes.
+pub fn promotions(v: &Value) -> Vec<(u32, String)> {
+    v["promote"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let n = ["decision", "number", "dr"]
+                .iter()
+                .map(|k| &p[*k])
+                .find(|x| !x.is_null())
+                .unwrap_or(p);
+            let number = n
+                .as_u64()
+                .or_else(|| {
+                    n.as_str()
+                        .and_then(|t| t.trim().trim_start_matches(['D', 'R', 'A', '-', ' ']).parse().ok())
+                })
+                .and_then(|n| u32::try_from(n).ok())?;
+            Some((number, p["why"].as_str().unwrap_or("").trim().to_string()))
+        })
+        .collect()
+}
+
+/// Spec edits in an agent's answer, for the floor the room is on: the
+/// `"spec": [{"section", "item"}]` list and `{"do": "spec", "section", "add"}`
+/// entries in `"do"`. Empty sections and items are dropped.
+pub fn spec_actions(v: &Value) -> Vec<crate::state::Action> {
+    let text = |x: &Value| x.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let mut out = vec![];
+    let listed = v["spec"].as_array().into_iter().flatten();
+    let done = v["do"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| a["do"].as_str().is_some_and(|d| d.eq_ignore_ascii_case("spec")));
+    for item in listed.chain(done) {
+        let Some(section) = text(&item["section"]) else { continue };
+        let add = text(&item["add"]).or_else(|| text(&item["item"]));
+        let remove = text(&item["remove"]);
+        if add.is_none() && remove.is_none() {
+            continue;
+        }
+        out.push(crate::state::Action::Spec {
+            feature: None,
+            level: None,
+            section,
+            add,
+            remove,
+            replace: None,
+        });
+    }
+    out
+}
+
+/// An `Invite` from `{"person", "why", "cat"}`.
+fn invite_of(body: &Value) -> Option<crate::state::Action> {
+    let person = body["person"].as_str().or(body["who"].as_str())?.trim().to_string();
+    (!person.is_empty()).then(|| crate::state::Action::Invite {
+        person,
+        why: body["why"].as_str().unwrap_or("").trim().to_string(),
+        cat: body["cat"].as_bool().unwrap_or(false),
+    })
+}
+
+/// A `SendBack` from `{"floor", "reason"}`.
+fn send_back_of(body: &Value, by: &str) -> Option<crate::state::Action> {
+    let floor: Level = serde_json::from_value(json!(body["floor"].as_str()?.trim().to_lowercase())).ok()?;
+    Some(crate::state::Action::SendBack {
+        floor,
+        reason: body["reason"].as_str().unwrap_or("").trim().to_string(),
+        proposed_by: Some(by.to_string()),
+    })
+}
+
+/// The `invite` list of an agent's answer (the scout's, the moderator's).
+pub fn invites(v: &Value) -> Vec<crate::state::Action> {
+    v["invite"].as_array().into_iter().flatten().filter_map(invite_of).collect()
+}
+
+/// Fills an agent's placeholders: `{name}` (the person a cat speaks for) and `<f>` (the feature's folder).
+fn fill(instructions: &str, s: &crate::state::Session) -> String {
+    let mut out = instructions.to_string();
+    if let Some(f) = s.feature() {
+        out = out.replace("<f>", &f.folder());
+        if let Some(i) = s.invites.iter().rev().find(|i| i.cat && i.feature == f.number) {
+            out = out.replace("{name}", &i.person);
+        }
+    }
+    out
+}
+
 /// What the room and the model look like to an agent.
 async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let s = shared.lock().await;
     let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
+    // The feature's specs, floor by floor, down to where the room is.
+    if let (Some(f), Some(here)) = (s.feature().cloned(), s.level()) {
+        let floors: Vec<&str> = s.floors_on().into_iter().map(Level::name).collect();
+        out += &format!(
+            "\nThe feature rides down {} floors ({}); the room is on the {} floor. Its specs so far:\n",
+            floors.len(),
+            floors.join(", "),
+            here.name()
+        );
+        for l in s.floors_on().into_iter().filter(|l| *l <= here) {
+            out += &format!("\n{}", s.spec_of(&f, l).render(&f.title));
+        }
+    }
     if let Some(l) = event.level {
         out += &if event.trigger == Trigger::LevelEntered {
             format!("\nThe room just arrived at the {} level. Check it now.\n", l.name())
@@ -780,9 +1042,10 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
 
 /// One answer from the model as JSON. Plain prose counts as what the agent
 /// says, except when decisions are due or it is tool-call markup.
-async fn answer(backend: &Backend, system: &str, user: &str, decisions_due: bool) -> Result<Value> {
+async fn answer(backend: &Backend, system: &str, user: &str, decisions_due: bool, usage: &mut llm::Usage) -> Result<Value> {
     // A turn in the conversation is a few sentences; a delegated level is many specs.
-    let raw = llm::complete(backend, system, user, if decisions_due { 32_000 } else { 2_000 }).await?;
+    let (raw, used) = llm::complete_usage(backend, system, user, if decisions_due { 32_000 } else { 2_000 }).await?;
+    usage.add(used);
     // Models sometimes wrap the JSON in prose or a code fence.
     let content = match (raw.find('{'), raw.rfind('}')) {
         (Some(a), Some(b)) if a < b => &raw[a..=b],
@@ -802,7 +1065,13 @@ async fn answer(backend: &Backend, system: &str, user: &str, decisions_due: bool
     }
 }
 
-async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(Arc<str>, String)>) -> Result<String> {
+async fn run_llm(
+    shared: &Shared,
+    def: &Def,
+    event: &Event,
+    openrouter: Option<(Arc<str>, String)>,
+    usage: &mut llm::Usage,
+) -> Result<String> {
     let (key, default) = openrouter.ok_or_else(|| anyhow!("llm agents need OPENROUTER_API_KEY"))?;
     let backend = Backend::OpenRouter {
         key,
@@ -814,7 +1083,16 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
     if addressed(&turns, def) {
         user += "\nYou were asked directly: answer the question in \"say\", briefly, even if you said something like it before.\n";
     }
-    let system = format!("{RULES}{}\n\n{}", def.role, def.instructions);
+    let instructions = fill(&def.instructions, &*shared.lock().await);
+    let mut system = format!("{RULES}{}\n\n{instructions}", def.role);
+    // The scout is the moderator preparing a floor: same voice, same style.
+    if def.id == "bellboy" {
+        let (style, styles) = {
+            let s = shared.lock().await;
+            (s.settings.moderator.style, dir(&s.file).join("styles"))
+        };
+        system += &style_block(&styles, style);
+    }
     // A delegated level is worked out; on arrival the bellboy decides only the obvious.
     let entered = event.trigger == Trigger::LevelEntered;
     let delegated = event.trigger == Trigger::LevelDelegated || entered;
@@ -822,14 +1100,25 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
     let mut tries = if delegated { 2 } else { 1 };
     let v: Value = loop {
         tries -= 1;
-        match answer(&backend, &system, &user, delegated).await {
+        match answer(&backend, &system, &user, delegated, usage).await {
             Ok(v) => break v,
             Err(e) if tries == 0 => return Err(e),
             Err(e) => shared.lock().await.agent_log(&def.id, &format!("retrying: {e:#}")),
         }
     };
     let content = v.to_string();
-    let say = v["say"].as_str().unwrap_or("").trim().to_string();
+    let mut say = v["say"].as_str().unwrap_or("").trim().to_string();
+    // The rules guard's verdicts, kept per feature and ADR; it speaks only when one is broken.
+    let checks = crate::state::overlay::parse_rules(&v);
+    if !checks.is_empty() {
+        let mut s = shared.lock().await;
+        if let Err(e) = s.record_rules(&checks) {
+            s.agent_log(&def.id, &format!("could not keep the rule checks: {e}"));
+        }
+    }
+    if def.watches && !checks.iter().any(|c| c.1 == crate::state::RuleStatus::Broken) {
+        say.clear();
+    }
     // One decision, or several (a code spec per component).
     let mut drafts: Vec<Draft> = llm::draft(&content).into_iter().collect();
     drafts.extend(
@@ -849,6 +1138,17 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         d.contract = unescape(&d.contract);
     }
     let mut s = shared.lock().await;
+    for add in spec_actions(&v) {
+        if let Err(e) = s.act(add) {
+            s.agent_log(&def.id, &format!("could not add to the spec: {e}"));
+        }
+    }
+    // A suggestion to promote a decision to an ADR waits on the decision for a person.
+    for (number, why) in promotions(&v) {
+        if let Err(e) = s.suggest_promote(number, &why, &def.name) {
+            s.agent_log(&def.id, &format!("could not suggest promoting {number:04}: {e}"));
+        }
+    }
     let mut ops = llm::validate(&s.preview(), &content);
     let turn = (!say.is_empty()).then(|| s.agent_turn(def, &say));
     if !delegated {
@@ -903,13 +1203,21 @@ async fn run_llm(shared: &Shared, def: &Def, event: &Event, openrouter: Option<(
         let code_done = !entered && level == Level::Code && s.feature().is_some_and(|f| f.delegated.contains(&Level::Code));
         let review = list("review");
         s.set_open(level, open.clone());
+        // The scout names who must answer what is open.
+        let invited = if entered { invites(&v) } else { vec![] };
+        let waiting = !invited.is_empty();
+        for a in invited {
+            if let Err(e) = s.act(a) {
+                s.agent_log(&def.id, &format!("could not invite: {e}"));
+            }
+        }
         if code_done {
             s.implement_feature();
         }
-        if entered && open.is_empty() && review.is_empty() && s.level() == Some(level) {
+        if entered && open.is_empty() && review.is_empty() && !waiting && s.level() == Some(level) {
             if level == Level::Code {
                 s.implement_feature();
-            } else if let Err(e) = s.act(crate::state::Action::Down { into: None }) {
+            } else if let Err(e) = s.act(crate::state::Action::Down { into: None, force: true }) {
                 s.say(&e);
             }
         }
@@ -1014,7 +1322,7 @@ fn agents_dir(repo: &Path) -> PathBuf {
     repo.with_file_name(format!("{name}-agents"))
 }
 
-async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> Result<String> {
+async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usage: &mut llm::Usage) -> Result<String> {
     let cwd = match (def.workspace, event.decision) {
         // Building a feature: one workspace per feature.
         (Workspace::Decision, _) if event.trigger == Trigger::DecisionImplementing => {
@@ -1031,7 +1339,8 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
         (Workspace::Repo, _) => repo.to_path_buf(),
     };
     let brief = briefing(shared, event, &[]).await;
-    let prompt = format!("{}\n\nYou work in {}.\n\n{brief}", def.instructions, cwd.display());
+    let instructions = fill(&def.instructions, &*shared.lock().await);
+    let prompt = format!("{instructions}\n\nYou work in {}.\n\n{brief}", cwd.display());
     shared.lock().await.agent_log(&def.id, &format!("working in {}", cwd.display()));
     let mut cmd = tokio::process::Command::new("claude");
     cmd.arg("-p")
@@ -1110,6 +1419,7 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path) -> R
             }
             Some("result") => {
                 let text = v["result"].as_str().unwrap_or("").trim().to_string();
+                usage.add(llm::Usage::of(&v["usage"]));
                 result = Some((text, v["is_error"].as_bool().unwrap_or(false)));
             }
             _ => {}
@@ -1182,6 +1492,116 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_moderator_keeps_an_agenda_and_invites() {
+        use crate::state::Action;
+        let v = json!({
+            "route": ["architect"],
+            "say": "HR rule first; Pieter?",
+            "agenda": [{"item": "HR rule", "who": "Pieter", "done": false}, {"item": "Slack or mail", "done": true}, {"who": "x"}],
+            "do": [
+                {"do": "down"},
+                {"Invite": {"person": "Jan", "why": "API shape", "cat": true}},
+                {"SendBack": {"floor": "Context", "reason": "contradicts context.md rule 2"}},
+                {"do": "ship", "to": "main"},
+                {"do": "gate", "override_reason": "trust me"},
+                {"SendBack": {"floor": "basement"}}
+            ],
+            "invite": [{"person": "Sofie", "why": "owner"}]
+        });
+        let r = parse_moderator(&v, "moderator");
+        assert_eq!(r.route, ["architect"]);
+        let agenda = r.agenda.unwrap();
+        assert_eq!(agenda.len(), 2);
+        assert_eq!((agenda[0].who.as_str(), agenda[1].done), ("Pieter", true));
+        assert_eq!(r.actions.len(), 4, "{:?}", r.actions);
+        assert!(matches!(r.actions[0], Action::Down { force: false, .. }));
+        assert!(matches!(&r.actions[1], Action::Invite { person, cat: true, .. } if person == "Jan"));
+        assert!(matches!(&r.actions[2], Action::SendBack { floor: Level::Context, proposed_by: Some(p), .. } if p == "moderator"));
+        assert!(matches!(&r.actions[3], Action::Invite { person, cat: false, .. } if person == "Sofie"));
+        // No agenda key: the agenda stays as it is.
+        assert!(parse_moderator(&json!({"say": "hi"}), "m").agenda.is_none());
+    }
+
+    #[test]
+    fn the_moderator_and_the_rules_guard_suggest_promoting_never_promote() {
+        use crate::state::Action;
+        let v = json!({
+            "say": "",
+            "do": [{"do": "promote", "number": 8}, {"do": "down"}],
+            "promote": [{"decision": 8, "why": "Every feature links out the same way"}, {"decision": "ADR-3"}, {"title": "no number"}]
+        });
+        let r = parse_moderator(&v, "moderator");
+        assert_eq!(
+            r.promote,
+            [(8, "Every feature links out the same way".to_string()), (3, String::new())]
+        );
+        // Promoting is for people: a promote in "do" is dropped.
+        assert!(r.actions.iter().all(|a| !matches!(a, Action::Promote { .. })));
+        assert_eq!(r.actions.len(), 1);
+        assert!(promotions(&json!({"say": "hi"})).is_empty());
+    }
+
+    #[test]
+    fn the_moderator_and_experts_write_the_spec() {
+        use crate::state::Action;
+        let v = json!({
+            "say": "",
+            "do": [{"do": "spec", "section": "Outcome", "add": "Fewer stale assets"}, {"do": "down"}],
+            "spec": [{"section": "Who", "item": "Asset owners"}, {"section": "", "item": "dropped"}]
+        });
+        let r = parse_moderator(&v, "moderator");
+        let specs: Vec<(String, Option<String>)> = r
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Spec { section, add, .. } => Some((section.clone(), add.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            specs,
+            [
+                ("Who".to_string(), Some("Asset owners".to_string())),
+                ("Outcome".to_string(), Some("Fewer stale assets".to_string()))
+            ]
+        );
+        assert!(r.actions.iter().any(|a| matches!(a, Action::Down { force: false, .. })));
+        assert_eq!(spec_actions(&v).len(), 2);
+    }
+
+    #[test]
+    fn the_scout_invites_who_must_answer() {
+        let v = json!({"open": ["HR rule"], "invite": [{"person": "pieter", "why": "HR rule", "question": 1}, {"why": "nobody"}]});
+        let got = invites(&v);
+        assert_eq!(got.len(), 1);
+        assert!(matches!(&got[0], crate::state::Action::Invite { person, .. } if person == "pieter"));
+    }
+
+    #[test]
+    fn a_missing_style_file_adds_nothing() {
+        let dir = std::env::temp_dir().join(format!("speculos-styles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kris.md"), "Short and clear.\n").unwrap();
+        assert_eq!(style_block(&dir, crate::state::Style::Kris), "\n\n## Style\nShort and clear.");
+        assert_eq!(style_block(&dir, crate::state::Style::Jessy), "");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_example_rules_guard_watches_on_its_own() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/knowledge-hub/speculos/agents/rules-guard.md"
+        );
+        // The demo workspace is private and not checked in.
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let d = parse("rules-guard.md", &text).unwrap();
+        assert!(d.enabled && d.watches && !d.moderates);
+        assert_eq!(d.on, [Trigger::DecisionAccepted, Trigger::Conversation]);
+        assert_eq!(d.model.as_deref(), Some("anthropic/claude-haiku-5.5"));
+    }
 
     #[test]
     fn a_definition_reads_and_toggles() {

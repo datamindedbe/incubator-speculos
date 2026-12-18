@@ -384,6 +384,80 @@ pub fn merge_views(old_view: Option<View>, new_view: Option<View>, old: &Model, 
     Some((merged, out))
 }
 
+/// What happened to one line in a [`lines`] diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineOp {
+    Add,
+    Del,
+    Same,
+}
+
+/// One line of a text diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Line {
+    pub op: LineOp,
+    pub text: String,
+}
+
+/// A line diff of two texts (longest common subsequence), old lines removed
+/// before new ones added at each change. Very large inputs fall back to
+/// "everything removed, everything added".
+pub fn lines(old: &str, new: &str) -> Vec<Line> {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let line = |op, t: &str| Line { op, text: t.to_string() };
+    // Common head and tail first: most edits touch a few lines.
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..]
+        .iter()
+        .rev()
+        .zip(b[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (am, bm) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    let mut out: Vec<Line> = a[..head].iter().map(|t| line(LineOp::Same, t)).collect();
+    if am.len().saturating_mul(bm.len()) > 4_000_000 {
+        out.extend(am.iter().map(|t| line(LineOp::Del, t)));
+        out.extend(bm.iter().map(|t| line(LineOp::Add, t)));
+    } else {
+        // lcs[i][j]: the longest common subsequence of am[i..] and bm[j..].
+        let (n, m) = (am.len(), bm.len());
+        let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                lcs[i][j] = if am[i] == bm[j] {
+                    lcs[i + 1][j + 1] + 1
+                } else {
+                    lcs[i + 1][j].max(lcs[i][j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n || j < m {
+            if i < n && j < m && am[i] == bm[j] {
+                out.push(line(LineOp::Same, am[i]));
+                i += 1;
+                j += 1;
+            } else if i < n && (j == m || lcs[i + 1][j] >= lcs[i][j + 1]) {
+                out.push(line(LineOp::Del, am[i]));
+                i += 1;
+            } else {
+                out.push(line(LineOp::Add, bm[j]));
+                j += 1;
+            }
+        }
+    }
+    out.extend(a[a.len() - tail..].iter().map(|t| line(LineOp::Same, t)));
+    out
+}
+
+/// Lines added and removed in a [`lines`] diff.
+pub fn line_counts(d: &[Line]) -> (usize, usize) {
+    let n = |op| d.iter().filter(|l| l.op == op).count();
+    (n(LineOp::Add), n(LineOp::Del))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,5 +555,26 @@ mod tests {
         assert_eq!(d.elements.changed[0].fields, ["technology"]);
         assert!(d.relationships.is_empty() && d.model.is_empty());
         assert!(diff(&old, &old).is_empty());
+    }
+
+    #[test]
+    fn line_diff_keeps_common_lines() {
+        let d = lines("a\nb\nc\nd\n", "a\nx\nc\nd\ne\n");
+        let ops: Vec<(LineOp, &str)> = d.iter().map(|l| (l.op, l.text.as_str())).collect();
+        assert_eq!(
+            ops,
+            [
+                (LineOp::Same, "a"),
+                (LineOp::Del, "b"),
+                (LineOp::Add, "x"),
+                (LineOp::Same, "c"),
+                (LineOp::Same, "d"),
+                (LineOp::Add, "e")
+            ]
+        );
+        assert_eq!(line_counts(&d), (2, 1));
+        assert!(lines("", "").is_empty());
+        assert_eq!(line_counts(&lines("", "one\ntwo")), (2, 0));
+        assert_eq!(line_counts(&lines("same\n", "same")), (0, 0));
     }
 }

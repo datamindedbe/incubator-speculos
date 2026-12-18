@@ -676,3 +676,10 @@ button.section-title.fold { border: none; background: none; font-family: inherit
 /* CopilotKit's chat type is sized for a full page; match the panel. */
 .room-chat p, .room-chat li, .room-chat span, .room-chat div, .room-chat textarea { font-size: var(--text-m); line-height: 1.5; }
 .room-chat code, .room-chat pre, .room-chat pre * { font-size: 12px; }
+
+/* ---- moderator voice ----------------------------------------------------- */
+.moderator-voice { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 40; pointer-events: none; max-width: min(720px, 80vw); }
+.moderator-voice > * { pointer-events: auto; }
+.mv-caption { display: flex; align-items: center; gap: 10px; background: var(--c-131c34); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 12px; color: var(--text); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); animation: pop 200ms ease-out; }
+.mv-caption b { color: var(--muted); font-weight: 600; }
+.mv-controls { display: flex; gap: 6px; }

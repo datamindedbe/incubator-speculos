@@ -267,6 +267,13 @@ and picks up names when people introduce themselves; in **My microphone** mode
 every turn is yours. Element names are sent as key terms so Scribe spells them
 right. Measurements and limits are in [voice/spikes/README.md](voice/spikes/README.md).
 
+With the same key the moderator can speak: turn on **Moderator voice** (setting
+`moderator.voice`, off by default; `moderator.voiceId` picks the ElevenLabs voice).
+Its turns are streamed with `eleven_flash_v2_5` as PCM over the room's WebSocket and
+play in every browser, with a caption; **Sound on / Muted here** mutes one browser.
+While it speaks, microphone audio is held back from Scribe; talking over it for
+~200 ms stops it (barge-in).
+
 Other ways to feed audio:
 
 ```bash
@@ -284,7 +291,7 @@ Voice tab:
 | mode | what it does |
 |---|---|
 | `rules` (default) | Deterministic grammar in `speculos-core`. Understands commands and common phrasing: “add a postgres database called orders db in the shop”, “the web app calls the order service over https”, “the order service publishes events to the order events queue”, “mark the legacy importer as deprecated”, “the billing service is owned by the payments team”, “zoom into the shop”, “go back”, “undo that”. Names are matched fuzzily, filler words are ignored, and common recognition errors (“cue” → queue) are corrected. |
-| `llm` | A language model reads the conversation and proposes operations for free-form discussion. With `OPENROUTER_API_KEY` set it runs on [OpenRouter](https://openrouter.ai) (`--llm-model`, default `anthropic/claude-sonnet-5.5`), and the conversation and the model outline leave your machine. Otherwise it uses a local [Ollama](https://ollama.com): set `SPECULOS_OLLAMA_URL` / `SPECULOS_OLLAMA_MODEL` (default `qwen2.5:7b`). |
+| `llm` | A language model reads the conversation and proposes operations for free-form discussion. With `OPENROUTER_API_KEY` set it runs on [OpenRouter](https://openrouter.ai) (`--llm-model`, default `anthropic/claude-haiku-5.5`), and the conversation and the model outline leave your machine. Otherwise it uses a local [Ollama](https://ollama.com): set `SPECULOS_OLLAMA_URL` / `SPECULOS_OLLAMA_MODEL` (default `qwen2.5:7b`). |
 | `hybrid` | Rules first; whatever they didn't understand goes to the LLM. |
 | `off` | Transcript only: an agent reads it with `speculos transcript`. |
 
@@ -416,6 +423,74 @@ for the speculOS server if that is not up yet.
 
 Credentials: set `ANTHROPIC_API_KEY`. Without it, the Agent SDK uses
 your Claude Code login.
+
+## Floors demo: from idea to a draft PR
+
+A feature rides four floors, **Idea · Context · Container · Code**, in a room
+with people and agents. A moderator (Haiku) prepares each floor, keeps the
+agenda and speaks out loud; floor experts fill the spec from what is said;
+the rules guard checks the ADRs; people can send their *cat* (a proxy agent).
+Each feature keeps its own architecture change set (diff, coloured in the
+diagram). On the Code floor an agent (Claude Agent SDK) builds the feature in
+a worktree of the code repo and opens a draft pull request. Design:
+[`docs/agents-v1.md`](docs/agents-v1.md); mockups: `mockups/index.html`.
+
+### What you need
+
+- Rust (stable), Node 20+, `gh` (logged in), git
+- An [OpenRouter](https://openrouter.ai) key (agents) and an
+  [ElevenLabs](https://elevenlabs.io) key (voice in and out); on macOS the
+  script reads them from the keychain:
+  ```
+  security add-generic-password -a "$USER" -s openrouter-api-key -w
+  security add-generic-password -a "$USER" -s elevenlabs-api-key -w
+  ```
+  Elsewhere, export `OPENROUTER_API_KEY` and `ELEVENLABS_API_KEY`.
+- A Claude login for the Code floor agent (the Agent SDK uses your normal
+  Claude Code login, or `ANTHROPIC_API_KEY`).
+- For the Knowledge Hub demo: access to the private
+  `datamindedbe/incubator-knowledge-hub` repo.
+
+### Run it
+
+```
+git clone https://github.com/datamindedbe/incubator-speculos && cd incubator-speculos
+git checkout feature/floors
+
+# the demo workspace (model, example features, ADRs, agents, people)
+git clone https://github.com/datamindedbe/incubator-knowledge-hub ../incubator-knowledge-hub
+git -C ../incubator-knowledge-hub worktree add ../kh-speculos-demo speculos-demo
+
+WORKSPACE=$PWD/../kh-speculos-demo/speculos-demo \
+CODE_REPO=$PWD/../incubator-knowledge-hub \
+PORT=4321 scripts/demo.sh
+```
+
+Open http://127.0.0.1:4321. The first build takes a few minutes.
+
+- `DRY_RUN=1` (default): the Code floor stops at the local commit and shows
+  the `gh pr create --draft` command. `DRY_RUN=0` pushes the branch and opens
+  a real draft PR on the code repo.
+- `AGENT_VOICES=1` lets every agent speak, not only the moderator.
+- The old UI is at `/?ui=classic`.
+
+### In the room
+
+- **Talk or type.** Mic: *Just me* (your own laptop) or *Room mic* (one mic,
+  speakers told apart; name them with "Who is this?"). With several people on
+  their own laptops in one room, use headsets.
+- **Others joining from their laptop** need https for the microphone, e.g.
+  `tailscale serve 4321` (keeps it local), or `HOST=0.0.0.0` to listen on the
+  network.
+- **Moving on:** the right pane shows *Where · Who · Gate*. Fill in what the
+  gate misses, or say it; *Open the gate* approves and rides down (override
+  needs a reason). On Code, *Approve and build* starts the agent.
+- **Diff** (session header): spec, architecture and code changes of the
+  feature. **Details**: progress per floor, decisions (promote a DR to an
+  ADR), files (editable) and monitoring (timeline, human time, agent tokens).
+- **Moderator style:** the gear next to the moderator: Jessy (polite) to
+  Adrian (off the chart). The photos are local only; without them the
+  moderator shows an initial.
 
 ## CLI
 

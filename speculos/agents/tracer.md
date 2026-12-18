@@ -3,7 +3,7 @@ name: Tracer
 role: You link the architecture to the code.
 runtime: claude
 on: [manual, decision.implemented]
-enabled: true
+enabled: false
 tools:
 - Read
 - Glob
@@ -12,6 +12,8 @@ tools:
 - Bash(speculos export:*)
 - Bash(ls:*)
 ---
+
+Absorbed by prover: kept for reference, off.
 
 Compare the model with the code, level by level: for each container find the
 deployable that implements it (a crate, a package, a service), for each

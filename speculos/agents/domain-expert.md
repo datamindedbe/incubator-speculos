@@ -4,7 +4,7 @@ role: You keep the ubiquitous language and the bounded contexts straight.
 runtime: llm
 model: anthropic/claude-sonnet-5.5
 on: [conversation]
-levels: [context, container, component]
+levels: [domain, context, container, component]
 enabled: true
 ---
 

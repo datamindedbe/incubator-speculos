@@ -3,6 +3,8 @@
 // people can join from their own laptops at the same time; each connection is
 // its own audio source, so overlapping speech is transcribed in parallel.
 
+import { voice as moderatorVoice } from './tts';
+
 export type VoiceMode = 'personal' | 'room';
 
 export interface VoiceSession {
@@ -36,9 +38,19 @@ export async function startVoice(voiceUrl: string, name: string, mode: VoiceMode
     if (typeof m.data === 'string') ev.onMessage?.(JSON.parse(m.data));
   };
 
+  // While the moderator speaks, frames are held back, not transcribed; the
+  // last few are kept so a barge-in keeps its first words.
+  let held: ArrayBuffer[] = [];
   node.port.onmessage = (e: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
     ev.onLevel(e.data.rms);
-    if (ws.readyState === WebSocket.OPEN) ws.send(e.data.pcm);
+    const what = moderatorVoice.hear(e.data.rms, (e.data.pcm.byteLength / 2 / 16000) * 1000);
+    if (what === 'hold') {
+      held = [...held.slice(-2), e.data.pcm];
+      return;
+    }
+    const out = what === 'barge' ? [...held, e.data.pcm] : [e.data.pcm];
+    held = [];
+    if (ws.readyState === WebSocket.OPEN) out.forEach((pcm) => ws.send(pcm));
   };
 
   return {

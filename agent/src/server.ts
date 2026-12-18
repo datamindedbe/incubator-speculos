@@ -14,6 +14,7 @@ import { serve } from '@hono/node-server';
 import { ClaudeAgentAdapter } from '@ag-ui/claude-agent-sdk/dist/index.mjs';
 import { CopilotRuntime } from '@copilotkit/runtime/v2';
 import { createCopilotHonoHandler } from '@copilotkit/runtime/v2/hono';
+import { handleImplement } from './jobs.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const server = (process.env.SPECULOS_SERVER ?? 'http://127.0.0.1:4321').replace(/\/$/, '');
@@ -74,6 +75,8 @@ const app = createCopilotHonoHandler({ runtime, basePath: '/api/copilotkit', cor
 // could still start a run. Browsers always send Origin on such requests, so
 // refuse any foreign one. Requests without Origin come from local processes.
 const fetchHandler = (req: Request) => {
+  // The Code floor's jobs: the speculOS server asks, the Agent SDK builds.
+  if (req.method === 'POST' && new URL(req.url).pathname === '/api/jobs/implement') return handleImplement(req);
   const origin = req.headers.get('origin');
   if (origin && !origins.includes(origin)) return new Response('origin not allowed', { status: 403 });
   return app.fetch(req);

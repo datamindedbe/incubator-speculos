@@ -310,11 +310,14 @@ pub struct Track {
     pub artifacts: Vec<Artifact>,
 }
 
+/// A track's stages: the C4 levels. The intake stands in for the Idea and Domain floors.
+pub const STAGES: [Level; 4] = [Level::Context, Level::Container, Level::Component, Level::Code];
+
 impl Track {
     /// Starts a track at the context stage, with its first gate active.
     #[must_use]
     pub fn new(number: u32, title: &str, intake: Intake, date: &str) -> Track {
-        let mut stages: Vec<Stage> = Level::ALL.iter().map(|&l| Stage::new(l)).collect();
+        let mut stages: Vec<Stage> = STAGES.iter().map(|&l| Stage::new(l)).collect();
         stages[0].set(GateKind::Stakeholders, GateState::Active);
         Track {
             number,
@@ -368,7 +371,7 @@ impl Track {
     /// What a stage starts from: the previous stage's spec, or the intake.
     #[must_use]
     pub fn input(&self, level: Level) -> String {
-        Level::ALL
+        STAGES
             .iter()
             .take_while(|&&l| l != level)
             .last()
@@ -592,7 +595,7 @@ impl Track {
         if let Some(g) = self.stage(here).gates.iter().find(|g| g.state != GateState::Passed) {
             return Err(TrackError::new(Kind::NotDone(here, g.kind, "not passed yet".into())));
         }
-        match Level::ALL.iter().find(|&&l| l > here) {
+        match STAGES.iter().find(|&&l| l > here) {
             Some(&next) => {
                 self.stage = next;
                 let s = self.stage_mut(next);

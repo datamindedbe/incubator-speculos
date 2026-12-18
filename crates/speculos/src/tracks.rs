@@ -410,6 +410,8 @@ fn question(gate: GateKind, t: &Track, l: Level) -> String {
         if records.is_empty() { "none\n".into() } else { records }
     );
     let scope = match l {
+        Level::Idea => "the problem, who has it and the outcome",
+        Level::Domain => "domain rules, terms and scenarios",
         Level::Context => "the system in its environment: which people use it and which external systems it talks to",
         Level::Container => "the deployable parts (apps, services, stores) and how they talk to each other",
         Level::Component => "the parts inside one container and their responsibilities",

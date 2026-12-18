@@ -67,6 +67,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         Some(_) => format!("OpenRouter: {}", opts.llm_model.as_deref().unwrap_or(llm::OPENROUTER_MODEL)),
         None => format!("Ollama: {}", session.settings.ollama_model),
     };
+    offers.tts = opts.elevenlabs_key.is_some();
     if opts.elevenlabs_key.is_some() {
         let scribe = format!("ws://{}:{}/api/voice", opts.host, opts.port);
         offers.scribe_voice_url = Some(scribe.clone());
@@ -82,6 +83,10 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         rx
     });
     let shared: Shared = Arc::new(Mutex::new(session));
+    if let Some(key) = &opts.elevenlabs_key {
+        let voice = crate::tts::spawn(shared.clone(), Arc::from(key.as_str()));
+        shared.lock().await.tts = Some(voice);
+    }
     if let Some(rx) = saved {
         spawn_remote_worker(shared.clone(), file.clone(), rx);
     }
@@ -97,6 +102,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     shared.lock().await.openrouter = openrouter.clone();
     let repo = file.parent().map(Path::to_path_buf).unwrap_or_default();
     crate::agents::spawn(shared.clone(), agent_rx, openrouter.clone(), repo);
+    spawn_turn_worker(shared.clone());
     spawn_llm_worker(shared.clone(), openrouter, format!("http://127.0.0.1:{}", opts.port));
 
     let api = Router::new()
@@ -115,7 +121,13 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/speaker", post(post_speaker))
         .route("/decisions", get(get_decisions).post(post_decision))
         .route("/agents", get(get_agents))
+        .route("/rules", get(get_rules))
         .route("/act", post(post_act))
+        .route("/features/{number}/activity", get(get_activity))
+        .route("/features/{number}/diff", get(feature_diff))
+        .route("/features/{number}/specs/{floor}/diff", get(spec_diff))
+        .route("/features/{number}/files", get(feature_files))
+        .route("/features/{number}/files/{*path}", get(get_feature_file).put(put_feature_file))
         .route("/tracks", get(get_tracks).post(start_track))
         .route("/tracks/{n}", get(get_track).post(track_act))
         .route("/agents/{id}", axum::routing::put(put_agent))
@@ -355,19 +367,39 @@ async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str,
     }
 }
 
+/// How often the workers look whether the room has gone quiet.
+const PAUSE_CHECK: Duration = Duration::from_millis(200);
+
+/// After a pause (`pauseMs`), the moderator and the agents hear what people
+/// said: in every interpreter mode, whether or not the rules understood it.
+/// The interpreter's own model edits run separately and never hold this up.
+fn spawn_turn_worker(shared: Shared) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(PAUSE_CHECK).await;
+            let mut s = shared.lock().await;
+            if let Some(said) = s.take_turns(crate::state::now_ms()) {
+                s.start_agents(crate::agents::Event {
+                    trigger: crate::agents::Trigger::Conversation,
+                    decision: None,
+                    agent: None,
+                    level: None,
+                    said,
+                });
+            }
+        }
+    });
+}
+
 fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, server: String) {
     tokio::spawn(async move {
         let mut context: Vec<Segment> = vec![];
         let mut claude_session: Option<String> = None;
         loop {
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(PAUSE_CHECK).await;
             let (batch, model, backend, pending, rejected, room) = {
                 let mut s = shared.lock().await;
-                let quiet = s
-                    .llm_pending
-                    .last()
-                    .map(|l| crate::state::now_ms().saturating_sub(l.at) > 2500)
-                    .unwrap_or(false);
+                let quiet = s.llm_quiet(crate::state::now_ms());
                 let modes = |m| matches!(m, InterpreterMode::Llm | InterpreterMode::Hybrid | InterpreterMode::Claude);
                 if !quiet || !modes(s.settings.interpreter) {
                     if !modes(s.settings.interpreter) {
@@ -430,15 +462,6 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                 }
                 continue;
             }
-            // The experts hear it at the same time as the interpreter: waiting for
-            // its answer cost seconds per turn.
-            shared.lock().await.start_agents(crate::agents::Event {
-                trigger: crate::agents::Trigger::Conversation,
-                decision: None,
-                agent: None,
-                level: None,
-                said: batch.clone(),
-            });
             // Earlier turns of this session only.
             let from = shared.lock().await.conversation_start();
             context.retain(|x| x.at >= from);
@@ -567,15 +590,32 @@ struct OpsBody {
     ops: Value,
     #[serde(default)]
     source: Option<String>,
+    /// `main` (the shared model), `feature:3`, or `auto` (the default: the
+    /// open feature's proposal on a floor that designs architecture).
+    #[serde(default)]
+    target: Option<String>,
 }
 
-async fn post_ops(State(s): State<Shared>, Json(body): Json<OpsBody>) -> Response {
+/// Model operations. Where they go: the body's `target`, else the
+/// `X-Speculos-Target` header, else the room decides (see [`crate::state::Target`]).
+async fn post_ops(State(s): State<Shared>, headers: axum::http::HeaderMap, Json(body): Json<OpsBody>) -> Response {
     let ops: Vec<Op> = match speculos_core::ops::parse_ops(&body.ops.to_string()) {
         Ok(o) => o,
         Err(e) => return bad(StatusCode::BAD_REQUEST, json!({"error": e})),
     };
+    let asked = body
+        .target
+        .clone()
+        .or_else(|| headers.get("x-speculos-target").and_then(|v| v.to_str().ok()).map(str::to_string))
+        .unwrap_or_default();
+    let Some(target) = crate::state::Target::parse(&asked) else {
+        return bad(
+            StatusCode::BAD_REQUEST,
+            json!({"error": format!("unknown target `{asked}`: main, auto or feature:<n>")}),
+        );
+    };
     let mut s = s.lock().await;
-    match s.apply(&ops, body.source.as_deref().unwrap_or("api")) {
+    match s.apply_to(&ops, body.source.as_deref().unwrap_or("api"), target) {
         Ok(r) => Json(json!(r)).into_response(),
         Err(e) => bad(StatusCode::UNPROCESSABLE_ENTITY, json!(e)),
     }
@@ -636,6 +676,12 @@ struct ViewQuery {
     /// shows what accepting them would change.
     #[serde(default)]
     pending: Option<String>,
+    /// A feature number: the shared model with that feature's proposed
+    /// architecture, every node and edge tagged with `change`. `main`: the
+    /// shared model only. Left out: the room's feature while it designs
+    /// architecture, else the shared model.
+    #[serde(default)]
+    feature: Option<String>,
 }
 
 /// The live model, or the model file at a git revision.
@@ -653,18 +699,47 @@ async fn model_at(s: &Shared, rev: Option<&str>) -> Result<Model, Response> {
 
 async fn get_view(State(s): State<Shared>, Query(q): Query<ViewQuery>) -> Response {
     let live = q.rev.as_deref().is_none_or(str::is_empty);
+    // A feature's proposal on top of the shared model: drawn as a diff against it.
+    let overlay: Option<(Model, Model)> = if live && q.base.as_deref().is_none_or(str::is_empty) {
+        let s = s.lock().await;
+        let n = match q.feature.as_deref().map(str::trim) {
+            Some("main" | "0") => None,
+            Some(f) if !f.is_empty() => match f.parse::<u32>() {
+                Ok(n) => Some(n),
+                Err(_) => return bad(StatusCode::BAD_REQUEST, json!({"error": format!("bad feature `{f}`")})),
+            },
+            _ => s.overlay_target(),
+        };
+        n.map(|n| {
+            let mut m = s.effective(n).0;
+            if q.pending.as_deref() == Some("1") && s.overlay_target() == Some(n) {
+                m = s.preview();
+            }
+            (s.model.clone(), m)
+        })
+    } else {
+        None
+    };
     let model = match model_at(&s, q.rev.as_deref()).await {
+        Ok(_) if overlay.is_some() => overlay.as_ref().map(|(_, m)| m.clone()).unwrap_or_default(),
         Ok(_) if live && q.pending.as_deref() == Some("1") => s.lock().await.preview(),
         Ok(m) => m,
         Err(r) => return r,
     };
     // The code level of a component is drawn on its components view.
     let raw = q.view.clone().unwrap_or_else(|| "landscape".into());
+    // With the component floor skipped, the code level can open on a
+    // container (or a system) that has no components yet.
     let raw = match raw.strip_prefix("code:") {
-        Some(c) => model
-            .element(c)
-            .and_then(|e| e.parent.clone())
-            .map_or(raw.clone(), |p| format!("components:{p}")),
+        Some(c) => {
+            use speculos_core::model::Kind;
+            match model.element(c) {
+                Some(e) if e.kind == Kind::Component => e.parent.clone().map_or("landscape".into(), |p| format!("components:{p}")),
+                Some(e) if e.kind == Kind::Container => format!("components:{}", e.id),
+                Some(e) if e.kind == Kind::System => format!("containers:{}", e.id),
+                _ => "landscape".into(),
+            }
+        }
         None => raw,
     };
     let kind = match ViewKind::parse(&raw) {
@@ -683,6 +758,14 @@ async fn get_view(State(s): State<Shared>, Query(q): Query<ViewQuery>) -> Respon
             v
         })
     };
+    if let Some((old, _)) = &overlay {
+        let new_view = build(&model);
+        let err = new_view.as_ref().err().map(|e| e.to_string());
+        return match speculos_core::diff::merge_views(build(old).ok(), new_view.ok(), old, &model) {
+            Some((v, d)) => Json(speculos_core::overlay::tag(&v, &d)).into_response(),
+            None => bad(StatusCode::NOT_FOUND, json!({"error": err.unwrap_or_default()})),
+        };
+    }
     let Some(base) = q.base.as_deref().filter(|b| !b.is_empty()) else {
         return match build(&model) {
             Ok(v) => Json(json!(v)).into_response(),
@@ -779,6 +862,107 @@ async fn git_diff(State(s): State<Shared>, Query(q): Query<DiffQuery>) -> Respon
     Json(json!(speculos_core::diff::diff(&old, &new))).into_response()
 }
 
+#[derive(Deserialize)]
+struct SinceQuery {
+    /// `gate` (the default: the spec as it last passed its gate), `commit`
+    /// (HEAD) or a git revision.
+    #[serde(default)]
+    since: Option<String>,
+}
+
+fn file_error(e: crate::state::FileError) -> Response {
+    use crate::state::FileError as E;
+    match e {
+        E::NotFound(m) => bad(StatusCode::NOT_FOUND, json!({"error": m})),
+        E::Bad(m) => bad(StatusCode::BAD_REQUEST, json!({"error": m})),
+        E::ReadOnly(m) => bad(StatusCode::FORBIDDEN, json!({"error": m})),
+        E::Conflict { hash, text } => bad(
+            StatusCode::CONFLICT,
+            json!({"error": "the file changed since you opened it", "hash": hash, "text": text}),
+        ),
+        E::Io(m) => bad(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": m})),
+    }
+}
+
+/// One floor's spec against its gate snapshot, the last commit or a revision.
+async fn spec_diff(State(s): State<Shared>, AxPath((number, floor)): AxPath<(u32, String)>, Query(q): Query<SinceQuery>) -> Response {
+    let Ok(level) = serde_json::from_value::<speculos_core::decision::Level>(json!(floor.to_ascii_lowercase())) else {
+        return bad(StatusCode::NOT_FOUND, json!({"error": format!("no floor {floor}")}));
+    };
+    match s.lock().await.spec_diff(number, level, q.since.as_deref().unwrap_or("gate")) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => file_error(e),
+    }
+}
+
+/// One Diff view of a feature: spec lines per floor, the architecture since
+/// the last commit, and the code diff.
+async fn feature_diff(State(s): State<Shared>, AxPath(number): AxPath<u32>, Query(q): Query<SinceQuery>) -> Response {
+    let since = q.since.unwrap_or_else(|| "gate".into());
+    let (specs, repo, decisions, architecture) = {
+        let s = s.lock().await;
+        let specs = match s.spec_diff_summary(number, &since) {
+            Ok(v) => v,
+            Err(e) => return file_error(e),
+        };
+        let ds: Vec<u32> = s.decisions.iter().filter(|d| d.feature == Some(number)).map(|d| d.number).collect();
+        (
+            specs,
+            s.file.parent().map(Path::to_path_buf).unwrap_or_default(),
+            ds,
+            // The shared model against the shared model with the feature's proposal.
+            s.architecture_diff(number),
+        )
+    };
+    let (from, code) = tokio::task::spawn_blocking(move || crate::agents::feature_diff(&repo, Some((number, decisions))))
+        .await
+        .unwrap_or_default();
+    let stat = |p: &str, skip: &str| code.lines().filter(|l| l.starts_with(p) && !l.starts_with(skip)).count();
+    Json(json!({
+        "feature": number,
+        "since": since,
+        "spec": specs,
+        "architecture": architecture,
+        "code": {"from": from, "files": code.lines().filter(|l| l.starts_with("diff --git")).count(), "added": stat("+", "+++"), "removed": stat("-", "---"), "diff": code},
+    }))
+    .into_response()
+}
+
+async fn feature_files(State(s): State<Shared>, AxPath(number): AxPath<u32>) -> Response {
+    match s.lock().await.feature_files(number) {
+        Ok(v) => Json(json!(v)).into_response(),
+        Err(e) => file_error(e),
+    }
+}
+
+async fn get_feature_file(State(s): State<Shared>, AxPath((number, path)): AxPath<(u32, String)>) -> Response {
+    match s.lock().await.read_feature_file(number, &path) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => file_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct FileBody {
+    text: String,
+    /// The `hash` the editor read; a different hash on disk is a 409.
+    #[serde(default)]
+    base: Option<String>,
+    #[serde(default)]
+    by: Option<String>,
+}
+
+async fn put_feature_file(State(s): State<Shared>, AxPath((number, path)): AxPath<(u32, String)>, Json(b): Json<FileBody>) -> Response {
+    match s
+        .lock()
+        .await
+        .write_feature_file(number, &path, &b.text, b.base.as_deref(), b.by.as_deref())
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => file_error(e),
+    }
+}
+
 async fn get_views(State(s): State<Shared>) -> Json<Value> {
     let s = s.lock().await;
     let views: Vec<Value> = view::available_views(&s.model)
@@ -848,7 +1032,7 @@ async fn post_interpret(State(s): State<Shared>, Json(b): Json<InterpretBody>) -
     let ctx = speculos_core::interpret::Context {
         view: view.as_deref().and_then(|v| ViewKind::parse(v).ok()),
     };
-    Json(json!(speculos_core::interpret::interpret(&s.model, &b.text, &ctx)))
+    Json(json!(speculos_core::interpret::interpret(&s.working_model(), &b.text, &ctx)))
 }
 
 #[derive(Deserialize)]
@@ -949,6 +1133,18 @@ async fn track_act(State(s): State<Shared>, AxPath(n): AxPath<u32>, Json(a): Jso
         Err(e) => bad(StatusCode::BAD_REQUEST, json!({"error": e})),
     }
 }
+/// A feature's activity: events, and per floor the laps, speaking time and tokens.
+async fn get_activity(State(s): State<Shared>, AxPath(number): AxPath<u32>) -> Response {
+    match s.lock().await.activity(number) {
+        Some(v) => Json(v).into_response(),
+        None => bad(StatusCode::NOT_FOUND, json!({"error": "unknown feature"})),
+    }
+}
+
+/// The ADRs and the features that break them, as the rules guard last said.
+async fn get_rules(State(s): State<Shared>) -> Json<Value> {
+    Json(s.lock().await.rules_json())
+}
 
 async fn get_agents(State(s): State<Shared>) -> Json<Value> {
     let s = s.lock().await;
@@ -1032,14 +1228,14 @@ async fn get_decisions(State(s): State<Shared>) -> Json<Value> {
     Json(json!(s.lock().await.decisions))
 }
 
-#[derive(Deserialize)]
-struct DecisionBody {
-    status: speculos_core::decision::Status,
-}
-
-/// Moves a decision along, e.g. to `implementing` when an agent starts on it.
-async fn put_decision(State(s): State<Shared>, AxPath(number): AxPath<u32>, Json(b): Json<DecisionBody>) -> Response {
-    match s.lock().await.set_decision_status(number, b.status) {
+/// Edits a decision; every field is optional:
+/// `{status?, title?, scope?: "feature"|"architecture", context?, decision?,
+/// contract?, consequences?, body?, by?, why?}`. `context`, `decision`,
+/// `contract` and `consequences` set those `## ` sections of the body (an
+/// empty string drops one); `body` replaces the whole Markdown after the title.
+/// A status change moves the decision along, e.g. to `implementing`.
+async fn put_decision(State(s): State<Shared>, AxPath(number): AxPath<u32>, Json(b): Json<crate::state::DecisionEdit>) -> Response {
+    match s.lock().await.edit_decision(number, b) {
         Ok(()) => Json(json!({"ok": true})).into_response(),
         Err(e) => bad(StatusCode::NOT_FOUND, json!({"error": e})),
     }
@@ -1104,6 +1300,14 @@ async fn client(socket: WebSocket, shared: Shared) {
                 if v["type"] == "view" {
                     if let Some(view) = v["view"].as_str() {
                         shared.lock().await.set_view(view);
+                    }
+                }
+                // Someone talked over the moderator: stop streaming its voice.
+                if v["type"] == "tts.interrupted" {
+                    let id = v["id"].as_u64().unwrap_or(0);
+                    eprintln!("tts: {id}: interrupted by a browser (barge-in)");
+                    if let Some(tts) = &shared.lock().await.tts {
+                        tts.interrupt(id);
                     }
                 }
             }

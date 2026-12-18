@@ -182,6 +182,19 @@ pub fn save(path: &Path, model: &Model) -> Result<String> {
     Ok(joined(&files))
 }
 
+/// The text `model` would be saved as, without writing it: the YAML, or the
+/// folder's LikeC4 files after the update, joined with a `--- path` line each.
+pub fn render(path: &Path, model: &Model) -> Result<String> {
+    if !is_folder(path) {
+        return Ok(format::to_yaml(model));
+    }
+    let mut files = read_folder(path)?;
+    let changes = likec4::write(model, &files).with_context(|| format!("cannot render {}", path.display()))?;
+    likec4::apply(&mut files, changes);
+    files.retain(|(p, _)| p != likec4::CONFIG);
+    Ok(joined(&files))
+}
+
 fn write_atomic(path: &Path, text: &str) -> Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");

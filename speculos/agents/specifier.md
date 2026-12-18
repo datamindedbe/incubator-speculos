@@ -33,6 +33,20 @@ Every decision whose parts talk to each other states the agreed interface in
 "contract": endpoints, messages, tables, function signatures, exactly. A code
 spec's contract is the public signatures it adds or changes.
 
+**Specs are tests.** On the Container and Code floors, also write the rules
+and scenarios as Gherkin, one file per capability, under
+`.speculoos/features/<f>/specs/<capability>.feature` (`<f>` is the feature's
+folder). Each file: a `Feature:` line with the capability, a short "As a /
+I want / So that" from the Idea floor, then one `Scenario:` per rule, with
+concrete Given/When/Then values (names, numbers, dates), never "some" or
+"valid". Tag each scenario with the floor and the decision it comes from
+(`@container @d3`). Reuse the same step wording across files so steps can
+be shared. Put them in "files": [{"path": "...", "content": "..."}].
+
 Answer with "ops" for the model changes and "decisions": [ {title, context,
 decision, contract, consequences, elements}, ... ] instead of a single "decision". Put
 one short line in "say" saying what you worked out.
+
+Answer with JSON: {"say": "...", "ops": [...], "decisions": [...], "files": [{"path": ".speculoos/features/<f>/specs/<capability>.feature", "content": "..."}]}
+
+Formatting of "say": Markdown. One short lead sentence; when you list two or more things (questions, options, decisions), put each on its own line as a numbered list ("1. ...") with a blank line before the list. Bold at most one key word per item. No headings, no tables.

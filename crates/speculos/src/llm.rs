@@ -92,7 +92,7 @@ pub struct Answer {
 const OPENROUTER: &str = "https://openrouter.ai/api/v1/chat/completions";
 
 /// Model used on OpenRouter unless `--llm-model` says otherwise.
-pub const OPENROUTER_MODEL: &str = "anthropic/claude-sonnet-5.5";
+pub const OPENROUTER_MODEL: &str = "anthropic/claude-haiku-5.5";
 
 /// Where the interpreter's language model runs.
 #[derive(Clone)]
@@ -188,6 +188,35 @@ fn decisions(content: &str, pending: &[(u64, Vec<String>)]) -> Vec<(u64, bool)> 
         .collect()
 }
 
+/// Tokens one or more model calls used: what was read and what was written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Usage {
+    pub prompt: u64,
+    pub completion: u64,
+}
+
+impl Usage {
+    pub fn total(self) -> u64 {
+        self.prompt + self.completion
+    }
+
+    pub fn add(&mut self, other: Usage) {
+        self.prompt += other.prompt;
+        self.completion += other.completion;
+    }
+
+    /// From an OpenAI-style `usage` object (`prompt_tokens`, `completion_tokens`),
+    /// Ollama's counts (`prompt_eval_count`, `eval_count`) or Claude Code's
+    /// (`input_tokens`, `output_tokens`); zero when there is none.
+    pub fn of(v: &serde_json::Value) -> Usage {
+        let n = |keys: &[&str]| keys.iter().find_map(|k| v[*k].as_u64()).unwrap_or(0);
+        Usage {
+            prompt: n(&["prompt_tokens", "prompt_eval_count", "input_tokens"]),
+            completion: n(&["completion_tokens", "eval_count", "output_tokens"]),
+        }
+    }
+}
+
 /// One chat completion that answers with a JSON object.
 ///
 /// # Errors
@@ -195,13 +224,22 @@ fn decisions(content: &str, pending: &[(u64, Vec<String>)]) -> Vec<(u64, bool)> 
 /// Fails when the backend cannot be reached or does not answer with a message.
 /// One answer of at most `max_tokens`: a cap keeps a runaway answer from taking minutes.
 pub async fn complete(backend: &Backend, system: &str, user: &str, max_tokens: u32) -> Result<String> {
+    Ok(complete_usage(backend, system, user, max_tokens).await?.0)
+}
+
+/// Like [`complete`], with the tokens the call used.
+///
+/// # Errors
+///
+/// As [`complete`].
+pub async fn complete_usage(backend: &Backend, system: &str, user: &str, max_tokens: u32) -> Result<(String, Usage)> {
     match backend {
         Backend::Ollama { url, model } => ollama(url, model, system, user).await,
         Backend::OpenRouter { key, model } => openrouter(key, model, system, user, max_tokens).await,
     }
 }
 
-async fn openrouter(key: &str, model_name: &str, system: &str, user: &str, max_tokens: u32) -> Result<String> {
+async fn openrouter(key: &str, model_name: &str, system: &str, user: &str, max_tokens: u32) -> Result<(String, Usage)> {
     let body = json!({
         "model": model_name,
         "temperature": 0,
@@ -234,15 +272,16 @@ async fn openrouter(key: &str, model_name: &str, system: &str, user: &str, max_t
         .as_str()
         .ok_or_else(|| anyhow!("unexpected OpenRouter response"))?;
     // Some models wrap JSON in a code fence despite response_format.
-    Ok(content
+    let text = content
         .trim()
         .trim_start_matches("```json")
         .trim_start_matches("```")
         .trim_end_matches("```")
-        .to_string())
+        .to_string();
+    Ok((text, Usage::of(&resp["usage"])))
 }
 
-async fn ollama(url: &str, model_name: &str, system: &str, user: &str) -> Result<String> {
+async fn ollama(url: &str, model_name: &str, system: &str, user: &str) -> Result<(String, Usage)> {
     let body = json!({
         "model": model_name,
         "stream": false,
@@ -263,7 +302,7 @@ async fn ollama(url: &str, model_name: &str, system: &str, user: &str) -> Result
     let content = resp["message"]["content"]
         .as_str()
         .ok_or_else(|| anyhow!("unexpected Ollama response"))?;
-    Ok(content.to_string())
+    Ok((content.to_string(), Usage::of(&resp)))
 }
 
 /// Parse the model's answer and keep only operations that apply cleanly, in order.
@@ -321,5 +360,15 @@ mod tests {
         );
         assert_eq!(out.len(), 2);
         assert!(validate(&m, "not json").is_empty());
+    }
+
+    #[test]
+    fn usage_reads_openrouter_ollama_and_claude_counts() {
+        let u = Usage::of(&json!({"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280}));
+        assert_eq!((u.prompt, u.completion, u.total()), (1200, 80, 1280));
+        let mut sum = Usage::of(&json!({"prompt_eval_count": 10, "eval_count": 5}));
+        sum.add(Usage::of(&json!({"input_tokens": 1, "output_tokens": 2})));
+        assert_eq!(sum, Usage { prompt: 11, completion: 7 });
+        assert_eq!(Usage::of(&serde_json::Value::Null), Usage::default());
     }
 }

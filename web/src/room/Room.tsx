@@ -94,7 +94,7 @@ export function Room({ track: wanted, stage: shown }: { track: number; stage?: T
   return (
     <div className="rm">
       <header className="rm-top">
-        <a className="rm-back" href="#/" title="Back to the model">
+        <a className="rm-back" href="#/" title="Back to Home">
           speculOS
         </a>
         <span
