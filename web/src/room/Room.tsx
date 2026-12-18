@@ -109,6 +109,7 @@ export function Room({ track: wanted, stage: asked }: { track: number; stage?: T
     <div className="rm">
       <header className="rm-top">
         <a className="rm-back" href="#/" title="Back to Home">
+          <img src="/favicon.svg" alt="" width={20} height={20} />
           speculOS
         </a>
         <span

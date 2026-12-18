@@ -8,7 +8,7 @@
   font-size: var(--text-m);
 }
 .rm-top { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.rm-back { color: var(--muted); font-weight: 600; text-decoration: none; }
+.rm-back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; text-decoration: none; }
 .rm-track { font: inherit; font-weight: 600; background: none; border: 0; color: var(--text); cursor: pointer; padding: 4px 6px; border-radius: var(--radius-s); }
 .rm-track:hover { background: var(--surface-hover); }
 .rm-key { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }

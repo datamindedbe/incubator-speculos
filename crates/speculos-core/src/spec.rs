@@ -573,6 +573,31 @@ impl Check {
     }
 }
 
+/// Whether `text` is one sentence: no full stop inside it, and short.
+fn one_sentence(text: &str) -> bool {
+    let t = text.trim().trim_end_matches('.');
+    !t.contains(". ") && !t.contains(".\n") && t.len() <= 240
+}
+
+/// What is wrong with the form of a spec's why (on every floor) and, below
+/// the Idea floor, of its requirements: one sentence each, one rule each.
+pub fn form_errors(level: Level, s: &Report) -> Vec<String> {
+    let mut out = vec![];
+    if !s.why.trim().is_empty() && !one_sentence(&s.why) {
+        out.push("write the why as one sentence".to_string());
+    }
+    if level != Level::Idea {
+        for r in &s.requirements {
+            if !one_sentence(&r.text) {
+                out.push(format!("{}: one sentence per requirement", r.id));
+            } else if r.text.to_lowercase().matches(" must ").count() > 1 {
+                out.push(format!("{}: one rule per requirement, split it", r.id));
+            }
+        }
+    }
+    out
+}
+
 /// Whether a feature may leave a floor.
 ///
 /// Every role must be filled and no decision of the floor may still be
@@ -608,6 +633,10 @@ pub fn gate(level: Level, specs: &[Report], crew: &Crew, open_decisions: usize) 
             }
         } else if !s.errors.is_empty() {
             wrong.push(format!("{}: {}", s.id, s.errors.join("; ")));
+        }
+        let form = form_errors(level, s);
+        if !form.is_empty() {
+            wrong.push(format!("{}: {}", s.id, form.join("; ")));
         }
     }
     if specs.is_empty() {
@@ -684,4 +713,20 @@ mod tests {
         assert_eq!(Spec::parse(&s.render()).unwrap(), s);
         assert_eq!(s.requirements[0].text, "It must fit on a page.");
     }
+
+    #[test]
+    fn the_why_and_each_requirement_are_one_sentence_and_one_rule() {
+        let req = |id: &str, text: &str| Tested { id: id.into(), text: text.into(), outcome: Outcome::NotRun, scenarios: vec![] };
+        let mut r = Report { id: "digest".into(), title: "Digest".into(), owner: "Sofie".into(), why: "Leads miss updates.".into(), errors: vec![], requirements: vec![req("R1", "A lead must get one digest a week.")] };
+        assert!(form_errors(Level::Domain, &r).is_empty());
+        r.why = "Leads miss updates. They ask in Slack.".into();
+        r.requirements.push(req("R2", "A digest must list changes and must link to them."));
+        r.requirements.push(req("R3", "A digest must be short. It must load fast."));
+        assert_eq!(form_errors(Level::Idea, &r), vec!["write the why as one sentence"]);
+        assert_eq!(
+            form_errors(Level::Domain, &r),
+            vec!["write the why as one sentence", "R2: one rule per requirement, split it", "R3: one sentence per requirement"]
+        );
+    }
+
 }

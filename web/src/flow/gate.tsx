@@ -30,7 +30,8 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
             </button>
           )}
         </div>
-        <h3>{green ? 'Ready to ride down' : 'Not ready yet'}</h3>
+        <h3>{green ? (next ? 'Ready to ride down' : 'Ready to complete') : 'Not ready yet'}</h3>
+        {!next && <p className="fw-muted">This is the last floor: nothing is below it. Passing its gate completes the feature.</p>}
         <div className="fw-gprog">
           <span>
             {ok} of {fl.gate.length} ready
@@ -60,7 +61,6 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
             ))}
           </div>
         </details>
-        {!isRoom && <div className="fw-banner calm fw-mt">The room works on another feature. Open this one in the room first.</div>}
         {override && (
           <form
             className="fw-ovr"
@@ -69,9 +69,9 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
               if (reason.trim()) ride(reason.trim());
             }}
           >
-            <input className="fw-input" autoFocus placeholder="Why go down anyway? It is kept with the feature." value={reason} onChange={(e) => setReason(e.target.value)} />
+            <input className="fw-input" autoFocus placeholder={next ? 'Why go down anyway? It is kept with the feature.' : 'Why complete it anyway? It is kept with the feature.'} value={reason} onChange={(e) => setReason(e.target.value)} />
             <button className="fw-btn" disabled={!reason.trim() || !isRoom}>
-              Go down anyway
+              {next ? 'Go down anyway' : 'Complete anyway'}
             </button>
           </form>
         )}
@@ -90,9 +90,14 @@ export function GateSheet({ f, fl, floors, isRoom, onClose, onDiff }: { f: Featu
               Approve and ride down ↓
             </button>
           ) : (
-            <button className="fw-btn fw-primary" disabled={!green || !isRoom} onClick={() => api.act({ do: 'implement' }).then(onClose, report)}>
-              Approve and build
-            </button>
+            <>
+              <button className="fw-btn" disabled={!green || !isRoom} onClick={() => api.act({ do: 'implement' }).then(onClose, report)} title="Let the Implementer build what the specs say">
+                Build with the Implementer
+              </button>
+              <button className="fw-btn fw-primary" disabled={!green || !isRoom} onClick={() => ride()}>
+                Complete the feature ✓
+              </button>
+            </>
           )}
         </div>
       </div>

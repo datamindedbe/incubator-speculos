@@ -341,6 +341,11 @@ pub enum Action {
         #[serde(default, alias = "override")]
         override_reason: Option<String>,
     },
+    /// Mark the feature complete: on its last floor, with the gate green (or overridden with a reason).
+    Complete {
+        #[serde(default, alias = "override")]
+        override_reason: Option<String>,
+    },
     /// Make a decision an ADR (`scope: architecture`): a house rule for every feature.
     Promote {
         #[serde(alias = "decision")]
@@ -366,6 +371,9 @@ pub enum Action {
         /// Replaces the recommendations when given; an empty list clears them.
         #[serde(default)]
         recommendations: Option<Vec<Recommendation>>,
+        /// Replaces the proposed artifacts when given: screenshots, videos or GIFs that would show this floor's change.
+        #[serde(default)]
+        artifacts: Option<Vec<ProposedArtifact>>,
         #[serde(default)]
         level: Option<Level>,
     },
@@ -604,6 +612,26 @@ pub struct Focus {
     pub topic: String,
     pub summary: String,
     pub recommendations: Vec<Recommendation>,
+    /// Artifacts the moderator proposes for this floor; one with a source is made.
+    #[serde(default)]
+    pub artifacts: Vec<ProposedArtifact>,
+}
+
+/// An artifact that would show a floor's change: what to make, and, once made, where it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProposedArtifact {
+    /// screenshot, video or gif.
+    pub kind: String,
+    pub title: String,
+    /// The element it shows, when one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Why it helps people review this floor.
+    #[serde(default)]
+    pub why: String,
+    /// A file in the repository or a URL, once someone made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// A recommendation from a person, a cat or an agent.
@@ -1975,6 +2003,7 @@ impl Session {
                 topic,
                 summary,
                 recommendations,
+                artifacts,
                 level,
             } => {
                 let l = level.or(self.level()).ok_or("no feature is open")?;
@@ -1989,11 +2018,19 @@ impl Session {
                 if let Some(r) = recommendations {
                     focus.recommendations = r;
                 }
+                if let Some(a) = artifacts {
+                    focus.artifacts = a;
+                }
                 self.save_room(f);
                 self.broadcast_features();
             }
             Action::Demote { number, by } => self.set_scope(number, Scope::Feature, None, by.as_deref())?,
+            Action::Complete { override_reason } => self.complete(override_reason)?,
             Action::Gate { override_reason } => {
+                // Nothing is below the last floor: passing its gate completes the feature.
+                if self.level().is_some_and(|l| self.is_last_floor(l)) {
+                    return self.complete(override_reason);
+                }
                 self.act(Action::Down {
                     into: None,
                     reason: override_reason,
@@ -2139,6 +2176,36 @@ impl Session {
     }
 
     /// Whether features stop at a floor (the `floors` setting); every floor when the list is empty.
+    /// Whether no floor features stop at lies below this one.
+    pub fn is_last_floor(&self, level: Level) -> bool {
+        !Level::ALL.into_iter().any(|l| l > level && self.floor_on(l))
+    }
+
+    /// Marks the feature complete: on its last floor, when the gate is green or overridden with a reason.
+    fn complete(&mut self, override_reason: Option<String>) -> Result<(), String> {
+        let mut f = self.feature().cloned().ok_or("no feature is open")?;
+        if f.status == feature::Status::Done {
+            return Err(format!("feature {:04} is already complete", f.number));
+        }
+        if !self.is_last_floor(f.level) {
+            return Err(format!("the feature is on the {} floor; it completes on the last floor", f.level.name()));
+        }
+        let reason = override_reason.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+        let open: Vec<String> = self.gate_of(&f, f.level).into_iter().filter(|c| !c.ok).map(|c| c.what).collect();
+        if !open.is_empty() && reason.is_none() {
+            return Err(format!("the gate is not green yet: {}", open.join("; ")));
+        }
+        f.status = feature::Status::Done;
+        let (number, title) = (f.number, f.title.clone());
+        self.log_event(&f, "complete", json!({"override": reason}));
+        self.save_feature(f);
+        self.say(&format!(
+            "Feature {number:04} is complete: {title}.{}",
+            reason.map(|r| format!(" Gate overridden: {r}")).unwrap_or_default()
+        ));
+        Ok(())
+    }
+
     pub fn floor_on(&self, level: Level) -> bool {
         self.settings.floors.is_empty() || self.settings.floors.contains(&level)
     }
@@ -2400,6 +2467,11 @@ impl Session {
             level.name(),
             self.shared_view.as_deref().unwrap_or("landscape")
         );
+        out += "Spec form: the why is one sentence; each requirement is one sentence with one \"must\" (one rule); each scenario is Given, When, Then.\n";
+        let open: Vec<String> = self.gate_of(f, level).into_iter().filter(|c| !c.ok).map(|c| if c.needed.is_empty() { c.what } else { c.needed }).collect();
+        if !open.is_empty() {
+            out += &format!("The gate still needs: {}\n", open.join("; "));
+        }
         let who = f.at(level);
         if !who.is_empty() {
             out += &format!("Taking part at this level: {}\n", who.join(", "));
@@ -3380,6 +3452,22 @@ mod tests {
         assert_eq!(s.level(), Some(Level::Idea));
         assert!(s.send_back.is_none());
         assert!(s.act(Action::ConfirmSendBack { floor: None }).is_err());
+    }
+
+    #[test]
+    fn a_feature_completes_on_its_last_floor() {
+        let (_d, mut s) = session();
+        s.act(Action::Feature { title: "Digest".into(), why: "leads want one overview".into(), what: None, issue: None }).unwrap();
+        assert!(s.act(Action::Complete { override_reason: None }).unwrap_err().contains("completes on the last floor"));
+        // A team that stops at the first floor: it is also the last.
+        s.settings.floors = vec![Level::Idea];
+        assert!(s.is_last_floor(Level::Idea));
+        assert!(s.act(Action::Complete { override_reason: None }).unwrap_err().starts_with("the gate is not green yet"));
+        // Passing the gate of the last floor completes it, here with a reason.
+        s.act(Action::Gate { override_reason: Some("demo".into()) }).unwrap();
+        assert_eq!(s.features[0].status, feature::Status::Done);
+        assert!(s.transcript.last().unwrap().text.starts_with("Feature 0001 is complete: Digest."));
+        assert!(s.act(Action::Complete { override_reason: Some("again".into()) }).is_err());
     }
 
     #[test]

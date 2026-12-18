@@ -29,6 +29,7 @@ export function SpecView({ spec, feature }: { spec: SpecReport; feature?: number
   return (
     <div className="fw-spec">
       <h1>{spec.title || spec.id}</h1>
+      {feature !== undefined && <p className="fw-form">Each requirement: one sentence with one "must". Each scenario: Given, When, Then.</p>}
       <ul className="fw-reqs" aria-label="Requirements">
         {spec.requirements.map((r) => (
           <li key={r.id}>

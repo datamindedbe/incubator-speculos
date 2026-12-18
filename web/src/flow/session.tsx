@@ -602,12 +602,12 @@ function GateCard({ f, level, floors, isRoom, onOpen }: { f: Feature; level: Lev
   const done = floorInfo(f, level)?.gate.filter((x) => x.ok) ?? [];
   return (
     <div className="fw-card fw-box">
-      <div className="fw-label">To move on to {next ? FLOOR_NAME[next] : 'done'}</div>
+      <div className="fw-label">{next ? `To move on to ${FLOOR_NAME[next]}` : 'To complete the feature'}</div>
       <div className="fw-gaterow">
         <Ring ok={g.ok} of={g.of} />
         <div className="fw-xx">
-          {g.green ? <b className="fw-oktext">Ready to ride down</b> : <b>{g.missing.length} left</b>}
-          <div className="fw-muted">{g.green ? 'Approve to send the spec down' : `${g.ok} done`}</div>
+          {g.green ? <b className="fw-oktext">{next ? 'Ready to ride down' : 'Ready to complete'}</b> : <b>{g.missing.length} left</b>}
+          <div className="fw-muted">{g.green ? (next ? 'Approve to send the spec down' : 'The last floor: approve to complete the feature') : `${g.ok} done`}</div>
         </div>
       </div>
       {g.missing.length > 0 && (
@@ -634,7 +634,7 @@ function GateCard({ f, level, floors, isRoom, onOpen }: { f: Feature; level: Lev
       <div className="fw-gateacts">
         {g.green ? (
           <button className="fw-btn fw-primary" onClick={onOpen} disabled={!isRoom}>
-            Ride down to {next ? FLOOR_NAME[next] : 'done'}
+            {next ? `Ride down to ${FLOOR_NAME[next]}` : 'Complete the feature'}
           </button>
         ) : (
           <button className="fw-quietlink" onClick={onOpen}>
@@ -690,16 +690,63 @@ function NeedItem({ f, what, needed, level, disabled }: { f: Feature; what: stri
 }
 
 /** The artifacts of this feature's track on this floor: screenshots, videos, ERD and code diffs, by C4 node. */
+/** A screenshot, video or GIF where the browser can show it; else its path. */
+function Media({ kind, source, title }: { kind: string; source: string; title: string }) {
+  const shown = /^(https?:|\/|data:)/.test(source);
+  if (shown && (kind === 'video' || /\.(mp4|webm|mov)$/i.test(source))) return <video className="fw-media" src={source} controls muted loop playsInline />;
+  if (shown && (['screenshot', 'gif'].includes(kind) || /\.(png|jpe?g|gif|webp|svg)$/i.test(source))) return <img className="fw-media" src={source} alt={title} />;
+  return <code className="fw-small" style={{ wordBreak: 'break-all' }}>{source}</code>;
+}
+
+/** The floor's artifacts: what the moderator proposes to make (screenshots, videos, GIFs), and what was made. */
 function ArtifactsCard({ f, level, live }: { f: Feature; level: Level; live: Live }) {
   const t = live.tracks.find((t) => t.feature === f.number);
-  if (!t || !(TRACK_LEVELS as string[]).includes(level)) return null;
-  const arts = t.artifacts.filter((a) => a.level === level);
+  const proposed = floorInfo(f, level)?.focus?.artifacts ?? [];
+  const arts = t && (TRACK_LEVELS as string[]).includes(level) ? t.artifacts.filter((a) => a.level === level) : [];
+  const [adding, setAdding] = useState<number | null>(null);
+  const [src, setSrc] = useState('');
   const name = (id: string) => live.model?.elements.find((e) => e.id === id)?.name ?? id;
+  const attach = (i: number) =>
+    api
+      .act({ do: 'focus', level, artifacts: proposed.map((a, k) => (k === i ? { ...a, source: src.trim() } : a)) })
+      .then(() => (setAdding(null), setSrc('')), report);
+  if (!proposed.length && !arts.length && !t) return null;
   return (
     <div className="fw-card fw-box">
       <div className="fw-label">Artifacts</div>
-      {!arts.length && <p className="fw-muted">None on this floor yet.</p>}
+      {!proposed.length && !arts.length && <p className="fw-muted">None on this floor yet. The moderator proposes screenshots, videos or GIFs that show the change.</p>}
       <ul className="fw-decs">
+        {proposed.map((a, i) => (
+          <li key={`p${i}`}>
+            <span className="fw-drlabel">{a.kind}</span>
+            <div className="fw-xx">
+              <b>{a.title}</b>
+              <div className="fw-muted fw-small">
+                {a.source ? 'made' : 'proposed by the moderator'}
+                {a.node ? ` · on ${name(a.node)}` : ''}
+                {a.why ? ` · ${a.why}` : ''}
+              </div>
+              {a.source ? (
+                <Media kind={a.kind} source={a.source} title={a.title} />
+              ) : adding === i ? (
+                <form
+                  className="fw-fill"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (src.trim()) attach(i);
+                  }}
+                >
+                  <input className="fw-input" autoFocus placeholder="A link, or a file in the repository" value={src} onChange={(e) => setSrc(e.target.value)} />
+                  <button className="fw-btn fw-primary">Add</button>
+                </form>
+              ) : (
+                <button className="fw-btn fw-small" onClick={() => (setAdding(i), setSrc(''))}>
+                  Add the {a.kind}
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
         {[...arts].reverse().map((a) => (
           <li key={a.number}>
             <span className="fw-drlabel">{a.kind.replace('-', ' ')}</span>
@@ -709,18 +756,16 @@ function ArtifactsCard({ f, level, live }: { f: Feature; level: Level; live: Liv
                 on {name(a.node)} · {a.by}
                 {a.unblocks ? ` · for DR-${a.unblocks}` : ''}
               </div>
-              {a.kind === 'screenshot' && /^(https?:|\/|data:)/.test(a.source) ? (
-                <img src={a.source} alt={a.title} style={{ maxWidth: '100%', borderRadius: 6, marginTop: 4 }} />
-              ) : (
-                <code className="fw-small" style={{ wordBreak: 'break-all' }}>{a.source}</code>
-              )}
+              <Media kind={a.kind} source={a.source} title={a.title} />
             </div>
           </li>
         ))}
       </ul>
-      <a className="fw-link" href={`#/room/${t.number}/${level}`}>
-        Open in the room
-      </a>
+      {t && (TRACK_LEVELS as string[]).includes(level) && (
+        <a className="fw-link" href={`#/room/${t.number}/${level}`}>
+          Open in the room
+        </a>
+      )}
     </div>
   );
 }
