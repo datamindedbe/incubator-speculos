@@ -185,7 +185,8 @@ pub fn lint(model: &Model) -> Vec<Issue> {
 
 /// Does `text` contain `word` as a whole word (case-insensitive)?
 pub fn contains_word(text: &str, word: &str) -> bool {
-    let t = text.to_lowercase();
+    // Code in backticks is not prose: `--ignore-scripts` does not use the word "script".
+    let t = text.split('`').step_by(2).collect::<Vec<_>>().join(" ").to_lowercase();
     let w = word.trim().to_lowercase();
     if w.is_empty() {
         return false;
@@ -455,6 +456,8 @@ mod tests {
         assert!(contains_word("Draws nodes and arrows", "node"));
         assert!(contains_word("A Node.", "node"));
         assert!(!contains_word("nodejs", "node"));
+        assert!(!contains_word("Limited to `npm ci --ignore-scripts` and `jj`", "script"));
+        assert!(contains_word("Runs `npm ci`, then a script", "script"));
     }
 
     #[test]

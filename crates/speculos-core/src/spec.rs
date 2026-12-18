@@ -1,14 +1,32 @@
-//! Specs: what each floor hands to the floor below it.
+//! Specs: what a capability must do, and whether the code does it.
 //!
-//! A feature rides down six floors (Idea, Domain, Context, Container,
-//! Component, Code). On every floor its crew fills that floor's spec: a
-//! Markdown file with fixed sections, stored next to the feature as
-//! `features/0007-ping-owners/03-context.md`. The floor's template says which
-//! sections there are, which must be filled before the feature may leave the
-//! floor, and which roles the floor needs.
+//! A spec is a folder named after its id, with `spec.yaml` (checked against
+//! `spec.schema.json`) and `scenarios.feature` (Gherkin, where the tag `@R1`
+//! links a scenario to requirement R1). The specs of the product are in
+//! `speculos/specs/`; an open feature keeps its drafts in its own folder until
+//! it ships. A feature takes its specs down the floors: each floor's gate
+//! checks what must be in them by then.
+//!
+//! A test runner runs the scenarios and writes Cucumber JSON; [`Report`]
+//! compares that file with the spec.
+
+// Rust guideline compliant 2026-07-18
 
 use crate::decision::Level;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+/// The file with a spec's id, title, owner, why and requirements.
+pub const SPEC_FILE: &str = "spec.yaml";
+/// The file with a spec's Gherkin scenarios.
+pub const SCENARIOS_FILE: &str = "scenarios.feature";
+
+static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    let schema = serde_json::from_str(include_str!("spec.schema.json")).expect("the schema in this crate is JSON");
+    jsonschema::validator_for(&schema).expect("the schema in this crate is valid")
+});
 
 /// A role a floor needs, and who fills it when nobody chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,15 +36,10 @@ pub struct Role {
     pub default: &'static str,
 }
 
-/// What a floor looks like: its spec and its crew.
+/// The crew a floor needs.
 #[derive(Debug, Clone, Copy)]
 pub struct Template {
     pub level: Level,
-    /// The name of the spec this floor hands down.
-    pub spec: &'static str,
-    pub sections: &'static [&'static str],
-    /// Sections that must have at least one item before the feature leaves.
-    pub required: &'static [&'static str],
     /// Roles that must be filled, by a person, a proxy or an agent.
     pub roles: &'static [Role],
 }
@@ -44,9 +57,6 @@ const FACILITATOR: Role = Role {
 const TEMPLATES: [Template; 6] = [
     Template {
         level: Level::Idea,
-        spec: "Brief",
-        sections: &["Problem", "Outcome", "Out of scope", "Issues"],
-        required: &["Problem", "Outcome"],
         roles: &[
             OWNER,
             Role {
@@ -58,9 +68,6 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Domain,
-        spec: "Rules and scenarios",
-        sections: &["Terms", "Rules", "Scenarios", "Open questions"],
-        required: &["Rules", "Scenarios"],
         roles: &[
             Role {
                 name: "Domain expert",
@@ -71,9 +78,6 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Context,
-        spec: "System context change",
-        sections: &["Systems and people", "Relations", "Contracts"],
-        required: &["Systems and people"],
         roles: &[
             Role {
                 name: "Architect",
@@ -84,9 +88,6 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Container,
-        spec: "Container change",
-        sections: &["Containers", "APIs", "Data stores", "Qualities"],
-        required: &["Containers"],
         roles: &[
             Role {
                 name: "Architect",
@@ -101,9 +102,6 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Component,
-        spec: "Interfaces and types",
-        sections: &["Interfaces", "New types", "Tests"],
-        required: &["Tests"],
         roles: &[
             Role {
                 name: "Specifier",
@@ -114,9 +112,6 @@ const TEMPLATES: [Template; 6] = [
     },
     Template {
         level: Level::Code,
-        spec: "Pull request",
-        sections: &["Changes", "Evidence"],
-        required: &["Changes", "Evidence"],
         roles: &[
             Role {
                 name: "Implementer",
@@ -157,260 +152,408 @@ pub fn default_crew(level: Level, owner: Option<&str>) -> Crew {
         .collect()
 }
 
-/// A floor's spec as written so far.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// What a capability must do, as `spec.yaml` holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Spec {
-    pub level: Level,
-    /// Sections in the template's order, then any others people added.
-    pub sections: Vec<(String, Vec<String>)>,
+    /// The name of the spec's folder.
+    pub id: String,
+    pub title: String,
+    pub owner: String,
+    pub why: String,
+    pub requirements: Vec<Requirement>,
+}
+
+/// One thing a capability must do.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Requirement {
+    /// `R1`, `R2`: the tag its scenarios carry.
+    pub id: String,
+    pub text: String,
 }
 
 impl Spec {
-    /// An empty spec with the floor's sections.
-    pub fn new(level: Level) -> Spec {
-        Spec {
-            level,
-            sections: template(level).sections.iter().map(|s| (s.to_string(), vec![])).collect(),
+    /// Reads `spec.yaml`, also when it is not complete yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the text is not YAML or a field has the wrong type.
+    pub fn parse(yaml: &str) -> Result<Spec, String> {
+        serde_yaml::from_str(yaml).map_err(|e| format!("{SPEC_FILE}: {e}"))
+    }
+
+    /// The spec as `spec.yaml`.
+    pub fn render(&self) -> String {
+        serde_yaml::to_string(self).expect("strings and lists always fit in YAML")
+    }
+
+    /// Adds a requirement, or rewrites the one with this id; returns its id.
+    /// A requirement that is there already is not added again.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the spec has no requirement with the id that was given.
+    pub fn require(&mut self, id: Option<&str>, text: &str) -> Result<String, String> {
+        let text = text.trim().to_string();
+        if let Some(id) = id {
+            let r = self
+                .requirements
+                .iter_mut()
+                .find(|r| r.id == id)
+                .ok_or_else(|| format!("no requirement {id}"))?;
+            r.text = text;
+            return Ok(id.to_string());
         }
-    }
-
-    /// `01-idea.md` … `06-code.md`.
-    pub fn file_name(level: Level) -> String {
-        let n = Level::ALL.iter().position(|l| *l == level).unwrap_or(0) + 1;
-        format!("{n:02}-{}.md", level.name())
-    }
-
-    pub fn items(&self, section: &str) -> &[String] {
-        self.sections
+        if let Some(r) = self.requirements.iter().find(|r| r.text == text) {
+            return Ok(r.id.clone());
+        }
+        let last = self
+            .requirements
             .iter()
-            .find(|(s, _)| s.eq_ignore_ascii_case(section))
-            .map_or(&[], |(_, i)| i.as_slice())
+            .filter_map(|r| r.id.strip_prefix('R')?.parse::<u32>().ok())
+            .max();
+        let id = format!("R{}", last.unwrap_or(0) + 1);
+        self.requirements.push(Requirement { id: id.clone(), text });
+        Ok(id)
     }
+}
 
-    /// Adds an item to a section, making the section when it is new.
-    pub fn add(&mut self, section: &str, item: &str) {
-        let item = item.trim().trim_start_matches("- ").to_string();
-        if item.is_empty() {
-            return;
+/// The text of a new `scenarios.feature`.
+pub fn new_scenarios(title: &str) -> String {
+    format!("Feature: {}\n", title.trim())
+}
+
+/// The Gherkin `text` with one scenario more, tagged with its requirement.
+///
+/// # Errors
+///
+/// Fails when the result is not Gherkin, the name is taken, or a step has no
+/// `Given`, `When` or `Then`.
+pub fn add_scenario(text: &str, requirement: &str, name: &str, steps: &[String]) -> Result<String, String> {
+    // Line breaks would let a step add lines of its own.
+    let line = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = format!("{}\n\n  @{requirement}\n  Scenario: {}\n", text.trim_end(), line(name));
+    for s in steps {
+        out += &format!("    {}\n", line(s));
+    }
+    // A line without a keyword is a description to Gherkin, not an error.
+    let all = read_scenarios(&out)?;
+    if all.iter().filter(|s| s.name == line(name)).count() > 1 {
+        return Err(format!("there is a scenario \"{}\" already", line(name)));
+    }
+    match all.last() {
+        Some(last) if last.steps.len() == steps.len() => Ok(out),
+        _ => Err(format!("start every step of \"{}\" with Given, When, Then, And or But", line(name))),
+    }
+}
+
+/// A spec's two files as they are on disk; empty when a file is missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Files {
+    pub spec: String,
+    pub scenarios: String,
+}
+
+/// How a requirement or a scenario did in the last test run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    Passed,
+    /// A step failed, or no code runs it.
+    Failed,
+    /// Not in the results, or changed since they were written.
+    NotRun,
+}
+
+/// A scenario and how it did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Scenario {
+    pub name: String,
+    /// The steps with their keywords: `Given a closed gate`.
+    pub steps: Vec<String>,
+    pub outcome: Outcome,
+}
+
+/// A requirement with its scenarios.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tested {
+    pub id: String,
+    pub text: String,
+    pub outcome: Outcome,
+    pub scenarios: Vec<Scenario>,
+}
+
+/// A spec after both checks: its structure, and its scenarios against a test run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Report {
+    /// The spec's folder.
+    pub id: String,
+    pub title: String,
+    pub owner: String,
+    pub why: String,
+    /// Everything wrong with the structure.
+    pub errors: Vec<String>,
+    pub requirements: Vec<Tested>,
+}
+
+impl Report {
+    /// Checks the spec in `folder`, against `results` when there was a test run.
+    pub fn new(folder: &str, files: &Files, results: Option<&Results>) -> Report {
+        let mut errors = schema_errors(&files.spec);
+        let spec = Spec::parse(&files.spec).unwrap_or_default();
+        if !spec.id.is_empty() && spec.id != folder {
+            errors.push(format!("the id is \"{}\", but the folder is \"{folder}\"", spec.id));
         }
-        match self.sections.iter_mut().find(|(s, _)| s.eq_ignore_ascii_case(section)) {
-            Some((_, items)) if !items.contains(&item) => items.push(item),
-            Some(_) => {}
-            None => self.sections.push((section.trim().to_string(), vec![item])),
+        let scenarios = read_scenarios(&files.scenarios).unwrap_or_else(|e| {
+            errors.push(e);
+            vec![]
+        });
+
+        let mut ids = BTreeSet::new();
+        for r in &spec.requirements {
+            if !ids.insert(r.id.as_str()) {
+                errors.push(format!("{} is there twice", r.id));
+            } else if !scenarios.iter().any(|s| s.tags.contains(&r.id)) {
+                errors.push(format!("{} has no scenario", r.id));
+            }
+        }
+        let mut names = BTreeSet::new();
+        for s in &scenarios {
+            let name = &s.name;
+            if !names.insert(name) {
+                errors.push(format!("two scenarios are called \"{name}\""));
+            }
+            if s.steps.is_empty() {
+                errors.push(format!("\"{name}\" has no steps"));
+            }
+            if s.runs == 0 {
+                errors.push(format!("\"{name}\" has no examples"));
+            }
+            // The runner fills the placeholders in, so the name would not be found back.
+            if s.outline && name.contains('<') {
+                errors.push(format!("\"{name}\" has a placeholder in its name"));
+            }
+            let (known, unknown): (Vec<_>, Vec<_>) = s.tags.iter().partition(|t| ids.contains(t.as_str()));
+            if known.is_empty() && unknown.is_empty() {
+                errors.push(format!("\"{name}\" names no requirement"));
+            }
+            errors.extend(
+                unknown
+                    .iter()
+                    .map(|t| format!("\"{name}\" is tagged @{t}, which is not a requirement")),
+            );
+        }
+
+        let requirements = spec
+            .requirements
+            .iter()
+            .map(|r| {
+                let scenarios: Vec<Scenario> = scenarios
+                    .iter()
+                    .filter(|s| s.tags.contains(&r.id))
+                    .map(|s| Scenario {
+                        name: s.name.clone(),
+                        steps: s.steps.iter().map(|(keyword, text)| format!("{keyword} {text}")).collect(),
+                        outcome: results.map_or(Outcome::NotRun, |x| x.outcome(folder, s)),
+                    })
+                    .collect();
+                Tested {
+                    id: r.id.clone(),
+                    text: r.text.clone(),
+                    outcome: overall(&scenarios),
+                    scenarios,
+                }
+            })
+            .collect();
+        Report {
+            id: folder.to_string(),
+            title: spec.title,
+            owner: spec.owner,
+            why: spec.why,
+            errors,
+            requirements,
         }
     }
 
-    /// Removes an item; returns whether it was there.
-    pub fn remove(&mut self, section: &str, item: &str) -> bool {
-        let Some((_, items)) = self.sections.iter_mut().find(|(s, _)| s.eq_ignore_ascii_case(section)) else {
-            return false;
-        };
-        let before = items.len();
-        items.retain(|i| i != item.trim());
-        items.len() != before
-    }
-
-    /// Rewrites an item in place; an empty `new` removes it. Returns whether
-    /// `old` was there.
-    pub fn replace(&mut self, section: &str, old: &str, new: &str) -> bool {
-        let new = new.trim().trim_start_matches("- ").trim().to_string();
-        let Some((_, items)) = self.sections.iter_mut().find(|(s, _)| s.eq_ignore_ascii_case(section)) else {
-            return false;
-        };
-        let Some(i) = items.iter().position(|x| x == old.trim()) else {
-            return false;
-        };
-        if new.is_empty() || items.iter().enumerate().any(|(j, x)| j != i && *x == new) {
-            items.remove(i);
-        } else {
-            items[i] = new;
-        }
-        true
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sections.iter().all(|(_, i)| i.is_empty())
-    }
-
-    pub fn render(&self, feature_title: &str) -> String {
-        let t = template(self.level);
-        let mut out = format!(
-            "# {} · {}\n\n{feature_title}, on the {} floor.\n",
-            t.spec,
-            self.level.title(),
-            self.level.name()
-        );
-        for (name, items) in &self.sections {
-            out.push_str(&format!("\n## {name}\n\n"));
-            for i in items {
-                out.push_str(&format!("- {i}\n"));
+    /// Everything that keeps the change from merging; empty when the code follows the spec.
+    pub fn blockers(&self) -> Vec<String> {
+        let mut out = self.errors.clone();
+        for r in &self.requirements {
+            for s in &r.scenarios {
+                match s.outcome {
+                    Outcome::Passed => {}
+                    Outcome::Failed => out.push(format!("{} \"{}\" failed", r.id, s.name)),
+                    Outcome::NotRun => out.push(format!("{} \"{}\" did not run", r.id, s.name)),
+                }
             }
         }
         out
     }
+}
 
-    /// Reads a spec file. Lines under a `## ` heading are its items; a leading
-    /// `- ` is dropped. Text before the first section is ignored.
-    pub fn parse(level: Level, text: &str) -> Spec {
-        let mut spec = Spec::new(level);
-        let mut current: Option<String> = None;
-        for line in text.lines() {
-            if let Some(h) = line.strip_prefix("## ") {
-                let h = h.trim().to_string();
-                if !spec.sections.iter().any(|(s, _)| *s == h) {
-                    spec.sections.push((h.clone(), vec![]));
-                }
-                current = Some(h);
-            } else if let Some(sec) = &current {
-                let item = line.trim();
-                if !item.is_empty() {
-                    spec.add(sec, item);
-                }
-            }
-        }
-        spec
+/// A requirement passes when it has scenarios and all of them pass.
+fn overall(scenarios: &[Scenario]) -> Outcome {
+    if scenarios.iter().any(|s| s.outcome == Outcome::Failed) {
+        Outcome::Failed
+    } else if scenarios.is_empty() || scenarios.iter().any(|s| s.outcome == Outcome::NotRun) {
+        Outcome::NotRun
+    } else {
+        Outcome::Passed
     }
 }
 
-/// The form every item of a section must take, so a spec says one thing per line, plainly.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Form {
-    /// One sentence.
-    Sentence,
-    /// "When …, then …".
-    WhenThen,
-    /// "term: what it means".
-    Term,
-    /// "… must / must not / never / always …".
-    Rule,
-    /// "Given …, when …, then …".
-    Scenario,
-    /// "id (added|changed|removed): why", for an element of the model.
-    Element,
-    /// "from → to (added|changed|removed): what".
-    Relation,
-    /// "POST /api/x (added|changed|removed): what", or a message name.
-    Api,
-    /// A target with a number in it.
-    Quality,
-    /// "name(args) → Result (added|changed|removed): what".
-    Signature,
-    /// "TypeName: what it holds".
-    TypeName,
-    /// "behaviour → test file".
-    Test,
-    /// "path/to/file: what changes".
-    FileChange,
-    /// "`command` → result".
-    Evidence,
-}
-
-/// The form of a section's items; `None` for free text.
-pub fn form(section: &str) -> Option<Form> {
-    Some(match section.to_ascii_lowercase().as_str() {
-        "problem" => Form::Sentence,
-        "outcome" => Form::WhenThen,
-        "terms" => Form::Term,
-        "rules" => Form::Rule,
-        "scenarios" => Form::Scenario,
-        "systems and people" | "containers" | "data stores" => Form::Element,
-        "relations" => Form::Relation,
-        "apis" => Form::Api,
-        "qualities" => Form::Quality,
-        "interfaces" => Form::Signature,
-        "new types" => Form::TypeName,
-        "tests" => Form::Test,
-        "changes" => Form::FileChange,
-        "evidence" => Form::Evidence,
-        _ => return None,
-    })
-}
-
-const CHANGES: [&str; 3] = ["added", "changed", "removed"];
-
-/// Splits "head (changed): rest" into its parts.
-fn marked(item: &str) -> Option<(&str, &str, &str)> {
-    CHANGES.iter().find_map(|c| {
-        let tag = format!(" ({c})");
-        let i = item.find(&tag)?;
-        let rest = item[i + tag.len()..].trim_start_matches(':').trim();
-        Some((item[..i].trim(), *c, rest))
-    })
-}
-
-/// Splits "left → right" (or `->`).
-fn arrow(text: &str) -> Option<(&str, &str)> {
-    let (l, r) = text.split_once(" → ").or_else(|| text.split_once(" -> "))?;
-    Some((l.trim(), r.trim())).filter(|(l, r)| !l.is_empty() && !r.is_empty())
-}
-
-impl Form {
-    /// How an item looks, for people and the moderator.
-    pub fn hint(self) -> &'static str {
-        match self {
-            Form::Sentence => "one sentence",
-            Form::WhenThen => "When …, then …",
-            Form::Term => "term: what it means",
-            Form::Rule => "… must / must not …",
-            Form::Scenario => "Given …, when …, then …",
-            Form::Element => "id (added|changed|removed): why",
-            Form::Relation => "from → to (added|changed|removed): what",
-            Form::Api => "POST /api/x or a message name (added|changed|removed): what",
-            Form::Quality => "a measurable target, like: p95 under 200 ms",
-            Form::Signature => "name(args) → Result (added|changed|removed): what",
-            Form::TypeName => "TypeName: what it holds",
-            Form::Test => "behaviour → test file",
-            Form::FileChange => "path/to/file: what changes",
-            Form::Evidence => "`command` → result",
-        }
+fn schema_errors(yaml: &str) -> Vec<String> {
+    if yaml.trim().is_empty() {
+        return vec![format!("{SPEC_FILE} is missing or empty")];
     }
+    let value: Value = match serde_yaml::from_str(yaml) {
+        Ok(v) => v,
+        Err(e) => return vec![format!("{SPEC_FILE}: {e}")],
+    };
+    SCHEMA
+        .iter_errors(&value)
+        .map(|e| match e.instance_path().to_string() {
+            path if path.is_empty() => e.to_string(),
+            path => format!("{path}: {e}"),
+        })
+        .collect()
+}
 
-    /// Whether an item has this form. `known` are the model's element ids; an
-    /// element that is not added must be one of them (skipped when empty).
-    pub fn check(self, item: &str, known: &std::collections::BTreeSet<String>) -> Result<(), String> {
-        let lower = item.to_lowercase();
-        let ok = |b: bool| if b { Ok(()) } else { Err(format!("write it as {}", self.hint())) };
-        let exists = |id: &str, change: &str| {
-            if change == "added" || known.is_empty() || known.contains(id) {
-                Ok(())
+/// A scenario as the Gherkin file has it.
+struct Written {
+    /// With the rule's name in front when it is inside a rule, as runners report it.
+    name: String,
+    /// The requirements it is tagged with; other tags are left out.
+    tags: Vec<String>,
+    /// Keyword and text.
+    steps: Vec<(String, String)>,
+    outline: bool,
+    /// How often the runner runs it: once, or once per example.
+    runs: usize,
+}
+
+/// `R1`, `R2`: a tag that names a requirement.
+fn is_requirement(tag: &str) -> bool {
+    tag.strip_prefix('R')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn read_scenarios(text: &str) -> Result<Vec<Written>, String> {
+    if text.trim().is_empty() {
+        return Err(format!("{SCENARIOS_FILE} is missing or empty"));
+    }
+    let feature = gherkin::Feature::parse(text, gherkin::GherkinEnv::default()).map_err(|e| format!("{SCENARIOS_FILE}: {e}"))?;
+    let read = |rule: Option<&gherkin::Rule>, s: &gherkin::Scenario| {
+        let outline = !s.examples.is_empty() || s.keyword.contains("Outline") || s.keyword.contains("Template");
+        Written {
+            name: rule.map_or_else(|| s.name.clone(), |r| format!("{} {}", r.name, s.name)),
+            tags: s.tags.iter().filter(|t| is_requirement(t)).cloned().collect(),
+            steps: s.steps.iter().map(|x| (x.keyword.trim().to_string(), x.value.clone())).collect(),
+            outline,
+            // The first row of a table is its heading.
+            runs: if outline {
+                s.examples
+                    .iter()
+                    .filter_map(|e| e.table.as_ref())
+                    .map(|t| t.rows.len().saturating_sub(1))
+                    .sum()
             } else {
-                Err(format!("{id} is not in the model; use its id, or mark it (added)"))
-            }
+                1
+            },
+        }
+    };
+    let top = feature.scenarios.iter().map(|s| read(None, s));
+    let ruled = feature.rules.iter().flat_map(|r| r.scenarios.iter().map(move |s| read(Some(r), s)));
+    Ok(top.chain(ruled).collect())
+}
+
+/// The results of a test run, as Cucumber JSON.
+#[derive(Debug, Clone)]
+pub struct Results(Vec<RunFile>);
+
+#[derive(Debug, Clone, Deserialize)]
+struct RunFile {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    elements: Vec<Element>,
+}
+
+/// One run of a scenario, or of the background before it.
+#[derive(Debug, Clone, Deserialize)]
+struct Element {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    steps: Vec<Step>,
+    #[serde(default)]
+    before: Vec<Step>,
+    #[serde(default)]
+    after: Vec<Step>,
+}
+
+/// A step, or a hook (which has no name).
+#[derive(Debug, Clone, Deserialize)]
+struct Step {
+    #[serde(default)]
+    name: String,
+    result: StepResult,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct StepResult {
+    status: String,
+}
+
+impl Results {
+    /// Reads the JSON a Cucumber runner wrote.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the text is not Cucumber JSON.
+    pub fn parse(json: &str) -> Result<Results, String> {
+        serde_json::from_str(json)
+            .map(Results)
+            .map_err(|e| format!("not Cucumber JSON: {e}"))
+    }
+
+    /// How a scenario of the spec in `folder` did.
+    fn outcome(&self, folder: &str, scenario: &Written) -> Outcome {
+        let file = format!("/{folder}/{SCENARIOS_FILE}");
+        let found: Vec<&Element> = self
+            .0
+            .iter()
+            .filter(|f| f.uri.replace('\\', "/").ends_with(&file))
+            .flat_map(|f| &f.elements)
+            .filter(|e| e.name == scenario.name)
+            .collect();
+        let runs: Vec<&&Element> = found.iter().filter(|e| e.kind == "scenario").collect();
+        // The steps that ran must be the steps of the spec: older results say nothing about a changed scenario.
+        let same = |e: &Element| {
+            e.steps.len() <= scenario.steps.len()
+                && (scenario.outline || e.steps.iter().zip(&scenario.steps).all(|(ran, (_, text))| ran.name == *text))
         };
-        match self {
-            Form::Sentence => ok(!item.trim_end_matches('.').contains(". ") && item.len() <= 240),
-            Form::WhenThen => ok(lower.starts_with("when ") && lower.contains(" then ")),
-            Form::Term => ok(item.split_once(": ").is_some_and(|(t, d)| !t.trim().is_empty() && t.split_whitespace().count() <= 5 && !d.trim().is_empty())),
-            Form::Rule => ok([" must ", " never ", " always ", " only "].iter().any(|w| format!(" {lower} ").contains(w))),
-            Form::Scenario => ok(lower
-                .find("given ")
-                .and_then(|g| lower[g..].find(" when ").map(|w| g + w))
-                .is_some_and(|w| lower[w..].contains(" then "))),
-            Form::Element => match marked(item) {
-                Some((id, c, why)) if !id.contains(' ') && !id.is_empty() && !why.is_empty() => exists(id, c),
-                _ => ok(false),
-            },
-            Form::Relation => match marked(item).and_then(|(h, c, what)| Some((arrow(h)?, c, what))) {
-                Some(((from, to), c, what)) if !from.contains(' ') && !to.contains(' ') && !what.is_empty() => exists(from, c).and(exists(to, c)),
-                _ => ok(false),
-            },
-            Form::Api => ok(marked(item).is_some_and(|(h, _, what)| !h.is_empty() && !what.is_empty())),
-            Form::Quality => ok(item.chars().any(|c| c.is_ascii_digit())),
-            Form::Signature => ok(marked(item).is_some_and(|(h, _, _)| h.contains('(') && h.contains(')') && arrow(h).is_some())),
-            Form::TypeName => ok(item
-                .split_once(": ")
-                .is_some_and(|(t, what)| t.chars().next().is_some_and(char::is_uppercase) && !t.contains(' ') && !what.trim().is_empty())),
-            Form::Test => ok(arrow(item).is_some()),
-            Form::FileChange => ok(item
-                .split_once(": ")
-                .is_some_and(|(p, what)| !p.contains(' ') && (p.contains('/') || p.contains('.')) && !what.trim().is_empty())),
-            Form::Evidence => ok(item.starts_with('`') && item[1..].split_once('`').is_some_and(|(cmd, rest)| !cmd.is_empty() && arrow(&format!("x{rest}")).is_some())),
+        if runs.len() != scenario.runs || !runs.iter().all(|e| same(e)) {
+            return Outcome::NotRun;
+        }
+        // Everything but `passed` fails. Runners write a step without code as `undefined` or `skipped`.
+        let passed = |s: &Step| s.result.status == "passed";
+        if !found.iter().all(|e| e.before.iter().chain(&e.steps).chain(&e.after).all(passed)) {
+            return Outcome::Failed;
+        }
+        if runs.iter().all(|e| e.steps.len() == scenario.steps.len() && !e.steps.is_empty()) {
+            Outcome::Passed
+        } else {
+            Outcome::NotRun
         }
     }
 }
 
 /// One line of a floor's gate.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Check {
     pub what: String,
     pub ok: bool,
@@ -419,62 +562,116 @@ pub struct Check {
     pub needed: String,
 }
 
-/// Whether a feature may leave a floor: required sections filled, every role
-/// filled, and the ADRs taken on the floor accepted. `open_decisions` counts
-/// the floor's decisions that are still proposed.
-pub fn gate(spec: &Spec, crew: &Crew, open_decisions: usize, known: &std::collections::BTreeSet<String>) -> Vec<Check> {
-    let t = template(spec.level);
-    let mut checks: Vec<Check> = t
+impl Check {
+    /// A line that is ticked off when nothing is needed.
+    fn new(what: impl Into<String>, needed: String) -> Check {
+        Check {
+            what: what.into(),
+            ok: needed.is_empty(),
+            needed,
+        }
+    }
+}
+
+/// Whether `text` is one sentence: no full stop inside it, and short.
+fn one_sentence(text: &str) -> bool {
+    let t = text.trim().trim_end_matches('.');
+    !t.contains(". ") && !t.contains(".\n") && t.len() <= 240
+}
+
+/// What is wrong with the form of a spec's why (on every floor) and, below
+/// the Idea floor, of its requirements: one sentence each, one rule each.
+pub fn form_errors(level: Level, s: &Report) -> Vec<String> {
+    let mut out = vec![];
+    if !s.why.trim().is_empty() && !one_sentence(&s.why) {
+        out.push("write the why as one sentence".to_string());
+    }
+    if level != Level::Idea {
+        for r in &s.requirements {
+            if !one_sentence(&r.text) {
+                out.push(format!("{}: one sentence per requirement", r.id));
+            } else if r.text.to_lowercase().matches(" must ").count() > 1 {
+                out.push(format!("{}: one rule per requirement, split it", r.id));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a feature may leave a floor.
+///
+/// Every role must be filled and no decision of the floor may still be
+/// proposed (`open_decisions`). The Idea floor needs the title, owner and why
+/// of every spec; from the Domain floor on the whole structure must be right.
+/// Whether the scenarios pass is checked when the change merges, not here.
+pub fn gate(level: Level, specs: &[Report], crew: &Crew, open_decisions: usize) -> Vec<Check> {
+    let mut checks: Vec<Check> = template(level)
         .roles
         .iter()
         .map(|r| {
-            let ok = crew.get(r.name).is_some_and(|w| !w.trim().is_empty());
-            Check {
-                what: format!("{} is filled", r.name),
-                ok,
-                needed: if ok {
+            let filled = crew.get(r.name).is_some_and(|w| !w.trim().is_empty());
+            Check::new(
+                format!("{} is filled", r.name),
+                if filled {
                     String::new()
                 } else {
                     format!("Name the {} of this floor: a person, their cat, or an agent", r.name)
                 },
-            }
+            )
         })
         .collect();
-    checks.extend(t.required.iter().map(|s| {
-        let ok = !spec.items(s).is_empty();
-        Check {
-            what: format!("{s} has at least one item"),
-            ok,
-            needed: if ok {
-                String::new()
-            } else {
-                format!("Write at least one item under {s} in this floor's spec")
-            },
+    let mut wrong: Vec<String> = vec![];
+    for s in specs {
+        if level == Level::Idea {
+            let empty: Vec<&str> = [("title", &s.title), ("owner", &s.owner), ("why", &s.why)]
+                .into_iter()
+                .filter(|(_, v)| v.trim().is_empty())
+                .map(|(k, _)| k)
+                .collect();
+            if !empty.is_empty() {
+                wrong.push(format!("{}: fill in {}", s.id, empty.join(", ")));
+            }
+        } else if !s.errors.is_empty() {
+            wrong.push(format!("{}: {}", s.id, s.errors.join("; ")));
         }
-    }));
-    // Every item in its section's form: a spec says one thing per line, in the same shape.
-    for (section, items) in &spec.sections {
-        let Some(f) = form(section) else { continue };
-        let bad = items.iter().find_map(|i| f.check(i, known).err().map(|e| (i, e)));
-        if items.is_empty() {
-            continue;
+        let form = form_errors(level, s);
+        if !form.is_empty() {
+            wrong.push(format!("{}: {}", s.id, form.join("; ")));
         }
-        checks.push(Check {
-            what: format!("{section} follows its form ({})", f.hint()),
-            ok: bad.is_none(),
-            needed: bad.map(|(i, e)| format!("Rewrite \"{i}\" under {section}: {e}")).unwrap_or_default(),
-        });
     }
-    checks.push(Check {
-        what: "The decisions on this floor are accepted".into(),
-        ok: open_decisions == 0,
-        needed: match open_decisions {
+    if specs.is_empty() {
+        wrong.push("Write the feature's spec".into());
+    }
+    checks.push(Check::new(
+        if level == Level::Idea {
+            "The spec has a title, an owner and a why"
+        } else {
+            "The spec is complete"
+        },
+        wrong.join(" | "),
+    ));
+    checks.push(Check::new(
+        "The decisions on this floor are accepted",
+        match open_decisions {
             0 => String::new(),
             1 => "Accept or reject the 1 proposed decision on this floor".into(),
             n => format!("Accept or reject the {n} proposed decisions on this floor"),
         },
-    });
+    ));
     checks
+}
+
+/// Lets a feature through an open gate, or through a closed one with a written reason.
+///
+/// # Errors
+///
+/// Fails with what is missing when the gate is closed and there is no reason.
+pub fn leave(level: Level, checks: &[Check], reason: Option<&str>) -> Result<(), String> {
+    let missing: Vec<&str> = checks.iter().filter(|c| !c.ok).map(|c| c.what.as_str()).collect();
+    if missing.is_empty() || reason.is_some_and(|r| !r.trim().is_empty()) {
+        return Ok(());
+    }
+    Err(format!("not ready to leave the {} floor: {}", level.name(), missing.join("; ")))
 }
 
 #[cfg(test)]
@@ -482,119 +679,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_spec_reads_back_the_same() {
-        let mut s = Spec::new(Level::Domain);
-        s.add("Rules", "An asset is stale when a required field is empty for 14 days");
-        s.add("Rules", "- An owner gets at most one reminder a week");
-        s.add(
-            "Scenarios",
-            "Given a stale asset, when the week starts, then its owner gets one reminder",
-        );
-        s.add("Notes", "Slack first");
-        let text = s.render("Ping owners of incomplete assets");
-        assert!(text.starts_with("# Rules and scenarios · Domain"));
-        let back = Spec::parse(Level::Domain, &text);
-        assert_eq!(back, s);
-        assert_eq!(back.items("rules").len(), 2);
-        assert_eq!(Spec::file_name(Level::Idea), "01-idea.md");
-        assert_eq!(Spec::file_name(Level::Code), "06-code.md");
-    }
-
-    #[test]
-    fn the_gate_needs_the_crew_the_required_sections_and_accepted_decisions() {
-        let mut spec = Spec::new(Level::Idea);
-        let mut crew = default_crew(Level::Idea, None);
-        let open = |c: &[Check]| c.iter().filter(|c| !c.ok).map(|c| c.what.clone()).collect::<Vec<_>>();
-        assert_eq!(
-            open(&gate(&spec, &crew, 1, &Default::default())),
-            [
-                "Owner is filled",
-                "Problem has at least one item",
-                "Outcome has at least one item",
-                "The decisions on this floor are accepted"
-            ]
-        );
-        let checks = gate(&spec, &crew, 1, &Default::default());
-        assert_eq!(checks[0].needed, "Name the Owner of this floor: a person, their cat, or an agent");
-        assert!(checks.iter().all(|c| c.ok || !c.needed.is_empty()));
-        crew.insert("Owner".into(), "Jonny".into());
-        spec.add("Problem", "Owners don't see the HubSpot company of a client");
-        spec.add("Outcome", "When an owner opens a client, then HubSpot is one click away");
-        assert!(open(&gate(&spec, &crew, 0, &Default::default())).is_empty());
-    }
-
-    #[test]
     fn only_the_first_floor_asks_for_an_owner_and_every_floor_has_a_facilitator() {
         for l in Level::ALL {
             let t = template(l);
             assert_eq!(t.roles.iter().any(|r| r.name == "Owner"), l == Level::Idea);
             assert!(t.roles.iter().any(|r| r.name == "Facilitator"));
-            assert!(t.required.iter().all(|r| t.sections.contains(r)));
         }
         assert_eq!(default_crew(Level::Code, Some("Jonny"))["Reviewer"], "reviewer");
     }
 
     #[test]
-    fn items_must_take_their_section_s_form() {
-        let known: std::collections::BTreeSet<String> = ["web", "server"].map(String::from).into();
-        let good = [
-            ("Problem", "Owners don't see the HubSpot company of a client."),
-            ("Outcome", "When an owner opens a client, then the HubSpot company is one click away"),
-            ("Terms", "Owner: the person who answers for an asset"),
-            ("Rules", "An owner must get at most one reminder a week"),
-            ("Scenarios", "Given a stale asset, when the week starts, then its owner gets one reminder"),
-            ("Systems and people", "slack (added): posts accepted ADRs"),
-            ("Containers", "web (changed): panels move to Radix UI"),
-            ("Relations", "web → server (changed): fetches views over JSON"),
-            ("APIs", "GET /api/people (added): the people who may join"),
-            ("Qualities", "A view renders in under 300 ms"),
-            ("Interfaces", "featureDiff(n, since) → FeatureDiff (added): what a feature changes"),
-            ("New types", "FeatureDiff: spec, architecture and code changes"),
-            ("Tests", "a result over 2,000 characters is cut once → agent/src/results.test.ts"),
-            ("Changes", "web/src/room/diff.tsx: the stage diff"),
-            ("Evidence", "`npm test` → 30 passed"),
-        ];
-        for (section, item) in good {
-            assert_eq!(form(section).unwrap().check(item, &known), Ok(()), "{section}: {item}");
-        }
-        let bad = [
-            ("Problem", "It is slow. People leave."),
-            ("Outcome", "Faster"),
-            ("Scenarios", "the owner gets a reminder"),
-            ("Containers", "Web app: the container this feature changes"),
-            ("Containers", "mobile (changed): a new app"),
-            ("Interfaces", "featureDiff (added): the diff"),
-            ("Evidence", "Tests pass"),
-        ];
-        for (section, item) in bad {
-            assert!(form(section).unwrap().check(item, &known).is_err(), "{section}: {item}");
-        }
-        assert_eq!(form("Containers").unwrap().check("mobile (changed): x", &known).unwrap_err(), "mobile is not in the model; use its id, or mark it (added)");
-        assert_eq!(form("Contracts"), None);
+    fn requirements_are_numbered_rewritten_and_read_back() {
+        let mut s = Spec {
+            id: "digest".into(),
+            title: "Weekly: digest".into(),
+            ..Spec::default()
+        };
+        assert_eq!(s.require(None, "It must be sent on Monday.").unwrap(), "R1");
+        assert_eq!(s.require(None, "It must be short.").unwrap(), "R2");
+        s.requirements.remove(0);
+        assert_eq!(
+            s.require(None, "It must name the week.").unwrap(),
+            "R3",
+            "a number in use is not given again"
+        );
+        s.require(Some("R2"), "It must fit on a page.").unwrap();
+        assert!(s.require(Some("R9"), "x").is_err());
+        assert_eq!(
+            s.require(None, " It must name the week. ").unwrap(),
+            "R3",
+            "two agents heard the same"
+        );
+        assert_eq!(Spec::parse(&s.render()).unwrap(), s);
+        assert_eq!(s.requirements[0].text, "It must fit on a page.");
     }
 
     #[test]
-    fn the_gate_names_the_first_item_out_of_form() {
-        let mut spec = Spec::new(Level::Code);
-        spec.add("Changes", "web/src/room/diff.tsx: the stage diff");
-        spec.add("Evidence", "Tests pass");
-        let checks = gate(&spec, &Crew::new(), 0, &Default::default());
-        let c = checks.iter().find(|c| c.what.starts_with("Evidence follows")).unwrap();
-        assert!(!c.ok);
-        assert_eq!(c.needed, "Rewrite \"Tests pass\" under Evidence: write it as `command` → result");
+    fn the_why_and_each_requirement_are_one_sentence_and_one_rule() {
+        let req = |id: &str, text: &str| Tested { id: id.into(), text: text.into(), outcome: Outcome::NotRun, scenarios: vec![] };
+        let mut r = Report { id: "digest".into(), title: "Digest".into(), owner: "Sofie".into(), why: "Leads miss updates.".into(), errors: vec![], requirements: vec![req("R1", "A lead must get one digest a week.")] };
+        assert!(form_errors(Level::Domain, &r).is_empty());
+        r.why = "Leads miss updates. They ask in Slack.".into();
+        r.requirements.push(req("R2", "A digest must list changes and must link to them."));
+        r.requirements.push(req("R3", "A digest must be short. It must load fast."));
+        assert_eq!(form_errors(Level::Idea, &r), vec!["write the why as one sentence"]);
+        assert_eq!(
+            form_errors(Level::Domain, &r),
+            vec!["write the why as one sentence", "R2: one rule per requirement, split it", "R3: one sentence per requirement"]
+        );
     }
 
-    #[test]
-    fn an_item_is_replaced_in_place() {
-        let mut s = Spec::new(Level::Idea);
-        s.add("Problem", "one");
-        s.add("Problem", "two");
-        assert!(s.replace("problem", "one", "- uno"));
-        assert_eq!(s.items("Problem"), ["uno", "two"]);
-        assert!(!s.replace("Problem", "missing", "x"));
-        assert!(s.replace("Problem", "uno", "two"), "a duplicate is dropped");
-        assert_eq!(s.items("Problem"), ["two"]);
-        assert!(s.replace("Problem", "two", " "));
-        assert!(s.items("Problem").is_empty());
-    }
 }

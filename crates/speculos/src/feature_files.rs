@@ -3,12 +3,13 @@
 //!
 //! A child of `state`, so it works on the session directly.
 
-use super::{Session, Spec};
+use super::Session;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use speculos_core::decision::{Level, Scope, Status};
 use speculos_core::diff;
 use speculos_core::feature::Feature;
+use speculos_core::spec::{Files, SCENARIOS_FILE, SPEC_FILE};
 use std::path::{Component, Path, PathBuf};
 
 /// Why a file could not be read or written; the server maps it to a status.
@@ -16,9 +17,9 @@ use std::path::{Component, Path, PathBuf};
 pub enum FileError {
     /// 404: no such feature or file.
     NotFound(String),
-    /// 400: a path outside the feature's folder, or not a `.md`/`.feature` file.
+    /// 400: a path outside the feature's folder, or not a `.md`, `.yaml` or `.feature` file.
     Bad(String),
-    /// 403: a read-only file (a gate snapshot, a session log).
+    /// 403: a read-only file (a session log).
     ReadOnly(String),
     /// 409: the file changed since the editor read it; `hash` is its hash now.
     Conflict { hash: String, text: String },
@@ -66,32 +67,38 @@ pub struct DecisionEdit {
     pub why: Option<String>,
 }
 
-/// What a file in a feature's folder is.
-fn kind_of(rel: &str) -> (&'static str, Option<Level>, bool) {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    let top = !rel.contains('/');
-    if let Some(l) = Level::ALL.into_iter().find(|l| top && Spec::file_name(*l) == name) {
-        return ("spec", Some(l), true);
-    }
-    if let Some(l) = Level::ALL.into_iter().find(|l| top && gate_name(*l) == name) {
-        return ("gate", Some(l), false);
+/// What a file in a feature's folder is, and whether people may edit it.
+fn kind_of(rel: &str) -> (&'static str, bool) {
+    // First, so a spec called `login` is not taken for a log.
+    if let ["specs", _, file] = rel.split('/').collect::<Vec<_>>()[..] {
+        if file == SPEC_FILE {
+            return ("spec", true);
+        }
+        if file == SCENARIOS_FILE {
+            return ("scenarios", true);
+        }
     }
     let lower = rel.to_ascii_lowercase();
     if ["session", "meeting", "transcript", "log"].iter().any(|w| lower.contains(w)) {
-        return ("log", None, false);
+        return ("log", false);
     }
-    if name == "decisions.md" {
-        return ("decisions", None, true);
+    if rel.rsplit('/').next() == Some("decisions.md") {
+        return ("decisions", true);
     }
-    if name.ends_with(".feature") {
-        return ("scenarios", None, true);
-    }
-    ("doc", None, true)
+    ("doc", true)
 }
 
-/// `02-domain.gate.md`: the spec of a floor as it passed its gate.
-fn gate_name(level: Level) -> String {
-    Spec::file_name(level).replace(".md", ".gate.md")
+/// The files the feature's folder shows and the editor opens.
+fn is_text(name: &str) -> bool {
+    [".md", ".yaml", ".feature"].iter().any(|x| name.ends_with(x))
+}
+
+/// A feature's specs as one text, to compare: a `# ` line names each file.
+fn as_text(specs: &[(String, Files)]) -> String {
+    specs
+        .iter()
+        .map(|(id, f)| format!("# {id}/{SPEC_FILE}\n{}# {id}/{SCENARIOS_FILE}\n{}", f.spec, f.scenarios))
+        .collect()
 }
 
 /// A relative path inside a feature's folder, or why not.
@@ -104,8 +111,8 @@ fn checked(rel: &str) -> Result<PathBuf, FileError> {
     if !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return bad("no `..`, `.` or roots in the path");
     }
-    if !(rel.ends_with(".md") || rel.ends_with(".feature")) {
-        return bad("only .md and .feature files");
+    if !is_text(rel) {
+        return bad("only .md, .yaml and .feature files");
     }
     Ok(p.to_path_buf())
 }
@@ -119,47 +126,77 @@ impl Session {
             .ok_or_else(|| FileError::NotFound(format!("no feature {number}")))
     }
 
-    /// Keeps the spec of a floor as it passed the gate, and logs the pass.
-    pub(super) fn snapshot_gate(&self, f: &Feature, level: Level, forced: bool) {
-        let dir = self.feature_dir(f);
-        let text = std::fs::read_to_string(dir.join(Spec::file_name(level))).unwrap_or_default();
-        let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(gate_name(level)), &text));
+    /// The feature's specs as they passed a floor's gate.
+    pub(super) fn gate_file(&self, f: &Feature, level: Level) -> PathBuf {
+        self.feature_dir(f).join("gates").join(format!("{}.txt", level.name()))
+    }
+
+    /// Keeps the specs as they passed a floor's gate, and logs the pass with
+    /// the reason when the gate was closed.
+    pub(super) fn snapshot_gate(&self, f: &Feature, level: Level, overridden: Option<&str>) {
+        let file = self.gate_file(f, level);
+        let written =
+            std::fs::create_dir_all(self.feature_dir(f).join("gates")).and_then(|_| std::fs::write(&file, as_text(&self.drafts(f))));
         if let Err(e) = written {
             eprintln!("features: cannot keep the {} gate of {}: {e}", level.name(), f.folder());
         }
-        self.log_event(f, "gate", json!({"floor": level, "forced": forced, "file": gate_name(level)}));
+        self.log_event(
+            f,
+            "gate",
+            json!({"floor": level, "forced": overridden.is_some(), "reason": overridden}),
+        );
     }
 
-    /// The text a floor's spec is compared with, and what it is: `gate`,
-    /// `commit` (HEAD), a revision, or `empty` when there is none.
-    fn spec_base(&self, f: &Feature, level: Level, since: &str) -> (String, String) {
-        let dir = self.feature_dir(f);
-        let at = |rev: &str| crate::git::show(&dir.join(Spec::file_name(level)), rev).ok();
-        let found = match since {
-            "" | "gate" => std::fs::read_to_string(dir.join(gate_name(level))).ok(),
-            "commit" => at("HEAD"),
-            rev => at(rev),
-        };
-        match found {
-            Some(t) => (t, if since.is_empty() { "gate".into() } else { since.into() }),
-            None => (String::new(), "empty".into()),
-        }
+    /// The specs a floor started with: as they passed the nearest gate above it.
+    fn above(&self, f: &Feature, level: Level) -> Option<String> {
+        Level::ALL
+            .into_iter()
+            .rev()
+            .filter(|l| *l < level)
+            .find_map(|l| std::fs::read_to_string(self.gate_file(f, l)).ok())
     }
 
-    /// A floor's spec now against `since` (`gate`, the default; `commit`; or a
-    /// git revision): `{floor, since, base, old, new, hunks: [{op, text}], added, removed}`.
+    /// The specs at a git revision; `None` when they were not there.
+    fn specs_at(&self, f: &Feature, rev: &str) -> Option<String> {
+        let old: Vec<(String, Files)> = self
+            .drafts(f)
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let folder = self.drafts_dir(f).join(&id);
+                let spec = crate::git::show(&folder.join(SPEC_FILE), rev).ok()?;
+                let scenarios = crate::git::show(&folder.join(SCENARIOS_FILE), rev).unwrap_or_default();
+                Some((id, Files { spec, scenarios }))
+            })
+            .collect();
+        (!old.is_empty()).then(|| as_text(&old))
+    }
+
+    /// What a floor changed in the feature's specs, against `since`: `gate`
+    /// (the default: as they came down to the floor), `commit`, or a git
+    /// revision: `{floor, since, base, old, new, hunks: [{op, text}], added, removed}`.
     ///
     /// # Errors
     ///
     /// An unknown feature.
     pub fn spec_diff(&self, number: u32, level: Level, since: &str) -> Result<Value, FileError> {
         let f = self.feature_by(number)?;
-        let (old, base) = self.spec_base(&f, level, since);
-        let new = std::fs::read_to_string(self.feature_dir(&f).join(Spec::file_name(level))).unwrap_or_default();
+        let since = if since.is_empty() { "gate" } else { since };
+        let old = match since {
+            "gate" => self.above(&f, level),
+            "commit" => self.specs_at(&f, "HEAD"),
+            rev => self.specs_at(&f, rev),
+        };
+        // A floor the room has left keeps what it passed on.
+        let left = (level < f.level)
+            .then(|| std::fs::read_to_string(self.gate_file(&f, level)).ok())
+            .flatten();
+        let new = left.unwrap_or_else(|| as_text(&self.drafts(&f)));
+        let base = if old.is_some() { since } else { "empty" };
+        let old = old.unwrap_or_default();
         let hunks = diff::lines(&old, &new);
         let (added, removed) = diff::line_counts(&hunks);
         Ok(json!({
-            "floor": level, "since": if since.is_empty() { "gate" } else { since }, "base": base,
+            "floor": level, "since": since, "base": base,
             "old": old, "new": new, "hunks": hunks, "added": added, "removed": removed,
         }))
     }
@@ -179,34 +216,21 @@ impl Session {
             .collect()
     }
 
-    /// The `.md` and `.feature` files in a feature's folder, with the spec
-    /// files of floors not written yet (`exists: false`):
-    /// `[{path, kind, editable, exists, floor?}]`.
+    /// The text files in a feature's folder: `[{path, kind, editable}]`.
     ///
     /// # Errors
     ///
     /// An unknown feature.
     pub fn feature_files(&self, number: u32) -> Result<Vec<Value>, FileError> {
         let f = self.feature_by(number)?;
-        let dir = self.feature_dir(&f);
         let mut found: Vec<String> = vec![];
-        walk(&dir, "", 0, &mut found);
-        for l in Level::ALL {
-            if !found.contains(&Spec::file_name(l)) {
-                found.push(Spec::file_name(l));
-            }
-        }
+        walk(&self.feature_dir(&f), "", 0, &mut found);
         found.sort();
         Ok(found
             .into_iter()
             .map(|rel| {
-                let (kind, floor, editable) = kind_of(&rel);
-                let exists = dir.join(&rel).is_file();
-                let mut v = json!({"path": rel, "kind": kind, "editable": editable, "exists": exists});
-                if let Some(l) = floor {
-                    v["floor"] = json!(l);
-                }
-                v
+                let (kind, editable) = kind_of(&rel);
+                json!({"path": rel, "kind": kind, "editable": editable})
             })
             .collect())
     }
@@ -238,14 +262,13 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// See [`FileError`]; a spec file not written yet reads as empty.
+    /// See [`FileError`].
     pub fn read_feature_file(&self, number: u32, rel: &str) -> Result<Value, FileError> {
         let f = self.feature_by(number)?;
         let path = self.confined(&f, rel)?;
-        let (kind, _, editable) = kind_of(rel);
+        let (kind, editable) = kind_of(rel);
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
-            Err(_) if kind == "spec" => String::new(),
             Err(_) => return Err(FileError::NotFound(format!("{rel}: no such file"))),
         };
         Ok(json!({"path": rel, "kind": kind, "editable": editable, "hash": file_hash(&text), "text": text}))
@@ -257,7 +280,7 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// See [`FileError`]. New files: only floor specs, `decisions.md` and `.feature` files.
+    /// See [`FileError`]. New files: only spec files and `decisions.md`.
     pub fn write_feature_file(
         &mut self,
         number: u32,
@@ -268,7 +291,7 @@ impl Session {
     ) -> Result<Value, FileError> {
         let f = self.feature_by(number)?;
         let path = self.confined(&f, rel)?;
-        let (kind, _, editable) = kind_of(rel);
+        let (kind, editable) = kind_of(rel);
         if !editable {
             return Err(FileError::ReadOnly(format!("{rel} is read-only")));
         }
@@ -346,7 +369,7 @@ impl Session {
     }
 }
 
-/// Collects `.md` and `.feature` files under `dir`, a few levels deep, not
+/// Collects text files under `dir`, a few levels deep, not
 /// following links.
 pub(super) fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
     if depth > 3 {
@@ -362,7 +385,7 @@ pub(super) fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>
         };
         match e.file_type() {
             Ok(t) if t.is_dir() => walk(&e.path(), &rel, depth + 1, out),
-            Ok(t) if t.is_file() && (name.ends_with(".md") || name.ends_with(".feature")) => out.push(rel),
+            Ok(t) if t.is_file() && is_text(&name) => out.push(rel),
             _ => {}
         }
     }
@@ -385,58 +408,36 @@ mod tests {
         s.features[0].clone()
     }
 
-    fn spec(s: &mut Session, section: &str, add: &str) {
-        let a: Action = serde_json::from_value(json!({"do": "spec", "level": "idea", "section": section, "add": add})).unwrap();
+    const SPEC: &str = "specs/hubspot-link/spec.yaml";
+
+    fn require(s: &mut Session, text: &str) {
+        let a: Action = serde_json::from_value(json!({"do": "spec", "requirement": text})).unwrap();
         s.act(a).unwrap();
     }
 
     #[test]
-    fn the_spec_diff_is_against_the_gate_snapshot() {
+    fn the_spec_diff_is_against_the_gate_above() {
         let (_d, mut s) = session();
         let f = feature(&mut s);
-        spec(&mut s, "Problem", "No link to HubSpot");
         let d = s.spec_diff(1, Level::Idea, "gate").unwrap();
         assert_eq!(d["base"], "empty");
         assert!(d["added"].as_u64().unwrap() > 0 && d["removed"] == 0, "{d}");
-        s.snapshot_gate(&f, Level::Idea, false);
-        let d = s.spec_diff(1, Level::Idea, "").unwrap();
+        s.snapshot_gate(&f, Level::Idea, None);
+        let d = s.spec_diff(1, Level::Domain, "").unwrap();
         assert_eq!(
             (d["base"].as_str(), d["added"].as_u64(), d["removed"].as_u64()),
             (Some("gate"), Some(0), Some(0))
         );
-        spec(&mut s, "Outcome", "One click to HubSpot");
-        let d = s.spec_diff(1, Level::Idea, "gate").unwrap();
-        assert_eq!(d["added"], 1, "{d}");
+        require(&mut s, "One click must open HubSpot.");
+        let d = s.spec_diff(1, Level::Domain, "gate").unwrap();
         let added: Vec<&Value> = d["hunks"].as_array().unwrap().iter().filter(|h| h["op"] == "add").collect();
-        assert_eq!(added[0]["text"], "- One click to HubSpot");
+        assert!(added.iter().any(|h| h["text"] == "  text: One click must open HubSpot."), "{d}");
         // Not committed anywhere: the base is empty.
-        assert_eq!(s.spec_diff(1, Level::Idea, "commit").unwrap()["base"], "empty");
-        let sum = s.spec_diff_summary(1, "gate").unwrap();
-        assert_eq!(sum.len(), Level::ALL.len());
-        assert_eq!(sum[0]["added"], 1);
+        assert_eq!(s.spec_diff(1, Level::Domain, "commit").unwrap()["base"], "empty");
+        assert_eq!(s.spec_diff_summary(1, "gate").unwrap().len(), Level::ALL.len());
         assert!(s.spec_diff(9, Level::Idea, "gate").is_err());
         let log = std::fs::read_to_string(s.feature_dir(&f).join("log.jsonl")).unwrap();
         assert!(log.contains("\"kind\":\"gate\""), "{log}");
-    }
-
-    #[test]
-    fn spec_items_are_replaced_through_act() {
-        let (_d, mut s) = session();
-        let f = feature(&mut s);
-        spec(&mut s, "Problem", "No lnk");
-        let a: Action = serde_json::from_value(
-            json!({"do": "spec", "feature": 1, "level": "idea", "section": "Problem", "replace": {"old": "No lnk", "new": "No link"}}),
-        )
-        .unwrap();
-        s.act(a).unwrap();
-        let items = s.spec_of(&f, Level::Idea).items("Problem").to_vec();
-        assert!(
-            items.contains(&"No link".to_string()) && !items.contains(&"No lnk".to_string()),
-            "{items:?}"
-        );
-        let a: Action =
-            serde_json::from_value(json!({"do": "spec", "section": "Problem", "replace": {"old": "gone", "new": "x"}})).unwrap();
-        assert!(s.act(a).is_err());
     }
 
     #[test]
@@ -446,70 +447,75 @@ mod tests {
         let dir = s.feature_dir(&f);
         std::fs::create_dir_all(dir.join("meetings")).unwrap();
         std::fs::write(dir.join("meetings/session-1.md"), "# Session 1\n").unwrap();
-        std::fs::write(dir.join("01-idea.gate.md"), "").unwrap();
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
         let files = s.feature_files(1).unwrap();
         let get = |p: &str| files.iter().find(|v| v["path"] == p).cloned();
-        assert_eq!(get("02-domain.md").unwrap()["exists"], false);
-        assert_eq!(get("02-domain.md").unwrap()["floor"], "domain");
-        assert_eq!(get("01-idea.md").unwrap()["editable"], true);
-        assert_eq!(get("01-idea.gate.md").unwrap()["kind"], "gate");
+        assert_eq!(get(SPEC).unwrap()["kind"], "spec");
+        assert_eq!(get("specs/hubspot-link/scenarios.feature").unwrap()["editable"], true);
         assert_eq!(get("meetings/session-1.md").unwrap()["editable"], false);
         assert!(get("notes.txt").is_none() && get("log.jsonl").is_none());
 
-        // Write a spec that did not exist; the gate sees it.
-        let r = s.read_feature_file(1, "02-domain.md").unwrap();
-        assert_eq!(r["text"], "");
-        let text = "# Domain\n\n## Rules\n\n- No link\n";
-        let w = s
-            .write_feature_file(1, "02-domain.md", text, r["hash"].as_str(), Some("Jonny"))
-            .unwrap();
-        assert_eq!(w["hash"], file_hash(text));
-        assert_eq!(s.spec_of(&f, Level::Domain).items("Rules"), ["No link"]);
-        // Hand edits count for the gate.
-        let r = s.read_feature_file(1, "01-idea.md").unwrap();
-        let idea = format!("{}\n## Outcome\n\n- One click\n", r["text"].as_str().unwrap());
-        s.write_feature_file(1, "01-idea.md", &idea, r["hash"].as_str(), Some("Jonny"))
-            .unwrap();
-        assert!(s.gate_of(&f, Level::Idea).iter().any(|c| c.ok && c.what.starts_with("Outcome")));
+        // A hand edit of the YAML counts for the gate.
+        let r = s.read_feature_file(1, SPEC).unwrap();
+        let text = r["text"].as_str().unwrap().replace("owner: ''", "owner: Jonny");
+        let w = s.write_feature_file(1, SPEC, &text, r["hash"].as_str(), Some("Jonny")).unwrap();
+        assert_eq!(w["hash"], file_hash(&text));
+        assert_eq!(s.spec_reports(&f)[0].owner, "Jonny");
+        assert!(s
+            .gate_of(&f, Level::Idea)
+            .iter()
+            .any(|c| c.ok && c.what.starts_with("The spec has")));
+        // A broken file closes it, and is not overwritten by a change through the room.
+        s.write_feature_file(1, SPEC, "id: [", w["hash"].as_str(), None).unwrap();
+        assert!(s.gate_of(&f, Level::Domain).iter().any(|c| !c.ok && c.needed.contains("spec.yaml")));
+        let a: Action = serde_json::from_value(json!({"do": "spec", "title": "x"})).unwrap();
+        assert!(s.act(a).is_err());
+        assert_eq!(s.read_feature_file(1, SPEC).unwrap()["text"], "id: [");
         // A stale base is a conflict; the current text comes back.
-        let stale = s.write_feature_file(1, "02-domain.md", "x", r["hash"].as_str(), None).unwrap_err();
-        assert!(matches!(stale, FileError::Conflict { ref text, .. } if text.contains("No link")));
+        let stale = s.write_feature_file(1, SPEC, "x", r["hash"].as_str(), None).unwrap_err();
+        assert!(matches!(stale, FileError::Conflict { ref text, .. } if text == "id: ["));
         let log = std::fs::read_to_string(dir.join("log.jsonl")).unwrap();
         assert!(log.contains("\"kind\":\"edit\"") && log.contains("\"actor\":\"Jonny\""), "{log}");
+        // A spec called `login` is a spec, not a log.
+        s.write_feature_file(1, "specs/login/spec.yaml", "id: login\n", None, None).unwrap();
 
         // Read-only and confined.
         assert!(matches!(
             s.write_feature_file(1, "meetings/session-1.md", "x", None, None),
             Err(FileError::ReadOnly(_))
         ));
-        assert!(matches!(
-            s.write_feature_file(1, "01-idea.gate.md", "x", None, None),
-            Err(FileError::ReadOnly(_))
-        ));
         for bad in [
             "../0001-hubspot-link.md",
-            "/etc/passwd.md",
-            "./01-idea.md",
+            "../../specs/floor-gate/spec.yaml",
+            "specs/../../other/spec.yaml",
+            "/etc/passwd.yaml",
+            "./specs/x/spec.yaml",
             "a/../../x.md",
             "notes.txt",
+            "log.jsonl",
             "",
         ] {
             assert!(matches!(s.read_feature_file(1, bad), Err(FileError::Bad(_))), "{bad}");
+            assert!(
+                matches!(s.write_feature_file(1, bad, "x", None, None), Err(FileError::Bad(_))),
+                "{bad}"
+            );
         }
-        assert!(matches!(
-            s.write_feature_file(1, "new.md", "x", None, None),
-            Err(FileError::NotFound(_))
-        ));
+        for new in ["new.md", "new.yaml", "specs/x/y/spec.yaml"] {
+            assert!(
+                matches!(s.write_feature_file(1, new, "x", None, None), Err(FileError::NotFound(_))),
+                "{new}"
+            );
+        }
         assert!(matches!(s.read_feature_file(1, "missing.md"), Err(FileError::NotFound(_))));
         #[cfg(unix)]
         {
-            let outside = dir.parent().unwrap().join("secret.md");
+            let outside = dir.parent().unwrap().join("secret.yaml");
             std::fs::write(&outside, "secret").unwrap();
-            std::os::unix::fs::symlink(&outside, dir.join("link.md")).unwrap();
-            assert!(matches!(s.read_feature_file(1, "link.md"), Err(FileError::Bad(_))));
+            std::os::unix::fs::symlink(&outside, dir.join("link.yaml")).unwrap();
+            assert!(matches!(s.read_feature_file(1, "link.yaml"), Err(FileError::Bad(_))));
             assert!(matches!(
-                s.write_feature_file(1, "link.md", "x", None, None),
+                s.write_feature_file(1, "link.yaml", "x", None, None),
                 Err(FileError::Bad(_))
             ));
             assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret");

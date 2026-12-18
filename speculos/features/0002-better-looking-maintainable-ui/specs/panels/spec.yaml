@@ -1,0 +1,7 @@
+id: panels
+title: The panels use a maintained library
+owner: Jan
+why: The web UI is ugly and hard to maintain. Maintained controls replace our own.
+requirements:
+  - id: R1
+    text: The Inspector, Decisions, History and Session panels must keep working with the Radix UI controls.

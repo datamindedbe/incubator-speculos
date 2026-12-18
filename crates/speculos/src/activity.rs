@@ -178,12 +178,17 @@ fn describe(l: &LogLine) -> Option<(&'static str, String, String)> {
                 ("move", actor, what)
             }
             "spec" => {
-                let (sign, item) = if d["add"].is_string() {
-                    ("+", s("add"))
+                let text = if d["requirement"].is_string() {
+                    format!("{} requirement: {}", s("id"), s("requirement"))
+                } else if d["scenario"].is_object() {
+                    format!("{} scenario: {}", s("id"), d["scenario"]["name"].as_str().unwrap_or(""))
+                } else if d["remove"].is_string() {
+                    format!("removed {}", s("remove"))
                 } else {
-                    ("−", s("remove"))
+                    let fields = ["title", "owner", "why"].iter().filter(|k| d[**k].is_string());
+                    format!("changed the {}", fields.copied().collect::<Vec<_>>().join(", "))
                 };
-                ("spec", actor, format!("{} {sign} {item}", s("section")))
+                ("spec", actor, text.trim().to_string())
             }
             "feature" => ("action", actor, format!("feature started: {}", s("title"))),
             other => ("action", actor, other.to_string()),

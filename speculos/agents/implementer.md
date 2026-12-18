@@ -41,7 +41,12 @@ which is a jj workspace of its own: nobody else works here.
   `npx --no-install tsc`) and `jj`, run in the folder they are for; the web is
   the npm registry only. If the work needs another command, such as cargo, say
   so at the end: a person or the room agent runs it.
-- Do not change the model in speculos/: the trace agents update it after review.
+- The feature's specs are in speculos/specs/<capability>/ of this workspace.
+  Write the code for every scenario step (here: crates/speculos-core/tests/scenarios.rs)
+  until all scenarios pass. A step without code counts as failed. Do not change
+  a spec to make it pass: say what does not fit instead.
+- Do not change anything else in speculos/: the trace agents update the model
+  after review.
 - Describe the change with `jj describe -m "<title>"` and a body saying which
   decision it implements. Do not push.
 

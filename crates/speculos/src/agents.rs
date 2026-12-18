@@ -273,7 +273,7 @@ const RULES: &str = r#"You take part in a live software design session around a 
 Answer with JSON: {"say": "...", "ops": [...], "decision": {...}}
 - "say": what you would say out loud to the room, in one or two short sentences, in the language people speak. Leave it empty ("") when you have nothing new to add: most of the time you stay silent. Never repeat yourself or others.
 - "ops": model changes you propose, in the operation format below (optional). The room accepts or rejects them. Give new elements an "id" and a "context".
-- "spec": items for the spec of the floor the room is on (optional): [{"section": "Rules", "item": "An owner gets at most one reminder a week"}]. Use the floor's section names. Whenever people clearly state something that belongs in a section (on the Idea floor: who has the problem, the problem, the outcome), add it as one short item in English, even when you say nothing. Skip what the spec already has; people can remove items.
+- "spec": changes to the feature's spec (optional): [{"requirement": "An owner must get at most one reminder a week.", "scenario": {"name": "Second stale asset", "steps": ["Given an owner who got a reminder on Monday", "When another asset goes stale on Tuesday", "Then the owner gets no second reminder"]}}]. A requirement is one sentence with "must"; every step starts with Given, When, Then, And or But. "id": "R2" rewrites that requirement or adds the scenario to it; "title", "owner" and "why" set those fields; "capability" says which spec when the feature has several. Whenever people clearly state one of these, write it down in English, even when you say nothing. Skip what the spec already has. On the Idea floor only title, owner and why.
 - Decisions are drafted by the interpreter, not by you, unless the room delegated a level to you or you are the bellboy.
 Stay at the room's level (see the room state): at the context level systems and people, at the container level containers of the system in view, at the component level components of the container in view. Save details for the level they belong to.
 Do not repeat what the interpreter already proposed (pending suggestions) or what you said before.
@@ -296,7 +296,7 @@ pub fn spawn(shared: Shared, mut rx: mpsc::UnboundedReceiver<Event>, openrouter:
                 continue;
             }
             if event.trigger == Trigger::Ship {
-                ship(shared.clone(), repo.clone(), event.agent.clone().unwrap_or_default());
+                ship(shared.clone(), repo.clone());
                 continue;
             }
             // With a code repository, the Code floor builds through the agent service.
@@ -490,10 +490,10 @@ fn restart(shared: Shared, repo: PathBuf) {
     });
 }
 
-/// Pushes the feature's built change: onto main, or as a pull request.
-fn ship(shared: Shared, repo: PathBuf, to: String) {
+/// Pushes the feature's built change as a pull request: nothing goes to main without its checks.
+fn ship(shared: Shared, repo: PathBuf) {
     tokio::spawn(async move {
-        let (f, title, why, numbers) = {
+        let (f, title, why, numbers, specs, model) = {
             let mut s = shared.lock().await;
             match s.feature() {
                 Some(f) => (
@@ -505,6 +505,8 @@ fn ship(shared: Shared, repo: PathBuf, to: String) {
                         .filter(|d| d.feature == Some(f.number))
                         .map(|d| d.number)
                         .collect::<Vec<_>>(),
+                    s.drafts(f),
+                    s.file.clone(),
                 ),
                 None => {
                     s.say("No feature to push.");
@@ -514,7 +516,11 @@ fn ship(shared: Shared, repo: PathBuf, to: String) {
         };
         let dir = build_dir(&repo, f, &numbers);
         let dry = std::env::var_os("SPECULOS_SHIP_DRY_RUN").is_some();
-        let result = tokio::task::spawn_blocking(move || ship_now(&dir, &to, f, &title, &why, dry)).await;
+        let result = tokio::task::spawn_blocking(move || {
+            specs_built(&specs, &specs_in(&dir, &repo, &model))?;
+            ship_now(&dir, f, &title, &why, dry)
+        })
+        .await;
         let text = match result {
             Ok(Ok(t)) => t,
             Ok(Err(e)) => format!("Could not push: {e}"),
@@ -524,7 +530,32 @@ fn ship(shared: Shared, repo: PathBuf, to: String) {
     });
 }
 
-fn ship_now(dir: &Path, to: &str, f: u32, title: &str, why: &str, dry: bool) -> Result<String> {
+/// The folder with the product's specs in an agent's workspace.
+fn specs_in(workspace: &Path, repo: &Path, model: &Path) -> PathBuf {
+    let dir = crate::specs::dir(&crate::workspace::canonical(model));
+    workspace.join(
+        dir.strip_prefix(crate::workspace::canonical(repo))
+            .unwrap_or(Path::new("speculos/specs")),
+    )
+}
+
+/// Whether the build has the feature's specs as they are now, so CI checks the code against them.
+fn specs_built(drafts: &[(String, speculos_core::spec::Files)], built: &Path) -> Result<()> {
+    let old: Vec<&str> = drafts
+        .iter()
+        .filter(|(id, files)| crate::specs::read(&built.join(id)) != *files)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    if old.is_empty() {
+        return Ok(());
+    }
+    Err(anyhow!(
+        "the build does not have the feature's specs as they are now ({}): build it again first",
+        old.join(", ")
+    ))
+}
+
+fn ship_now(dir: &Path, f: u32, title: &str, why: &str, dry: bool) -> Result<String> {
     if !dir.exists() {
         return Err(anyhow!("feature {f:04} is not built yet: say \"build it\" first"));
     }
@@ -579,43 +610,18 @@ fn ship_now(dir: &Path, to: &str, f: u32, title: &str, why: &str, dry: bool) -> 
     // A dry run stops here: the repository is shared, so bookmarks stay put.
     if dry {
         return Ok(format!(
-            "Dry run: \"{head}\" is rebased on main with no conflicts and would go {}.",
-            if to == "main" { "to main" } else { "out as a pull request" }
+            "Dry run: \"{head}\" is rebased on main with no conflicts and would go out as a pull request."
         ));
     }
-    match to {
-        "main" => {
-            // Main only moves forward.
-            if run(&[
-                "jj",
-                "log",
-                "--no-graph",
-                "-r",
-                &format!("main@origin & ::{rev}"),
-                "-T",
-                "commit_id",
-            ])?
-            .is_empty()
-            {
-                return Err(anyhow!("the change does not build on main; it needs a look"));
-            }
-            run(&["jj", "bookmark", "set", "main", "-r", rev])?;
-            run(&["jj", "git", "push", "-b", "main"])?;
-            Ok(format!("Pushed to main: {head}."))
-        }
-        _ => {
-            let branch = format!("speculos/feature-{f:04}-{}", speculos_core::model::slugify(title));
-            run(&["jj", "bookmark", "set", &branch, "-r", rev])?;
-            run(&["jj", "git", "push", "--allow-new", "-b", &branch])?;
-            let body = format!(
-                "Feature {f:04}: {title}\n\nWhy: {why}\n\n{summary}\n\nBuilt by the SpeculOS Implementer from the feature's decisions."
-            );
-            let url = run(&[
-                "gh", "pr", "create", "--head", &branch, "--base", "main", "--title", &head, "--body", &body,
-            ])?;
-            Ok(format!("Pull request opened: {url}"))
-        }
-    }
+    let branch = format!("speculos/feature-{f:04}-{}", speculos_core::model::slugify(title));
+    run(&["jj", "bookmark", "set", &branch, "-r", rev])?;
+    run(&["jj", "git", "push", "--allow-new", "-b", &branch])?;
+    let body =
+        format!("Feature {f:04}: {title}\n\nWhy: {why}\n\n{summary}\n\nBuilt by the SpeculOS Implementer from the feature's decisions.");
+    let url = run(&[
+        "gh", "pr", "create", "--head", &branch, "--base", "main", "--title", &head, "--body", &body,
+    ])?;
+    Ok(format!("Pull request opened: {url}"))
 }
 
 /// Whether the room spoke to this agent: its full name anywhere, or the
@@ -715,9 +721,9 @@ const MODERATOR_JSON: &str = r#"Answer with JSON and nothing else:
 - "agenda": the open questions of this floor in order, each with who answers it; mark what was settled as done. Leave it out to keep the agenda as it is.
 - "do" takes {"do":"down"}, {"do":"up"}, {"do":"check"} (the bellboy checks this level), {"do":"implement"} (only when people want it built),
   {"Invite": {"person": "Jan", "why": "the API shape changes", "cat": true}} (ask a person to join; "cat": true when their cat, a proxy agent, may come instead),
-  {"SendBack": {"floor": "context", "reason": "contradicts context.md rule 2"}} (propose the floor to go back to; a person confirms or picks another),
-  {"do":"spec","section":"Outcome","add":"Stale assets drop below 5% in a quarter"} (write what people clearly stated into a section of this floor's spec;
-  use the floor's section names, one short item each, in English; skip what the spec already has). Do this even when you otherwise stay quiet.
+  {"SendBack": {"floor": "context", "reason": "contradicts R2 of reminders"}} (propose the floor to go back to; a person confirms or picks another),
+  {"do":"spec","owner":"Sofie"} or {"do":"spec","requirement":"A reminder must arrive within 5 minutes.","scenario":{"name":"Slack is slow","steps":["Given ...","When ...","Then ..."]}}
+  (write what people clearly stated into the feature's spec, in English; a requirement has the word "must"; skip what the spec already has; on the Idea floor only title, owner and why). Do this even when you otherwise stay quiet.
   Leave "do" out otherwise.
 - Before you call the floor settled or suggest going down, read "Gate to leave" in the room state: only when every item is [x] is it settled.
   Otherwise name what is still open.
@@ -802,9 +808,9 @@ pub fn parse_moderator(v: &Value, moderator: &str) -> ModeratorReply {
                     | Action::SendBack { .. }
             )
         }) {
-            // The moderator never forces a gate: overriding is for people.
+            // The moderator never passes a closed gate: overriding is for people.
             actions.push(match a {
-                Action::Down { into, .. } => Action::Down { into, force: false },
+                Action::Down { into, .. } => Action::Down { into, reason: None },
                 a => a,
             });
         }
@@ -853,35 +859,25 @@ pub fn promotions(v: &Value) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// Spec edits in an agent's answer, for the floor the room is on: the
-/// `"spec": [{"section", "item"}]` list and `{"do": "spec", "section", "add"}`
-/// entries in `"do"`. Empty sections and items are dropped.
+/// Spec changes in an agent's answer: the `"spec": [{...}]` list and the
+/// `{"do": "spec", ...}` entries in `"do"`, in the shape of `Action::Spec`.
 pub fn spec_actions(v: &Value) -> Vec<crate::state::Action> {
-    let text = |x: &Value| x.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
-    let mut out = vec![];
     let listed = v["spec"].as_array().into_iter().flatten();
     let done = v["do"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|a| a["do"].as_str().is_some_and(|d| d.eq_ignore_ascii_case("spec")));
-    for item in listed.chain(done) {
-        let Some(section) = text(&item["section"]) else { continue };
-        let add = text(&item["add"]).or_else(|| text(&item["item"]));
-        let remove = text(&item["remove"]);
-        if add.is_none() && remove.is_none() {
-            continue;
-        }
-        out.push(crate::state::Action::Spec {
-            feature: None,
-            level: None,
-            section,
-            add,
-            remove,
-            replace: None,
-        });
-    }
-    out
+    listed
+        .chain(done)
+        .filter_map(|item| {
+            let mut item = item.clone();
+            item.as_object_mut()?.insert("do".into(), json!("spec"));
+            serde_json::from_value(item)
+                .map_err(|e| eprintln!("agents: a spec change nobody can read: {e}"))
+                .ok()
+        })
+        .collect()
 }
 
 /// An `Invite` from `{"person", "why", "cat"}`.
@@ -925,7 +921,7 @@ fn fill(instructions: &str, s: &crate::state::Session) -> String {
 async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
     let s = shared.lock().await;
     let mut out = format!("Model:\n{}\n{}", export::outline(&s.preview()), s.room());
-    // The feature's specs, floor by floor, down to where the room is.
+    // The feature's specs: the same ones on every floor.
     if let (Some(f), Some(here)) = (s.feature().cloned(), s.level()) {
         let floors: Vec<&str> = s.floors_on().into_iter().map(Level::name).collect();
         out += &format!(
@@ -934,8 +930,8 @@ async fn briefing(shared: &Shared, event: &Event, new: &[Segment]) -> String {
             floors.join(", "),
             here.name()
         );
-        for l in s.floors_on().into_iter().filter(|l| *l <= here) {
-            out += &format!("\n{}", s.spec_of(&f, l).render(&f.title));
+        for (id, files) in s.drafts(&f) {
+            out += &format!("\n### {id}\n\n```yaml\n{}```\n\n```gherkin\n{}```\n", files.spec, files.scenarios);
         }
     }
     if let Some(l) = event.level {
@@ -1221,7 +1217,7 @@ async fn run_llm(
         if entered && open.is_empty() && review.is_empty() && !waiting && s.level() == Some(level) {
             if level == Level::Code {
                 s.implement_feature();
-            } else if let Err(e) = s.act(crate::state::Action::Down { into: None, force: true }) {
+            } else if let Err(e) = s.act(crate::state::Action::Down { into: None, reason: None }) {
                 s.say(&e);
             }
         }
@@ -1367,13 +1363,18 @@ async fn run_claude(shared: &Shared, def: &Def, event: &Event, repo: &Path, usag
     let cwd = match (def.workspace, event.decision) {
         // Building a feature: one workspace per feature.
         (Workspace::Decision, _) if event.trigger == Trigger::DecisionImplementing => {
-            let f = shared
-                .lock()
-                .await
-                .feature()
-                .map(|f| f.number)
-                .ok_or_else(|| anyhow!("no open feature"))?;
-            agent_workspace(repo, &format!("f{f:04}"))?
+            let (f, specs, model) = {
+                let s = shared.lock().await;
+                let f = s.feature().ok_or_else(|| anyhow!("no open feature"))?;
+                (f.number, s.drafts(f), s.file.clone())
+            };
+            let workspace = agent_workspace(repo, &format!("f{f:04}"))?;
+            // The change that builds a feature also brings its specs, so CI runs their scenarios.
+            let dir = specs_in(&workspace, repo, &model);
+            for (id, files) in &specs {
+                crate::specs::write(&dir.join(id), files).with_context(|| format!("cannot write the spec {id}"))?;
+            }
+            workspace
         }
         (Workspace::Decision, Some(n)) => decision_workspace(repo, n)?,
         (Workspace::Decision, None) => return Err(anyhow!("{} works per decision; run it on one", def.name)),
@@ -1555,7 +1556,7 @@ mod tests {
         assert_eq!(agenda.len(), 2);
         assert_eq!((agenda[0].who.as_str(), agenda[1].done), ("Pieter", true));
         assert_eq!(r.actions.len(), 4, "{:?}", r.actions);
-        assert!(matches!(r.actions[0], Action::Down { force: false, .. }));
+        assert!(matches!(r.actions[0], Action::Down { reason: None, .. }));
         assert!(matches!(&r.actions[1], Action::Invite { person, cat: true, .. } if person == "Jan"));
         assert!(matches!(&r.actions[2], Action::SendBack { floor: Level::Context, proposed_by: Some(p), .. } if p == "moderator"));
         assert!(matches!(&r.actions[3], Action::Invite { person, cat: false, .. } if person == "Sofie"));
@@ -1587,27 +1588,57 @@ mod tests {
         use crate::state::Action;
         let v = json!({
             "say": "",
-            "do": [{"do": "spec", "section": "Outcome", "add": "Fewer stale assets"}, {"do": "down"}],
-            "spec": [{"section": "Who", "item": "Asset owners"}, {"section": "", "item": "dropped"}]
+            "do": [{"do": "spec", "owner": "Jonny"}, {"do": "down"}],
+            "spec": [
+                {"requirement": "An owner must get one reminder a week.", "scenario": {"name": "Monday", "steps": ["Given a stale asset", "Then its owner gets one reminder"]}},
+                {"requirement": 7}
+            ]
         });
         let r = parse_moderator(&v, "moderator");
-        let specs: Vec<(String, Option<String>)> = r
+        let specs: Vec<(Option<&str>, Option<&str>, usize)> = r
             .actions
             .iter()
             .filter_map(|a| match a {
-                Action::Spec { section, add, .. } => Some((section.clone(), add.clone())),
+                Action::Spec {
+                    requirement,
+                    owner,
+                    scenario,
+                    ..
+                } => Some((
+                    requirement.as_deref(),
+                    owner.as_deref(),
+                    scenario.as_ref().map_or(0, |s| s.steps.len()),
+                )),
                 _ => None,
             })
             .collect();
         assert_eq!(
             specs,
-            [
-                ("Who".to_string(), Some("Asset owners".to_string())),
-                ("Outcome".to_string(), Some("Fewer stale assets".to_string()))
-            ]
+            [(Some("An owner must get one reminder a week."), None, 2), (None, Some("Jonny"), 0)]
         );
-        assert!(r.actions.iter().any(|a| matches!(a, Action::Down { force: false, .. })));
-        assert_eq!(spec_actions(&v).len(), 2);
+        assert!(r.actions.iter().any(|a| matches!(a, Action::Down { reason: None, .. })));
+    }
+
+    #[test]
+    fn a_build_without_the_latest_specs_does_not_ship() {
+        let tmp = std::env::temp_dir().join(format!("speculos-specs-built-{}", std::process::id()));
+        let files = |why: &str| speculos_core::spec::Files {
+            spec: format!("id: digest\nwhy: {why}\n"),
+            scenarios: "Feature: Digest\n".into(),
+        };
+        let drafts = [("digest".to_string(), files("new"))];
+        assert!(specs_built(&drafts, &tmp).is_err(), "not there");
+        crate::specs::write(&tmp.join("digest"), &files("old")).unwrap();
+        assert!(specs_built(&drafts, &tmp).unwrap_err().to_string().contains("digest"));
+        crate::specs::write(&tmp.join("digest"), &files("new")).unwrap();
+        assert!(specs_built(&drafts, &tmp).is_ok());
+        let dir = specs_in(
+            Path::new("/w/a/f0001"),
+            Path::new("/w/shop"),
+            Path::new("/w/shop/docs/speculos.yaml"),
+        );
+        assert_eq!(dir, Path::new("/w/a/f0001/docs/specs"));
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

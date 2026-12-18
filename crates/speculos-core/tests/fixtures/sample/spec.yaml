@@ -1,0 +1,12 @@
+id: sample
+title: One scenario for every way a run can end
+owner: Mathias
+requirements:
+  - id: R1
+    text: A step that works must pass.
+  - id: R2
+    text: A step that breaks must fail.
+  - id: R3
+    text: A step without code must fail.
+  - id: R4
+    text: Every row of an outline must pass.

@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, report } from './api';
 import type { Diff } from './api';
 import type { Kind, Model } from './types';
 import './elevator.css';
@@ -112,7 +112,7 @@ export function Elevator({ viewKey, selected, model, diff, onNavigate }: {
             aria-current={on ? 'location' : undefined}
             title={on ? `You are here: ${label}` : `Go to ${label}`}
             // Nothing selected: the room goes there, into what the feature is about.
-            onClick={() => !on && (t.view ? onNavigate(t.view) : api.act({ do: 'level', level: LEVEL_OF[key] }).catch(() => undefined))}
+            onClick={() => !on && (t.view ? onNavigate(t.view) : api.act({ do: 'level', level: LEVEL_OF[key] }).catch(report))}
           >
             <i className="car" />
             <span className="label">{label}</span>

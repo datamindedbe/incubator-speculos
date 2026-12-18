@@ -1,0 +1,17 @@
+id: spec-check
+title: Checking a spec and the code behind it
+owner: Mathias
+why: Markdown specs are too loose to enforce. A spec that is checked keeps the code and the room in step.
+requirements:
+  - id: R1
+    text: A spec with a broken structure must be refused, with every error named.
+  - id: R2
+    text: Every requirement must have at least one scenario.
+  - id: R3
+    text: A scenario must name a requirement of its spec.
+  - id: R4
+    text: A failed scenario must block the merge.
+  - id: R5
+    text: A scenario that did not run must block the merge.
+  - id: R6
+    text: A requirement must be shown as passed, failed or not run.

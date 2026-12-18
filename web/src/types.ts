@@ -250,17 +250,22 @@ export interface Decision {
 export type Level = 'idea' | 'domain' | 'context' | 'container' | 'component' | 'code';
 export const LEVELS: Level[] = ['idea', 'domain', 'context', 'container', 'component', 'code'];
 
-/** One floor of a feature: its spec, who fills its roles, and its gate. */
+export type Outcome = 'passed' | 'failed' | 'not-run';
+
+/** A spec after its checks: what is wrong with it, and how its scenarios did in the last test run. */
+export interface SpecReport {
+  id: string;
+  title: string;
+  owner: string;
+  why: string;
+  errors: string[];
+  requirements: { id: string; text: string; outcome: Outcome; scenarios: { name: string; steps: string[]; outcome: Outcome }[] }[];
+}
+
+/** One floor of a feature: who fills its roles, and its gate. */
 export interface FloorInfo {
   level: Level;
-  /** The name of the spec this floor hands down. */
-  spec: string;
-  sections: [string, string[]][];
   roles: string[];
-  /** Section to the form each of its items takes, like "Given …, when …, then …". */
-  forms?: Record<string, string>;
-  /** Sections that must have an item before the feature leaves the floor. */
-  required?: string[];
   /** Role to a person's name, `proxy:Name`, or an agent id. */
   crew: Record<string, string>;
   /** The gate's checklist; `needed` says what it takes to tick off an open item. */
@@ -353,6 +358,8 @@ export interface Feature {
   pr?: string;
   crew?: Partial<Record<Level, Record<string, string>>>;
   floors?: FloorInfo[];
+  /** The specs the feature adds or changes. */
+  specs?: SpecReport[];
   invites?: Invite[];
   sendBack?: SendBack | null;
   /** ADRs this feature breaks, as the rules guard last said. */
@@ -533,15 +540,13 @@ export interface FeatureDiff {
   code: { from: string; files: number; added: number; removed: number; diff: string };
 }
 
-export type FeatureFileKind = 'spec' | 'gate' | 'decisions' | 'scenarios' | 'log' | 'doc';
+export type FeatureFileKind = 'spec' | 'decisions' | 'scenarios' | 'log' | 'doc';
 
 /** GET /api/features/{n}/files */
 export interface FeatureFile {
   path: string;
   kind: FeatureFileKind;
   editable: boolean;
-  exists: boolean;
-  floor?: Level;
 }
 
 /** GET /api/features/{n}/files/{path} */

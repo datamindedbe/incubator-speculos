@@ -368,8 +368,6 @@ li > .fw-md, li > .fw-md > p { display: inline; }
 /* Buttons that read as text */
 .fw .fw-plainbtn { border: 0; background: none; padding: 0; color: inherit; text-align: left; cursor: pointer; font-size: inherit; }
 .fw .fw-plainbtn:hover { color: var(--f-accent); }
-button.fw-specrow { width: 100%; }
-.fw-specopen { padding: 8px 0 20px 22px; max-width: 760px; }
 
 /* Diff, spec editing, decision detail, files */
 .fw-sheet.fw-wide { width: min(940px, 94vw); }
@@ -383,13 +381,10 @@ button.fw-specrow { width: 100%; }
 .fw-dl.chg { background: color-mix(in srgb, var(--f-warn) 10%, transparent); border-left-color: var(--f-warn); }
 .fw-dl.hdr { color: var(--f-mute); font-weight: 600; margin-top: 10px; }
 .fw-dl.same { color: var(--f-mute); }
-.fw-specsec { margin: 0 0 22px; }
-.fw-specsec > .fw-label { display: block; margin-bottom: 8px; }
-.fw-specitem { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; line-height: 1.6; max-width: 68ch; }
-.fw-specitem .fw-itemacts { display: inline-flex; gap: 12px; opacity: 0; transition: opacity .15s; }
-.fw-specitem:hover .fw-itemacts, .fw-specitem:focus-within .fw-itemacts { opacity: 1; }
-.fw-itemacts .fw-quietlink { margin: 0; font-size: 13px; }
-.fw-additem { display: flex; gap: 10px; align-items: center; margin-top: 6px; max-width: 68ch; }
+.fw-reqs { list-style: none; }
+.fw-spec .fw-reqs { padding: 0; }
+.fw-reqs summary { display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--f-line); cursor: pointer; }
+.fw-scenario { margin: 12px 0 12px 22px; }
 .fw-editparts { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
 .fw-editparts label { display: flex; flex-direction: column; gap: 6px; }
 .fw-editparts textarea { min-height: 90px; resize: vertical; line-height: 1.55; }

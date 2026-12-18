@@ -139,7 +139,10 @@ async fn relay_session(relay: Relay, join: Join, browser: WebSocket) -> Result<(
                 }
             }
             for seg in segments {
-                s.add_segment(Segment { feature: feature.or(seg.feature), ..seg });
+                s.add_segment(Segment {
+                    feature: feature.or(seg.feature),
+                    ..seg
+                });
             }
         }
         // Scribe is gone: end the browser's session too, so the tab doesn't stay "live".

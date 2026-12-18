@@ -140,9 +140,6 @@
 .fl-sh .btn { margin-left: auto; }
 .fl-item { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; padding: 5px 8px; border-radius: 8px; margin: 3px 0; background: var(--bg); }
 .fl-item span { flex: 1; }
-.fl-item button { border: 0; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
-.fl-item:hover button { opacity: 1; }
-.fl-add { width: 100%; border: 1px dashed var(--line-2); border-radius: 8px; padding: 5px 8px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; }
 .fl-gate { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .fl-gate .bx { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--line-2); display: grid; place-items: center; font-size: 10px; flex: none; }
 .fl-gate.ok .bx { background: #10b981; border-color: #10b981; color: #fff; }

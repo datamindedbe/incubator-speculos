@@ -26,7 +26,7 @@ You work in the feature's workspace, after the Implementer. Prove, don't
 fix: change no code.
 
 - Run the tests that cover the change, and the Gherkin specs under
-  `.speculoos/features/<f>/specs/`. Note which scenarios pass, fail or have
+  `speculos/specs/`. Note which scenarios pass, fail or have
   no step yet.
 - For each UI change, take a screenshot with Playwright.
 - Run `speculos diff` for the architecture diff: elements added, changed or

@@ -11,6 +11,7 @@ mod llm;
 mod mcp;
 mod scribe;
 mod server;
+mod specs;
 mod state;
 mod tracks;
 mod tts;
@@ -162,6 +163,13 @@ enum Cmd {
         strict: bool,
         #[arg(long)]
         json: bool,
+    },
+    /// Check the specs in speculos/specs and the results of their scenarios; fails when one is
+    /// broken, failed or did not run. Run the tests first
+    CheckSpecs {
+        /// The Cucumber JSON the tests wrote (default: target/cucumber.json next to the model)
+        #[arg(long)]
+        results: Option<PathBuf>,
     },
     /// Apply JSON operations (argument or stdin)
     Apply {
@@ -436,11 +444,8 @@ enum Cmd {
     Restart,
     /// Model Context Protocol server on stdio: track tools for agents (see `speculos::mcp`)
     Mcp,
-    /// Push the built feature as a pull request, or straight to main with --main
-    Ship {
-        #[arg(long)]
-        main: bool,
-    },
+    /// Open a pull request for the built feature
+    Ship,
     /// Skip a level (the current one when not given): the Specifier writes its decisions
     Skip {
         /// context, container or component
@@ -848,6 +853,27 @@ async fn run() -> Result<()> {
                 std::process::exit(2);
             }
         }
+        Cmd::CheckSpecs { results } => {
+            let model = workspace::canonical(&ctx.file);
+            let dir = specs::dir(&model);
+            let results = results.unwrap_or_else(|| model.with_file_name(specs::RESULTS_FILE));
+            let reports = specs::check(&dir, &results)?;
+            if reports.is_empty() {
+                println!("no specs in {}", dir.display());
+            }
+            let mut blocked = 0;
+            for r in &reports {
+                let wrong = r.blockers();
+                blocked += wrong.len();
+                println!("{} {}: {}", if wrong.is_empty() { "ok   " } else { "error" }, r.id, r.title);
+                for w in wrong {
+                    println!("      {w}");
+                }
+            }
+            if blocked > 0 {
+                bail!("{blocked} problem(s): the code does not follow the specs");
+            }
+        }
         Cmd::Apply { ops: src, dry_run } => {
             let src = match src.as_deref() {
                 None | Some("-") => {
@@ -1084,7 +1110,7 @@ async fn run() -> Result<()> {
         Cmd::Implement => act(&ctx, json!({"do": "implement"})).await?,
         Cmd::Restart => act(&ctx, json!({"do": "restart"})).await?,
         Cmd::Mcp => mcp::serve(&ctx.g.server).await?,
-        Cmd::Ship { main } => act(&ctx, json!({"do": "ship", "to": if main { "main" } else { "pr" }})).await?,
+        Cmd::Ship => act(&ctx, json!({"do": "ship"})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
         Cmd::Invite { person, why, cat } => act(&ctx, json!({"do": "invite", "person": person, "why": why, "cat": cat})).await?,
         Cmd::SendBack {

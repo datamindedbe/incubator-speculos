@@ -195,14 +195,12 @@ export const myName = () => localStorage.getItem('speculos.name') ?? '';
 export const isAdr = (d: Decision) => d.scope === 'architecture';
 export const drLabel = (d: Decision) => `${isAdr(d) ? 'ADR' : 'DR'} ${d.number}`;
 
-export type Need = { text: string; fill?: { kind: 'role'; role: string } | { kind: 'section'; section: string } };
+export type Need = { text: string; fill?: { role: string } };
 
 /** A gate item in plain language: what is needed, and how to fill it in when the UI can. */
 export function needOf(what: string): Need {
   const role = what.match(/^(.+?) is filled$/i);
-  if (role) return { text: `${role[1]}: name who does this on this floor`, fill: { kind: 'role', role: role[1] } };
-  const sec = what.match(/^(.+?) has at least one item$/i);
-  if (sec) return { text: `${sec[1]}: add at least one line to the spec`, fill: { kind: 'section', section: sec[1] } };
+  if (role) return { text: `${role[1]}: name who does this on this floor`, fill: { role: role[1] } };
   if (/decisions .* accepted/i.test(what)) return { text: 'Accept or reject the open decisions on this floor' };
   return { text: what };
 }

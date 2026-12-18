@@ -127,6 +127,7 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
         .route("/features/{number}/activity", get(get_activity))
         .route("/features/{number}/diff", get(feature_diff))
         .route("/features/{number}/specs/{floor}/diff", get(spec_diff))
+        .route("/specs", get(get_specs))
         .route("/features/{number}/files", get(feature_files))
         .route("/features/{number}/files/{*path}", get(get_feature_file).put(put_feature_file))
         .route("/people", get(get_people))
@@ -257,13 +258,16 @@ const ROOM_PROMPT: &str = "You are the one agent in a SpeculOS design room. Peop
 may be garbled, Dutch or English) and type. Each message gives what was said since the last one and the room \
 state. Do what people ask, right away, with your tools: the `speculos` CLI (see `speculos --help`) for the \
 model, features, decisions, levels and views; jj (never git), gh, cargo and npm for code. The repository is the \
-current directory. Build a feature yourself, in this repository. To merge: describe the change with jj, \
-move main to it and `jj git push`; `speculos ship --main` does that for a build in ../<repo>-agents/ \
-(`speculos ship` opens a pull request there); `speculos restart` rebuilds and restarts this server. Answer in one to three short \
+current directory. Build a feature yourself, in this repository. Every change reaches main through a pull request: \
+describe the change with jj, push a bookmark of its own and open the pull request with gh (`speculos ship` does that for \
+a build in ../<repo>-agents/). When people ask to merge, use `gh pr merge` once the checks pass; never push to main. A \
+feature's specs are in specs/<capability>/ of its folder: spec.yaml and scenarios.feature. Build it by putting them in \
+speculos/specs/ with code for every step; `speculos check-specs` must pass after the tests. \
+`speculos restart` rebuilds and restarts this server. Answer in one to three short \
 sentences in the language spoken: what you did, or the answer. You are also the moderator of the open track \
 (the speculos MCP tools, track_*): a track is a feature implemented stage by stage (context, container, component, \
 code), and each stage passes the gates stakeholders, proposals, decisions and spec in order. You are also the moderator of the feature session: act there with \
-session_act (fill roles, invite people or their cat, write the floor's spec, pass the gate and ride down, send back, \
+session_act (fill roles, invite people or their cat, write the feature's spec, pass the gate and ride down, send back, \
 promote). Keep an agenda for the floor with \
 agenda_set: the open questions in order and who answers each; set it when a floor starts and mark items done as \
 they are settled. After every exchange, call focus_set: the topic under discussion now, a short summary of what \
@@ -284,13 +288,21 @@ fn speculos_mcp(server: &str, feature: Option<u32>) -> String {
         .unwrap_or_else(|_| "speculos".into());
     // The tools act in this feature's room.
     let feature = feature.map(|n| n.to_string()).unwrap_or_default();
-    json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server, "SPECULOS_FEATURE": feature}}}}).to_string()
+    json!({"mcpServers": {"speculos": {"command": exe, "args": ["mcp"], "env": {"SPECULOS_SERVER": server, "SPECULOS_FEATURE": feature}}}})
+        .to_string()
 }
 
 /// One turn for the room's Claude Code session, resumed across turns, with the
 /// user's own settings and permissions. Its reasoning and tool calls are shown
 /// in the conversation as they happen; the answer is returned.
-async fn ask_claude(shared: &Shared, session: &mut Option<String>, server: &str, room: &str, said: &str, feature: Option<u32>) -> anyhow::Result<String> {
+async fn ask_claude(
+    shared: &Shared,
+    session: &mut Option<String>,
+    server: &str,
+    room: &str,
+    said: &str,
+    feature: Option<u32>,
+) -> anyhow::Result<String> {
     use tokio::io::AsyncBufReadExt;
     // The moderator style picked in the session also leads the room.
     let prompt = {
@@ -420,7 +432,11 @@ async fn claude_turn(
     feature: Option<u32>,
     batch: Vec<Segment>,
 ) {
-    let said = batch.iter().map(|s| format!("{}: {}", s.speaker, s.text)).collect::<Vec<_>>().join("\n");
+    let said = batch
+        .iter()
+        .map(|s| format!("{}: {}", s.speaker, s.text))
+        .collect::<Vec<_>>()
+        .join("\n");
     let room = {
         let s = shared.lock().await;
         s.send(json!({"type": "thinking", "on": true, "feature": feature}));
@@ -469,7 +485,9 @@ fn spawn_llm_worker(shared: Shared, openrouter: Option<(Arc<str>, String)>, serv
                 if s.settings.interpreter == InterpreterMode::Claude {
                     // A room whose moderator is still answering keeps its turns for the next round.
                     let running = busy.lock().await.clone();
-                    let (keep, run): (Vec<Segment>, Vec<Segment>) = std::mem::take(&mut s.llm_pending).into_iter().partition(|x| running.contains(&x.feature));
+                    let (keep, run): (Vec<Segment>, Vec<Segment>) = std::mem::take(&mut s.llm_pending)
+                        .into_iter()
+                        .partition(|x| running.contains(&x.feature));
                     s.llm_pending = keep;
                     let mut rooms: Vec<(Option<u32>, Vec<Segment>)> = vec![];
                     for seg in run {
@@ -928,7 +946,7 @@ async fn git_diff(State(s): State<Shared>, Query(q): Query<DiffQuery>) -> Respon
 
 #[derive(Deserialize)]
 struct SinceQuery {
-    /// `gate` (the default: the spec as it last passed its gate), `commit`
+    /// `gate` (the default: the specs as they passed the gate above), `commit`
     /// (HEAD) or a git revision.
     #[serde(default)]
     since: Option<String>,
@@ -948,7 +966,12 @@ fn file_error(e: crate::state::FileError) -> Response {
     }
 }
 
-/// One floor's spec against its gate snapshot, the last commit or a revision.
+/// The product's specs, each requirement with how its scenarios did in the last test run.
+async fn get_specs(State(s): State<Shared>) -> Response {
+    Json(s.lock().await.product_specs()).into_response()
+}
+
+/// What a floor changed in the feature's specs: since the gate above it, the last commit or a revision.
 async fn spec_diff(State(s): State<Shared>, AxPath((number, floor)): AxPath<(u32, String)>, Query(q): Query<SinceQuery>) -> Response {
     let Ok(level) = serde_json::from_value::<speculos_core::decision::Level>(json!(floor.to_ascii_lowercase())) else {
         return bad(StatusCode::NOT_FOUND, json!({"error": format!("no floor {floor}")}));
@@ -1339,7 +1362,11 @@ async fn put_settings(State(s): State<Shared>, Json(settings): Json<Settings>) -
 
 /// Runs a request in its feature's room: the `x-speculos-feature` header, or `?feature=` (websockets cannot send headers).
 async fn in_feature_room(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let from_header = req.headers().get("x-speculos-feature").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    let from_header = req
+        .headers()
+        .get("x-speculos-feature")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
     let from_query = req
         .uri()
         .query()

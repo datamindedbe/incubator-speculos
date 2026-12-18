@@ -1,14 +1,14 @@
 //! Live session state shared by every client of a running server: the model
 //! with undo/redo, the transcript, and voice suggestions.
 
-use crate::workspace;
+use crate::{specs, workspace};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use speculos_core::decision::{Decision, Draft, Level, Scope, Status};
 use speculos_core::feature::{self, Feature};
 use speculos_core::interpret::{self, Command, Context};
 use speculos_core::session::Session as Meeting;
-use speculos_core::spec::Spec;
+use speculos_core::spec::{self, Files, Report, Spec};
 use speculos_core::{lint, ops, Model, Op, ViewKind};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -132,7 +132,7 @@ fn steer(text: &str) -> Option<Action> {
         "naar beneden",
         "zoom in",
     ]) {
-        return Some(Action::Down { into: None, force: false });
+        return Some(Action::Down { into: None, reason: None });
     }
     if has(&[
         "skip this level",
@@ -217,23 +217,35 @@ pub enum Action {
     Switch {
         feature: u32,
     },
-    /// Add an item to, remove one from, or rewrite one in a section of a
-    /// floor's spec: `{"do": "spec", "feature"?: 3, "level"?: "domain",
-    /// "section": "Rules", "add"?: "…", "remove"?: "…", "replace"?: {"old": "…", "new": "…"}}`.
-    /// The open feature and the room's floor when not given; `replace` with an
-    /// empty `new` removes the item.
+    /// Change a spec of a feature: `{"do": "spec", "requirement": "A digest must
+    /// be sent on Monday.", "scenario": {"name": "Monday morning", "steps":
+    /// ["Given it is Monday", "Then the digest is sent"]}}`. A new `capability`
+    /// starts a new spec, or a change to the product's spec of that name.
     Spec {
+        /// The open feature when not given.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feature: Option<u32>,
-        #[serde(default)]
-        level: Option<Level>,
-        section: String,
-        #[serde(default)]
-        add: Option<String>,
-        #[serde(default)]
-        remove: Option<String>,
+        /// The spec's id; the feature's only spec when not given.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        replace: Option<SpecReplace>,
+        capability: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+        /// The text of a new requirement, or the new text of requirement `id`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requirement: Option<String>,
+        /// The requirement to rewrite, or the one the scenario is for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// A scenario for requirement `id`, or for the requirement added here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scenario: Option<NewScenario>,
+        /// The id of a requirement to drop. Its scenarios stay until someone edits the file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remove: Option<String>,
     },
     /// Fill a role on a floor: a person's name, `proxy:Name`, or an agent id.
     Crew {
@@ -258,9 +270,9 @@ pub enum Action {
     Down {
         #[serde(default)]
         into: Option<String>,
-        /// Leave even when the floor's gate is not green.
+        /// Why the room leaves although the floor's gate is closed.
         #[serde(default)]
-        force: bool,
+        reason: Option<String>,
     },
     Up,
     /// Reopen an earlier decision.
@@ -286,11 +298,8 @@ pub enum Action {
     Check {},
     /// Rebuild on the latest main and restart the server. Only when people ask.
     Restart {},
-    /// Push the built feature: "main", or "pr" for a pull request. Only when people ask.
-    Ship {
-        #[serde(default)]
-        to: String,
-    },
+    /// Open a pull request for the built feature. Only when people ask.
+    Ship {},
     /// Go to a level, one floor at a time: the elevator.
     Level {
         level: Level,
@@ -399,12 +408,34 @@ pub enum Action {
     },
 }
 
-/// An item of a spec section rewritten: `{"old": "…", "new": "…"}`.
+/// A scenario to add to a spec.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SpecReplace {
-    pub old: String,
-    #[serde(default)]
-    pub new: String,
+pub struct NewScenario {
+    pub name: String,
+    /// `Given …`, `When …`, `Then …`.
+    pub steps: Vec<String>,
+}
+
+/// Who owns a spec: the person, also when their cat fills the role.
+fn spec_owner(who: &str) -> &str {
+    let who = who.trim();
+    who.strip_prefix("proxy:").unwrap_or(who)
+}
+
+/// A spec id from a title or a name: lower case letters, digits and dashes.
+fn spec_id(name: &str) -> String {
+    let id: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let words: Vec<&str> = id.split('-').filter(|w| !w.is_empty()).collect();
+    let id = words.join("-").trim_start_matches(|c: char| !c.is_ascii_alphabetic()).to_string();
+    if id.is_empty() {
+        "spec".into()
+    } else {
+        id
+    }
 }
 
 /// The Decision section of an ADR body, shortened.
@@ -1226,52 +1257,140 @@ impl Session {
         records_dir(&self.file, "features").join(f.folder())
     }
 
-    /// A floor's spec as it is on disk, or an empty one.
-    pub fn spec_of(&self, f: &Feature, level: Level) -> Spec {
-        let path = self.feature_dir(f).join(Spec::file_name(level));
-        std::fs::read_to_string(path).map_or_else(|_| Spec::new(level), |t| Spec::parse(level, &t))
+    /// The folder with the specs a feature adds or changes.
+    fn drafts_dir(&self, f: &Feature) -> PathBuf {
+        self.feature_dir(f).join("specs")
     }
 
-    fn save_spec(&mut self, f: &Feature, spec: &Spec) {
-        let dir = self.feature_dir(f);
-        let written =
-            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(Spec::file_name(spec.level)), spec.render(&f.title)));
-        if let Err(e) = written {
-            eprintln!("features: cannot write the {} spec of {}: {e}", spec.level.name(), f.file);
+    /// The specs a feature adds or changes, by id.
+    pub fn drafts(&self, f: &Feature) -> Vec<(String, Files)> {
+        specs::read_all(&self.drafts_dir(f))
+    }
+
+    /// A feature's spec to change: its draft, else the product's spec of that
+    /// name, else a new one.
+    fn draft(&self, f: &Feature, id: &str) -> Files {
+        for folder in [self.drafts_dir(f).join(id), specs::dir(&self.file).join(id)] {
+            if folder.is_dir() {
+                return specs::read(&folder);
+            }
         }
-        self.send(json!({"type": "features", "features": self.features_json()}));
+        let owner = f.crew.get(&Level::Idea).and_then(|c| c.get("Owner")).map_or("", |o| spec_owner(o));
+        let new = Spec {
+            id: id.to_string(),
+            title: f.title.clone(),
+            owner: owner.to_string(),
+            why: f.why.clone(),
+            requirements: vec![],
+        };
+        Files {
+            spec: new.render(),
+            scenarios: spec::new_scenarios(&f.title),
+        }
+    }
+
+    fn save_draft(&mut self, f: &Feature, id: &str, files: &Files) -> Result<(), String> {
+        let folder = self.drafts_dir(f).join(id);
+        specs::write(&folder, files).map_err(|e| format!("cannot write {}: {e}", folder.display()))?;
+        self.broadcast_features();
+        Ok(())
+    }
+
+    /// A feature's specs, checked, with the results of its own build when there is one.
+    pub fn spec_reports(&self, f: &Feature) -> Vec<Report> {
+        let drafts = self.drafts(f);
+        if drafts.is_empty() {
+            return vec![];
+        }
+        let decisions: Vec<u32> = self
+            .decisions
+            .iter()
+            .filter(|d| d.feature == Some(f.number))
+            .map(|d| d.number)
+            .collect();
+        let repo = self.repo_dir();
+        let built = crate::agents::build_dir(&repo, f.number, &decisions);
+        let results = specs::results(&built.join(specs::RESULTS_FILE)).or_else(|| specs::results(&repo.join(specs::RESULTS_FILE)));
+        drafts.iter().map(|(id, files)| Report::new(id, files, results.as_ref())).collect()
+    }
+
+    /// The product's specs, checked against the last test run.
+    pub fn product_specs(&self) -> Vec<Report> {
+        let results = specs::results(&self.repo_dir().join(specs::RESULTS_FILE));
+        specs::read_all(&specs::dir(&self.file))
+            .iter()
+            .map(|(id, files)| Report::new(id, files, results.as_ref()))
+            .collect()
+    }
+
+    /// The feature's new owner also owns its specs, unless somebody else was named there.
+    fn own_drafts(&mut self, f: &Feature, before: &str, who: &str) -> Result<(), String> {
+        for (id, mut files) in self.drafts(f) {
+            // A file that cannot be read stays as it is; the gate says what is wrong with it.
+            let Ok(mut spec) = Spec::parse(&files.spec) else { continue };
+            if spec.owner.is_empty() || spec.owner == spec_owner(before) {
+                spec.owner = spec_owner(who).to_string();
+                files.spec = spec.render();
+                self.save_draft(f, &id, &files)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The folder the model is in.
+    fn repo_dir(&self) -> PathBuf {
+        self.file.parent().map(std::path::Path::to_path_buf).unwrap_or_default()
     }
 
     /// Whether a feature may leave a floor, line by line.
-    pub fn gate_of(&self, f: &Feature, level: Level) -> Vec<speculos_core::spec::Check> {
+    pub fn gate_of(&self, f: &Feature, level: Level) -> Vec<spec::Check> {
+        self.gate_with(f, level, &self.spec_reports(f))
+    }
+
+    fn gate_with(&self, f: &Feature, level: Level, specs: &[Report]) -> Vec<spec::Check> {
         let open = self
             .decisions
             .iter()
             .filter(|d| d.feature == Some(f.number) && d.level == Some(level) && d.status == Status::Proposed)
             .count();
-        let known = self.model.elements.iter().map(|e| e.id.clone()).collect();
-        speculos_core::spec::gate(&self.spec_of(f, level), &f.crew_at(level, None), open, &known)
+        spec::gate(level, specs, &f.crew_at(level, None), open)
     }
 
-    /// Features with, per floor, the spec, the crew and the gate.
+    /// Leaves the room's floor through its gate, and keeps the specs as they passed it.
+    fn pass_gate(&mut self, into: Option<&str>, reason: Option<&str>) -> Result<(), String> {
+        let leaving = self.feature().cloned().zip(self.level());
+        let mut overridden = None;
+        if let Some((f, level)) = &leaving {
+            let checks = self.gate_of(f, *level);
+            spec::leave(*level, &checks, reason)?;
+            overridden = reason.filter(|_| checks.iter().any(|c| !c.ok)).map(str::trim);
+        }
+        self.ride_down(into)?;
+        if let Some((f, level)) = leaving {
+            if let Some(r) = overridden {
+                self.say(&format!("Gate of the {} floor overridden: {r}", level.name()));
+            }
+            self.snapshot_gate(&f, level, overridden);
+        }
+        Ok(())
+    }
+
+    /// Features with their specs and, per floor, the crew and the gate.
     pub fn features_json(&self) -> Value {
         let logs = self.all_logs();
         let list: Vec<Value> = self
             .features
             .iter()
             .map(|f| {
+                let specs = self.spec_reports(f);
                 let floors: Vec<Value> = Level::ALL
                     .iter()
                     .map(|&l| {
-                        let t = speculos_core::spec::template(l);
-                        let gate = self.gate_of(f, l);
+                        let t = spec::template(l);
+                        let gate = self.gate_with(f, l, &specs);
                         json!({
                             "level": l,
-                            "spec": t.spec,
-                            "sections": self.spec_of(f, l).sections,
                             "roles": t.roles.iter().map(|r| r.name).collect::<Vec<_>>(),
-                            "forms": t.sections.iter().filter_map(|s| Some((s.to_string(), speculos_core::spec::form(s)?.hint()))).collect::<BTreeMap<_, _>>(),
-                            "required": t.required,
                             "crew": f.crew_at(l, None),
                             "gateLeft": gate.iter().filter(|c| !c.ok).count(),
                             "gate": gate,
@@ -1283,6 +1402,7 @@ impl Session {
                     .collect();
                 let mut v = serde_json::to_value(f).unwrap_or_default();
                 v["floors"] = json!(floors);
+                v["specs"] = json!(specs);
                 v["invites"] = json!(self.invites.iter().filter(|i| i.feature == f.number).collect::<Vec<_>>());
                 v["sendBack"] = json!(self.send_back.as_ref().filter(|b| b.feature == f.number));
                 self.decorate_code(f, &mut v);
@@ -1428,12 +1548,11 @@ impl Session {
         // Earlier features stay open: they wait in the building.
         let first = f.clone();
         self.save_feature(f);
-        let mut brief = Spec::new(Level::Idea);
-        brief.add("Problem", why);
-        if let Some(i) = &first.issue {
-            brief.add("Issues", i);
+        let id = spec_id(title);
+        let files = self.draft(&first, &id);
+        if let Err(e) = self.save_draft(&first, &id, &files) {
+            eprintln!("features: {e}");
         }
-        self.save_spec(&first, &brief);
         self.bell_run(Level::Idea);
         self.session_touch();
         if let Some(mut m) = self.sessions.last().cloned() {
@@ -1665,53 +1784,71 @@ impl Session {
                     format!("Feature updated. What: {what}")
                 });
             }
-            Action::Down { into, force } => {
-                let leaving = self.feature().cloned().zip(self.level());
-                if let Some((f, level)) = &leaving {
-                    let missing: Vec<String> = self.gate_of(f, *level).into_iter().filter(|c| !c.ok).map(|c| c.what).collect();
-                    if !missing.is_empty() && !force {
-                        return Err(format!("not ready to leave the {} floor: {}", level.name(), missing.join("; ")));
-                    }
-                }
-                self.ride_down(into.as_deref())?;
-                // The spec as it passed the gate: what later diffs compare with.
-                if let Some((f, level)) = leaving {
-                    self.snapshot_gate(&f, level, force);
-                }
-            }
+            Action::Down { into, reason } => self.pass_gate(into.as_deref(), reason.as_deref())?,
             Action::Switch { feature } => self.switch_feature(feature)?,
             Action::Spec {
                 feature,
-                level,
-                section,
-                add,
+                capability,
+                title,
+                owner,
+                why,
+                requirement,
+                id,
+                scenario,
                 remove,
-                replace,
             } => {
+                if [&title, &owner, &why, &requirement, &remove].iter().all(|x| x.is_none()) && scenario.is_none() {
+                    return Err("nothing to change: give a title, owner, why, requirement, scenario or remove".into());
+                }
                 let f = match feature {
                     Some(n) => self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?,
                     None => self.feature().cloned().ok_or("no feature yet: start one with its why")?,
                 };
-                let level = level.or_else(|| self.level().filter(|_| feature.is_none())).unwrap_or(f.level);
-                let mut spec = self.spec_of(&f, level);
-                if let Some(r) = replace {
-                    if !spec.replace(&section, &r.old, &r.new) {
-                        return Err(format!("{section} has no item \"{}\"", r.old.trim()));
+                let name = match (capability, self.drafts(&f).as_slice()) {
+                    (Some(c), _) => spec_id(&c),
+                    (None, []) => spec_id(&f.title),
+                    (None, [(only, _)]) => only.clone(),
+                    (None, many) => {
+                        let ids: Vec<&str> = many.iter().map(|(id, _)| id.as_str()).collect();
+                        return Err(format!("which capability: {}?", ids.join(", ")));
+                    }
+                };
+                let mut files = self.draft(&f, &name);
+                let mut spec = Spec::parse(&files.spec)?;
+                for (field, new) in [(&mut spec.title, title), (&mut spec.owner, owner), (&mut spec.why, why)] {
+                    if let Some(v) = new {
+                        *field = v.trim().to_string();
                     }
                 }
-                if let Some(a) = add {
-                    spec.add(&section, &a);
+                let mut about = id;
+                if let Some(text) = requirement {
+                    about = Some(spec.require(about.as_deref(), &text)?);
+                }
+                if let Some(s) = scenario {
+                    let r = about.ok_or("say which requirement the scenario is for, as \"id\"")?;
+                    if !spec.requirements.iter().any(|x| x.id == r) {
+                        return Err(format!("no requirement {r}"));
+                    }
+                    files.scenarios = spec::add_scenario(&files.scenarios, &r, &s.name, &s.steps)?;
                 }
                 if let Some(r) = remove {
-                    spec.remove(&section, &r);
+                    let before = spec.requirements.len();
+                    spec.requirements.retain(|x| x.id != r);
+                    if spec.requirements.len() == before {
+                        return Err(format!("no requirement {r}"));
+                    }
                 }
-                self.save_spec(&f, &spec);
+                files.spec = spec.render();
+                self.save_draft(&f, &name, &files)?;
             }
             Action::Crew { feature, level, role, who } => {
                 let level = level.or(self.level()).ok_or("no floor: say which one")?;
                 let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
                 let mut f = self.features.iter().find(|f| f.number == n).cloned().ok_or("unknown feature")?;
-                f.crew.entry(level).or_default().insert(role.clone(), who.trim().to_string());
+                let before = f.crew.entry(level).or_default().insert(role.clone(), who.trim().to_string());
+                if role == "Owner" {
+                    self.own_drafts(&f, before.as_deref().unwrap_or(""), &who)?;
+                }
                 self.save_feature(f);
                 self.say(&format!(
                     "{role} on the {} floor: {}",
@@ -1746,23 +1883,18 @@ impl Session {
                 let n = feature.or_else(|| self.feature().map(|f| f.number)).ok_or("no feature")?;
                 self.discard_architecture(n)?;
             }
-            Action::Ship { to } => {
+            Action::Ship {} => {
                 // A shipped feature's architecture is the shared one from now on.
                 if let Some(n) = self.feature().map(|f| f.number) {
                     if !self.overlay_entries(n).is_empty() {
                         self.merge_architecture(n)?;
                     }
                 }
-                let to = if to == "main" { "main" } else { "pr" };
-                self.say(&if to == "main" {
-                    "Pushing the feature to main.".to_string()
-                } else {
-                    "Opening a pull request for the feature.".to_string()
-                });
+                self.say("Opening a pull request for the feature.");
                 self.start_agents(crate::agents::Event {
                     trigger: crate::agents::Trigger::Ship,
                     decision: None,
-                    agent: Some(to.to_string()),
+                    agent: None,
                     level: None,
                     said: vec![],
                 });
@@ -1784,7 +1916,15 @@ impl Session {
             Action::Level { level } => {
                 for _ in 0..Level::ALL.len() {
                     match self.level().unwrap_or(Level::Context) {
-                        l if l < level => self.ride_down(None)?,
+                        l if l < level => {
+                            // Coming back down through a gate that was passed before asks nothing.
+                            let passed = self.feature().is_some_and(|f| self.gate_file(f, l).is_file());
+                            if passed {
+                                self.ride_down(None)?;
+                            } else {
+                                self.pass_gate(None, None)?;
+                            }
+                        }
                         l if l > level => self.ride_up()?,
                         _ => break,
                     }
@@ -1859,7 +1999,13 @@ impl Session {
                 let l = level.or(self.level()).ok_or("no feature is open")?;
                 self.set_agenda(l, items);
             }
-            Action::Focus { topic, summary, recommendations, artifacts, level } => {
+            Action::Focus {
+                topic,
+                summary,
+                recommendations,
+                artifacts,
+                level,
+            } => {
                 let l = level.or(self.level()).ok_or("no feature is open")?;
                 let f = self.feature().map(|f| f.number).ok_or("no feature is open")?;
                 let focus = self.focus.entry((f, l)).or_default();
@@ -1885,13 +2031,9 @@ impl Session {
                 if self.level().is_some_and(|l| self.is_last_floor(l)) {
                     return self.complete(override_reason);
                 }
-                let reason = override_reason.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
-                if let (Some(r), Some(l)) = (&reason, self.level()) {
-                    self.say(&format!("Gate of the {} floor overridden: {r}", l.name()));
-                }
                 self.act(Action::Down {
                     into: None,
-                    force: reason.is_some(),
+                    reason: override_reason,
                 })?;
             }
         }
@@ -2114,7 +2256,9 @@ impl Session {
 
     /// Writes a feature's agendas and focus per floor to its `room.json`.
     fn save_room(&self, number: u32) {
-        let Some(f) = self.features.iter().find(|f| f.number == number) else { return };
+        let Some(f) = self.features.iter().find(|f| f.number == number) else {
+            return;
+        };
         let floors: BTreeMap<Level, FloorRoom> = Level::ALL
             .iter()
             .filter_map(|&l| {
@@ -2323,15 +2467,7 @@ impl Session {
             level.name(),
             self.shared_view.as_deref().unwrap_or("landscape")
         );
-        // The floor's spec, each section with the form its items must take, and what the gate still needs.
-        let t = speculos_core::spec::template(level);
-        let spec = self.spec_of(f, level);
-        out += &format!("This floor's spec, {} (write items with session_act do=spec, one thing per item, in the form shown):\n", t.spec);
-        for name in t.sections {
-            let form = speculos_core::spec::form(name).map_or("free text".to_string(), |x| x.hint().to_string());
-            let req = if t.required.contains(name) { ", required" } else { "" };
-            out += &format!("- {name} [{form}{req}]: {}\n", spec.items(name).join(" | "));
-        }
+        out += "Spec form: the why is one sentence; each requirement is one sentence with one \"must\" (one rule); each scenario is Given, When, Then.\n";
         let open: Vec<String> = self.gate_of(f, level).into_iter().filter(|c| !c.ok).map(|c| if c.needed.is_empty() { c.what } else { c.needed }).collect();
         if !open.is_empty() {
             out += &format!("The gate still needs: {}\n", open.join("; "));
@@ -2417,7 +2553,8 @@ impl Session {
                 }
             );
             for c in &gate {
-                out += &format!("- [{}] {}\n", if c.ok { "x" } else { " " }, c.what);
+                let needed = if c.ok { String::new() } else { format!(": {}", c.needed) };
+                out += &format!("- [{}] {}{needed}\n", if c.ok { "x" } else { " " }, c.what);
             }
         }
         if let Some(b) = self.send_back.as_ref().filter(|b| b.feature == f.number) {
@@ -2876,6 +3013,124 @@ mod tests {
 
     use super::*;
 
+    /// Down through a closed gate, for tests about something else.
+    fn go_anyway() -> Action {
+        Action::Down {
+            into: None,
+            reason: Some("a test".into()),
+        }
+    }
+
+    fn act(s: &mut Session, action: Value) -> Result<(), String> {
+        s.act(serde_json::from_value(action).expect("an action"))
+    }
+
+    #[test]
+    fn a_closed_gate_opens_only_with_a_written_reason() {
+        let (_d, mut s) = session();
+        act(
+            &mut s,
+            json!({"do": "feature", "title": "Digest", "why": "leads want one overview"}),
+        )
+        .unwrap();
+        // Every way down asks the same gate.
+        for a in [
+            json!({"do": "down"}),
+            json!({"do": "down", "force": true}),
+            json!({"do": "down", "reason": " "}),
+            json!({"do": "gate"}),
+            json!({"do": "gate", "override": ""}),
+            json!({"do": "level", "level": "domain"}),
+        ] {
+            let err = act(&mut s, a.clone()).expect_err(&a.to_string());
+            assert!(err.starts_with("not ready to leave the idea floor"), "{err}");
+            assert_eq!(s.level(), Some(Level::Idea), "{a}");
+        }
+        act(&mut s, json!({"do": "gate", "override": "Jan decides on Monday"})).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+        let log = std::fs::read_to_string(s.feature_dir(&s.features[0].clone()).join("log.jsonl")).unwrap();
+        assert!(
+            log.contains(r#""forced":true"#) && log.contains(r#""reason":"Jan decides on Monday""#),
+            "{log}"
+        );
+        // Back up and down again: that gate was passed before.
+        act(&mut s, json!({"do": "up"})).unwrap();
+        act(&mut s, json!({"do": "level", "level": "domain"})).unwrap();
+        assert_eq!(s.level(), Some(Level::Domain));
+    }
+
+    #[test]
+    fn a_feature_takes_its_spec_through_the_gates() {
+        let (_d, mut s) = session();
+        act(
+            &mut s,
+            json!({"do": "feature", "title": "2 weekly digests!", "why": "leads want one overview"}),
+        )
+        .unwrap();
+        let spec = |s: &Session| s.spec_reports(&s.features[0].clone()).remove(0);
+        assert_eq!(spec(&s).id, "weekly-digests");
+        act(&mut s, json!({"do": "crew", "role": "Owner", "who": "proxy:Sofie"})).unwrap();
+        assert_eq!(spec(&s).owner, "Sofie");
+        // An idea needs no requirements yet; the next floor does.
+        act(&mut s, json!({"do": "down"})).unwrap();
+        let err = act(&mut s, json!({"do": "down"})).unwrap_err();
+        assert!(err.contains("The spec is complete"), "{err}");
+        assert!(
+            s.room().contains("- [ ] The spec is complete: weekly-digests: /requirements"),
+            "{}",
+            s.room()
+        );
+
+        let scenario = json!({"name": "Monday", "steps": ["Given it is Monday", "Then the digest is sent"]});
+        act(
+            &mut s,
+            json!({"do": "spec", "requirement": "A digest must be sent on Monday.", "scenario": scenario}),
+        )
+        .unwrap();
+        assert_eq!(spec(&s).errors, Vec::<String>::new());
+        assert!(s.gate_of(&s.features[0].clone(), Level::Domain).iter().all(|c| c.ok));
+
+        // What cannot be read or does not exist changes nothing.
+        let before = s.drafts(&s.features[0].clone());
+        for bad in [
+            json!({"do": "spec"}),
+            json!({"do": "spec", "section": "Rules", "add": "the old format"}),
+            json!({"do": "spec", "id": "R7", "requirement": "x must y"}),
+            json!({"do": "spec", "scenario": scenario}),
+            json!({"do": "spec", "id": "R1", "scenario": {"name": "No keyword", "steps": ["it is Monday"]}}),
+            json!({"do": "spec", "remove": "R7"}),
+        ] {
+            assert!(act(&mut s, bad.clone()).is_err(), "{bad}");
+        }
+        assert_eq!(s.drafts(&s.features[0].clone()), before);
+
+        // A second capability: a new one, and never outside the feature's folder.
+        act(&mut s, json!({"do": "spec", "capability": "../../mail", "title": "Mail"})).unwrap();
+        let ids: Vec<String> = s.drafts(&s.features[0].clone()).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["mail", "weekly-digests"]);
+        assert!(act(&mut s, json!({"do": "spec", "title": "Which?"}))
+            .unwrap_err()
+            .contains("mail, weekly-digests"));
+    }
+
+    #[test]
+    fn changing_a_spec_of_the_product_starts_from_it() {
+        let (_d, mut s) = session();
+        let product = Files {
+            spec: "id: digest\ntitle: Digest\nowner: Ana\nrequirements:\n  - {id: R1, text: It must be short.}\n".into(),
+            scenarios: "Feature: Digest\n\n  @R1\n  Scenario: Short\n    Then it fits on a page\n".into(),
+        };
+        specs::write(&specs::dir(&s.file).join("digest"), &product).unwrap();
+        act(&mut s, json!({"do": "feature", "title": "Digest", "why": "too long"})).unwrap();
+        act(&mut s, json!({"do": "crew", "role": "Owner", "who": "Sofie"})).unwrap();
+        act(&mut s, json!({"do": "spec", "requirement": "It must name the week."})).unwrap();
+        let draft = s.spec_reports(&s.features[0].clone()).remove(0);
+        assert_eq!((draft.owner.as_str(), draft.requirements.len()), ("Ana", 2));
+        // The product's spec changes when the feature merges, not before.
+        assert_eq!(specs::read(&specs::dir(&s.file).join("digest")), product);
+        assert_eq!(s.product_specs()[0].requirements.len(), 1);
+    }
+
     #[test]
     fn stamps_read_back() {
         let now = now_ms();
@@ -2904,15 +3159,15 @@ mod tests {
             issue: None,
         })
         .unwrap();
-        // A new feature starts on the Idea floor, whose gate needs an owner and an outcome.
+        // A new feature starts on the Idea floor, whose gate needs an owner.
         assert_eq!(s.level(), Some(Level::Idea));
-        let err = s.act(Action::Down { into: None, force: false }).unwrap_err();
-        assert!(err.contains("Owner is filled") && err.contains("Outcome"), "{err}");
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        let err = s.act(Action::Down { into: None, reason: None }).unwrap_err();
+        assert!(err.contains("Owner is filled") && err.contains("an owner and a why"), "{err}");
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Domain));
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         // Going down never waits for a decision; this empty model just has nowhere to go.
-        let err = s.act(Action::Down { into: None, force: true }).unwrap_err();
+        let err = s.act(go_anyway()).unwrap_err();
         assert!(err.contains("no system to open"), "{err}");
         s.act(Action::Skip { level: None }).unwrap();
         assert!(s.feature().unwrap().delegated.contains(&Level::Context));
@@ -2945,9 +3200,9 @@ mod tests {
         })
         .unwrap();
         assert_eq!(s.level(), Some(Level::Context));
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Container));
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.shared_view.as_deref(), Some("code:owners"));
         s.act(Action::Up).unwrap();
         assert_eq!(s.level(), Some(Level::Container));
@@ -3024,12 +3279,12 @@ mod tests {
             issue: None,
         })
         .unwrap();
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Context));
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Container));
         // No component anywhere: the skipped Component floor needs none.
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Code));
         assert_eq!(s.shared_view.as_deref(), Some("code:api"));
         s.act(Action::Up).unwrap();
@@ -3037,7 +3292,7 @@ mod tests {
         // Even with no container at all, Container goes straight to Code.
         s.navigate("containers:hub");
         s.model.elements.retain(|e| e.id != "api");
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.shared_view.as_deref(), Some("code:hub"));
         assert!(parse_floors(&["attic".into()]).is_err());
     }
@@ -3055,15 +3310,7 @@ mod tests {
             .unwrap();
         };
         start(&mut s, "First");
-        s.act(Action::Spec {
-            feature: None,
-            level: None,
-            section: "Who".into(),
-            add: Some("Asset owners".into()),
-            remove: None,
-            replace: None,
-        })
-        .unwrap();
+        act(&mut s, json!({"do": "spec", "owner": "Asset owners"})).unwrap();
         start(&mut s, "Second");
         let log = |n: usize| {
             let f = s.features[n].clone();
@@ -3074,7 +3321,7 @@ mod tests {
         assert!(first.contains("\"First\"") && !first.contains("\"Second\""), "{first}");
         assert_eq!(second.lines().count(), 1, "{second}");
         assert!(second.contains("\"Second\""), "{second}");
-        assert_eq!(s.spec_of(&s.features[0].clone(), Level::Idea).items("Who"), ["Asset owners"]);
+        assert_eq!(s.spec_reports(&s.features[0].clone())[0].owner, "Asset owners");
     }
 
     #[test]
@@ -3150,8 +3397,11 @@ mod tests {
         .unwrap();
         let room = s.room();
         assert!(room.contains("Gate to leave the idea floor"), "{room}");
-        assert!(room.contains("- [ ] Outcome has at least one item"), "{room}");
-        assert!(room.contains("- [x] Problem has at least one item"), "{room}");
+        assert!(
+            room.contains("- [ ] The spec has a title, an owner and a why: ping-owners: fill in owner"),
+            "{room}"
+        );
+        assert!(room.contains("- [x] Facilitator is filled"), "{room}");
     }
 
     #[test]
@@ -3164,7 +3414,7 @@ mod tests {
             issue: None,
         })
         .unwrap();
-        s.act(Action::Down { into: None, force: true }).unwrap();
+        s.act(go_anyway()).unwrap();
         assert_eq!(s.level(), Some(Level::Domain));
         s.act(Action::Invite {
             person: "Jan".into(),
@@ -3224,7 +3474,13 @@ mod tests {
     fn each_feature_has_its_own_room() {
         let (_d, mut s) = session();
         for (title, why) in [("Digest", "leads want one overview"), ("Search", "people cannot find decisions")] {
-            s.act(Action::Feature { title: title.into(), why: why.into(), what: None, issue: None }).unwrap();
+            s.act(Action::Feature {
+                title: title.into(),
+                why: why.into(),
+                what: None,
+                issue: None,
+            })
+            .unwrap();
         }
         // The newest open feature is the default room; a scoped call works in its own.
         assert_eq!(s.feature().map(|f| f.number), Some(2));
@@ -3233,14 +3489,25 @@ mod tests {
             s.add_segment(seg("Jan", "who reads the digest?"));
         });
         s.add_segment(seg("Sofie", "search by title first"));
-        let said: Vec<_> = s.transcript.iter().filter(|x| x.source == "test").map(|x| (x.feature, x.text.as_str())).collect();
+        let said: Vec<_> = s
+            .transcript
+            .iter()
+            .filter(|x| x.source == "test")
+            .map(|x| (x.feature, x.text.as_str()))
+            .collect();
         assert_eq!(said, [(Some(1), "who reads the digest?"), (Some(2), "search by title first")]);
     }
 
     #[test]
     fn the_agenda_and_focus_survive_a_restart() {
         let (_d, mut s) = session();
-        s.act(Action::Feature { title: "Digest".into(), why: "leads want one overview".into(), what: None, issue: None }).unwrap();
+        s.act(Action::Feature {
+            title: "Digest".into(),
+            why: "leads want one overview".into(),
+            what: None,
+            issue: None,
+        })
+        .unwrap();
         let l = s.level().unwrap();
         let agenda: Action = serde_json::from_value(json!({"do": "agenda", "items": [{"item": "Who reads it", "who": "Sofie"}]})).unwrap();
         s.act(agenda).unwrap();
