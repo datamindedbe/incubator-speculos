@@ -14,6 +14,8 @@ import { Search } from './search';
 import { Elevator } from './elevator';
 import { Building, FloorPanel, IdeaBoard, RideOverlay, RoomBar, RoomTable, levelOfView } from './floors';
 import { countDiff, HistoryPanel, NodeDiff } from './history';
+import { ModeratorVoice } from './speaker';
+import { voice as moderatorVoice } from './tts';
 import { Inspector, inGroup, Issues, Outline, Section, VoicePanel, type OutlineGroup } from './panels';
 import { ReadOnlyArea } from './ui';
 import { LEVEL, EXTERNAL, STATUS, SUBDOMAIN_LABEL, TERM_COLORS, TERM_LABEL, makePaint, type ColorBy } from './theme';
@@ -243,9 +245,16 @@ export default function App() {
         case 'error':
           flash(m.message);
           break;
+        case 'tts':
+          moderatorVoice.chunk(m);
+          break;
+        case 'tts.end':
+          moderatorVoice.end(m.id);
+          break;
       }
     };
     hub.current = connect(onMessage, setConnected);
+    moderatorVoice.onInterrupt = (id) => hub.current?.send({ type: 'tts.interrupted', id });
     return () => hub.current?.close();
   }, [flash, navigate, loadAgents]);
 
@@ -729,6 +738,7 @@ export default function App() {
           </div>
         )}
         {toast && <div className="toast">{toast}</div>}
+        <ModeratorVoice settings={settings} />
         <Search
           open={searching}
           onOpenChange={setSearching}
@@ -799,7 +809,7 @@ export default function App() {
             session={sessions.filter((x) => !x.ended).at(-1) ?? null}
           />} /></Tabs.Content>
           <Tabs.Content value="floor">
-            <FloorPanel feature={current} level={roomLevel ?? current?.level ?? null} agents={agents} />
+            <FloorPanel feature={current} level={roomLevel ?? current?.level ?? null} agents={agents} settings={settings} />
           </Tabs.Content>
           <Tabs.Content value="decisions">
             <DecisionsPanel decisions={decisions} model={model} onOpen={openElement} onSelect={(id) => (revealHere(id), toInspect())} />

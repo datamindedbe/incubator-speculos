@@ -35,8 +35,52 @@ export const api = {
   act: (action: Record<string, unknown>) =>
     fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) }).then(json),
   agents: () => fetch('/api/agents').then(json<import('./types').AgentInfo[]>),
+  activity: (feature: number) => fetch(`/api/features/${feature}/activity`).then(json<import('./types').Activity>),
+  promote: (number: number, why?: string) => fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'promote', number, why }) }).then(json),
+  demote: (number: number) => fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'demote', number }) }).then(json),
   nameSpeaker: (source: string, speakerId: string, name: string) =>
     fetch('/api/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source, speakerId, name }) }).then(json),
+  /** One floor's spec against `since`: `gate` (default), `commit`, or a git revision. */
+  specDiff: (feature: number, floor: import('./types').Level, since = 'gate') =>
+    fetch(`/api/features/${feature}/specs/${floor}/diff?since=${encodeURIComponent(since)}`).then(json<import('./types').SpecDiff>),
+  /** The Diff view's tabs: spec per floor, architecture since HEAD, code. */
+  featureDiff: (feature: number, since = 'gate') =>
+    fetch(`/api/features/${feature}/diff?since=${encodeURIComponent(since)}`).then(json<import('./types').FeatureDiff>),
+  featureFiles: (feature: number) => fetch(`/api/features/${feature}/files`).then(json<import('./types').FeatureFile[]>),
+  featureFile: (feature: number, path: string) =>
+    fetch(`/api/features/${feature}/files/${path.split('/').map(encodeURIComponent).join('/')}`).then(json<import('./types').FeatureFileText>),
+  /** Saves a file when it is still `base` (the hash read); a 409 returns the file as it is now. */
+  saveFeatureFile: async (feature: number, path: string, text: string, base?: string, by?: string): Promise<{ ok: true; hash: string } | { conflict: true; hash: string; text: string }> => {
+    const r = await fetch(`/api/features/${feature}/files/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, base, by }),
+    });
+    if (r.status === 409) {
+      const b = (await r.json()) as { hash: string; text: string };
+      return { conflict: true, hash: b.hash, text: b.text };
+    }
+    return json<{ ok: true; hash: string }>(r);
+  },
+  editDecision: (number: number, edit: import('./types').DecisionEdit) =>
+    fetch(`/api/decisions/${number}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(edit) }).then(json),
+  /** Add, remove or rewrite an item of a floor's spec section. */
+  specItem: (a: { feature?: number; level?: import('./types').Level; section: string; add?: string; remove?: string; replace?: { old: string; new: string } }) =>
+    fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'spec', ...a }) }).then(json),
+  /** A view of the shared model with a feature's proposed architecture; nodes and edges carry `change`. */
+  featureView: (view: string, feature: number | 'main', lens: Lens = 'all') =>
+    fetch(`/api/view?view=${encodeURIComponent(view)}&lens=${lens}&pending=1&feature=${feature}`).then(json<View>),
+  /** Model operations; `target`: `main` (the shared model), `feature:<n>`, or `auto` (default). */
+  opsTo: (ops: unknown[], target: string, source = 'web') =>
+    fetch('/api/ops', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops, source, target }) }).then(
+      json<{ changes: string[]; version: number; feature: number | null }>,
+    ),
+  mergeArchitecture: (feature?: number) =>
+    fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'architecture.merge', feature }) }).then(json),
+  discardArchitecture: (feature?: number) =>
+    fetch('/api/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: 'architecture.discard', feature }) }).then(json),
+  /** The ADRs with the features that break them. */
+  rules: () => fetch('/api/rules').then(json<import('./types').RuleInfo[]>),
   exportText: (format: string, view?: string, flow?: string) =>
     fetch(`/api/export?format=${format}${view ? `&view=${encodeURIComponent(view)}` : ''}${flow ? `&flow=${encodeURIComponent(flow)}` : ''}`).then((r) => r.text()),
 };
@@ -87,7 +131,9 @@ export type ServerMessage =
   | { type: 'navigate'; view: string; speaker?: string }
   | { type: 'settings'; settings: Settings }
   | { type: 'git'; message: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | import('./tts').TtsChunk
+  | { type: 'tts.end'; id: number; ok: boolean };
 
 export interface ModelMessage {
   type: 'model';
@@ -98,6 +144,8 @@ export interface ModelMessage {
   changes: string[];
   canUndo: boolean;
   canRedo: boolean;
+  /** The room's feature's proposed architecture, when it has one or designs one. */
+  overlay?: import('./types').Overlay | null;
 }
 
 /** Reconnecting WebSocket to the server's live hub. */

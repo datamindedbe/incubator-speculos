@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api, report } from './api';
-import { LEVELS, type AgentInfo, type Decision, type Feature, type FloorInfo, type Level, type Segment } from './types';
+import { LEVELS, type AgentInfo, type Decision, type Feature, type FloorInfo, type Level, type ModeratorStyle, type Segment, type Settings } from './types';
 import './floors.css';
 
 export const FLOOR: Record<Level, { title: string; color: string; expert: string }> = {
@@ -323,7 +323,8 @@ const STEPS = ['Frame', 'Explore', 'Cluster', 'Converge', 'Check'];
 export function RoomBar({ feature, level, mode, onMode, onBuilding }: { feature: Feature; level: Level; mode: 'explore' | 'converge'; onMode: (m: 'explore' | 'converge') => void; onBuilding: () => void }) {
   const fl = floorOf(feature, level);
   const red = fl?.gate.filter((g) => !g.ok) ?? [];
-  const i = LEVELS.indexOf(level);
+  const on = LEVELS.filter((l) => floorOf(feature, l)?.on !== false);
+  const i = on.indexOf(level) >= 0 ? on.indexOf(level) : LEVELS.indexOf(level);
   const me = localStorage.getItem('speculos.name') || 'Someone';
   const step = mode === 'explore' ? 1 : red.length ? 3 : 4;
   const facil = (text: string) => api.say(text, me).catch(report);
@@ -336,11 +337,11 @@ export function RoomBar({ feature, level, mode, onMode, onBuilding }: { feature:
       <button className="btn" disabled={i === 0} onClick={() => api.act({ do: 'up' }).catch(report)} title="Ride up to refine">▲</button>
       <button
         className={`btn${red.length ? '' : ' primary'}`}
-        disabled={i === LEVELS.length - 1}
+        disabled={i === on.length - 1}
         title={red.length ? `The gate is not green:\n${red.map((g) => `· ${g.what}`).join('\n')}` : 'Leave this floor; its spec travels down'}
         onClick={() => api.act({ do: 'down' }).catch(report)}
       >
-        ▼ {LEVELS[i + 1] ? FLOOR[LEVELS[i + 1]].title : ''}
+        ▼ {on[i + 1] ? FLOOR[on[i + 1]].title : ''}
       </button>
       <span className="fl-break" />
       <span className="fl-agenda">
@@ -425,7 +426,7 @@ export function IdeaBoard({ feature }: { feature: Feature | null }) {
 }
 
 /** The right-hand panel for the floor: its spec, its gate and its crew. */
-export function FloorPanel({ feature, level, agents }: { feature: Feature | null; level: Level | null; agents: AgentInfo[] }) {
+export function FloorPanel({ feature, level, agents, settings }: { feature: Feature | null; level: Level | null; agents: AgentInfo[]; settings?: Settings | null }) {
   const [crewOpen, setCrewOpen] = useState(false);
   if (!feature || !level) return <p className="muted" style={{ padding: 12 }}>Open a feature in the Building to see its floor.</p>;
   const fl = floorOf(feature, level);
@@ -437,6 +438,7 @@ export function FloorPanel({ feature, level, agents }: { feature: Feature | null
         <i />
         {fl.spec}
       </h3>
+      <Moderator feature={feature} floor={fl} settings={settings ?? null} />
       <p className="muted">What the {FLOOR[level].title} floor hands {next ? `to the ${FLOOR[next].title} floor` : 'to the archive'}. Stored in <code>features/{feature.file.replace(/\.md$/, '')}/</code>.</p>
       {fl.sections.map(([name, items]) => (
         <SpecSection key={name} level={level} name={name} items={items} />
@@ -461,6 +463,78 @@ export function FloorPanel({ feature, level, agents }: { feature: Feature | null
         ))}
       </div>
       {crewOpen && <CrewDialog feature={feature} agents={agents} onClose={() => setCrewOpen(false)} />}
+    </div>
+  );
+}
+
+const STYLES: { id: ModeratorStyle; name: string; tone: string }[] = [
+  { id: 'jessy', name: 'Jessy', tone: 'Very polite: hedges and asks permission' },
+  { id: 'wim', name: 'Wim', tone: 'Friendly and direct' },
+  { id: 'kris', name: 'Kris', tone: 'Short and clear' },
+  { id: 'adrian', name: 'Adrian', tone: 'Off the chart: blunt and funny' },
+];
+
+/** The moderator's corner: its style, its agenda for the floor, who it invited, and a send-back to confirm. */
+function Moderator({ feature, floor, settings }: { feature: Feature; floor: FloorInfo; settings: Settings | null }) {
+  const style = settings?.moderator?.style ?? 'wim';
+  const agenda = floor.agenda ?? [];
+  const invites = (feature.invites ?? []).filter((i) => !i.level || i.level === floor.level);
+  const back = feature.sendBack;
+  const floors = LEVELS.filter((l) => !settings?.floors?.length || settings.floors.includes(l));
+  const [pick, setPick] = useState<Level | ''>('');
+  const setStyle = (s: ModeratorStyle) => settings && api.settings({ ...settings, moderator: { voice: false, voiceId: '', ...settings.moderator, style: s } }).catch(report);
+  return (
+    <div className="fl-mod">
+      <div className="fl-sh">
+        Moderator
+        <span className="fl-styles" role="radiogroup" aria-label="Moderator style">
+          {STYLES.map((s) => (
+            <button key={s.id} role="radio" aria-checked={style === s.id} className={style === s.id ? 'on' : ''} title={s.tone} disabled={!settings} onClick={() => setStyle(s.id)}>
+              {s.name}
+            </button>
+          ))}
+        </span>
+      </div>
+      {back && (
+        <div className="fl-sendback">
+          <div>
+            <b>{back.proposedBy}</b> proposes going back to the <b>{FLOOR[back.floor].title}</b> floor{back.reason ? `: ${back.reason}` : '.'}
+          </div>
+          <div className="fl-sbrow">
+            <button className="btn small primary" onClick={() => api.act({ do: 'sendback.confirm' }).catch(report)}>Confirm</button>
+            <select value={pick} onChange={(e) => setPick(e.target.value as Level)} aria-label="Another floor">
+              <option value="">another floor…</option>
+              {floors.filter((l) => l !== back.floor).map((l) => <option key={l} value={l}>{FLOOR[l].title}</option>)}
+            </select>
+            <button className="btn small" disabled={!pick} onClick={() => api.act({ do: 'sendback.confirm', floor: pick }).then(() => setPick(''), report)}>Go there</button>
+            <button className="btn small ghost" onClick={() => api.act({ do: 'sendback.dismiss' }).catch(report)}>Stay</button>
+          </div>
+        </div>
+      )}
+      {agenda.length ? (
+        <ol className="fl-agendalist">
+          {agenda.map((a, k) => (
+            <li key={`${k}${a.item}`} className={a.done ? 'done' : ''}>
+              <span className="bx">{a.done ? '✓' : ''}</span>
+              <span>{a.item}</span>
+              {a.who && <small>{a.who}</small>}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">No agenda yet: the moderator sets one after the first pause.</p>
+      )}
+      {invites.length > 0 && (
+        <div className="fl-invites">
+          {invites.map((i) => (
+            <div key={i.person} title={i.why}>
+              <span>{i.cat ? '🐈' : '✉'}</span>
+              <b>{i.person}</b>
+              <small>{i.cat ? 'sends their cat' : 'invited'}{i.why ? ` · ${i.why}` : ''}</small>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

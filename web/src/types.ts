@@ -136,6 +136,10 @@ export interface ViewNode extends Omit<Element, 'kind'> {
   isBoundary: boolean;
   childCount: number;
   zoom?: string | null;
+  /** In a feature's view: what its proposed architecture does to this node. */
+  change?: OverlayChange;
+  /** Changes at lower levels inside this node. */
+  inside?: number;
 }
 
 export interface ViewEdge {
@@ -152,6 +156,8 @@ export interface ViewEdge {
   edgeKind?: 'relationship' | 'association' | 'is-a' | 'translation' | 'context-map';
   upstream?: string[];
   downstream?: string[];
+  /** In a feature's view: what its proposed architecture does to this edge. */
+  change?: OverlayChange;
 }
 
 export interface FlowHighlight {
@@ -231,6 +237,12 @@ export interface Decision {
   session?: number;
   participants?: string[];
   body: string;
+  /** feature: a decision record (DR) of one feature; architecture: an ADR, a house rule. Default feature. */
+  scope?: 'feature' | 'architecture';
+  /** Why the moderator thinks this DR binds other features and should become an ADR. */
+  promoteSuggested?: string;
+  /** Who suggested the promotion (an agent's name). */
+  promoteSuggestedBy?: string;
 }
 
 export type Level = 'idea' | 'domain' | 'context' | 'container' | 'component' | 'code';
@@ -245,7 +257,69 @@ export interface FloorInfo {
   roles: string[];
   /** Role to a person's name, `proxy:Name`, or an agent id. */
   crew: Record<string, string>;
-  gate: { what: string; ok: boolean }[];
+  /** The gate's checklist; `needed` says what it takes to tick off an open item. */
+  gate: { what: string; ok: boolean; needed?: string }[];
+  /** Gate items still open ("1 left"). */
+  gateLeft?: number;
+  /** The moderator's agenda for this floor. */
+  agenda?: AgendaItem[];
+  /** False when features skip this floor (the `floors` setting). */
+  on?: boolean;
+}
+
+export interface AgendaItem {
+  item: string;
+  who: string;
+  done: boolean;
+}
+
+/** Someone asked to join a floor, in person or by sending their cat. */
+export interface Invite {
+  feature: number;
+  level?: Level | null;
+  person: string;
+  why: string;
+  cat: boolean;
+  at: number;
+}
+
+/** A proposal to send a feature back to a floor, waiting for a person. */
+export interface SendBack {
+  feature: number;
+  floor: Level;
+  reason: string;
+  proposedBy: string;
+  from?: Level | null;
+  at: number;
+}
+
+export type ModeratorStyle = 'jessy' | 'wim' | 'kris' | 'adrian';
+
+/** The Code floor's dry run: what opening the draft pull request would do. */
+export interface PrPreview {
+  branch: string;
+  command: string;
+  body: string;
+}
+
+export interface CodeArtifact {
+  kind: 'pr' | string;
+  url: string;
+  status: 'in-review' | string;
+  branch?: string;
+}
+
+/** What the Implementer built: `features/<feature>/code.json`. */
+export interface CodeRecord {
+  branch: string;
+  worktree: string;
+  base: string;
+  commits: string[];
+  diffStat: string;
+  summary: string;
+  testsPassed?: boolean | null;
+  ms: number;
+  tokens: number;
 }
 
 /** A feature request the room specs out, top down; in speculos/features/. */
@@ -265,6 +339,18 @@ export interface Feature {
   pr?: string;
   crew?: Partial<Record<Level, Record<string, string>>>;
   floors?: FloorInfo[];
+  invites?: Invite[];
+  sendBack?: SendBack | null;
+  /** ADRs this feature breaks, as the rules guard last said. */
+  violations?: number;
+  /** Operations in the feature's proposed architecture (`architecture.ops.json`). */
+  architectureOps?: number;
+  /** The Code floor's dry run: the branch and the `gh pr create --draft` command it would run. */
+  prPreview?: PrPreview | null;
+  /** What the Code floor made, e.g. the draft pull request. */
+  artifacts?: CodeArtifact[];
+  /** What the Implementer built on the Code floor. */
+  code?: CodeRecord;
 }
 
 /** One meeting: who took part, which features it worked on. */
@@ -284,6 +370,9 @@ export interface AgentInfo {
     log: string[];
     at: number;
     progress?: { parts: string[]; done: number; current?: string; started: number; left_ms?: number };
+    /** The last run's latency in ms and tokens used. */
+    ms?: number;
+    tokens?: { prompt: number; completion: number };
   };
 }
 
@@ -293,8 +382,18 @@ export interface Settings {
   ollamaUrl: string;
   ollamaModel: string;
   voiceUrl: string;
+  /** How the moderator runs the room (style) and speaks out loud (ElevenLabs). */
+  moderator?: { style: ModeratorStyle; voice: boolean; voiceId: string };
+  /** The floors features stop at; the others are skipped. */
+  floors?: Level[];
+  /** Quiet time in ms before the moderator and the agents answer (default 1200). */
+  pauseMs?: number;
+  /** Speak every agent's turns out loud, each with its own voice (text is always shown). */
+  voice?: { agents: boolean };
   /** What the server offers; read-only. */
-  offers?: { localVoiceUrl: string; scribeVoiceUrl?: string | null; llm: string };
+  offers?: { localVoiceUrl: string; scribeVoiceUrl?: string | null; llm: string; tts?: boolean };
+  /** The Code floor's code repository; read-only. */
+  code?: { repo?: string | null; remote: string; dryRun: boolean; github?: string | null };
 }
 
 export const ARCHETYPES: Record<Kind, string[]> = {
@@ -307,4 +406,144 @@ export const ARCHETYPES: Record<Kind, string[]> = {
 export function archetypeOf(e: { type?: string; kind: string }): string {
   if (e.type) return e.type;
   return ({ person: 'person', system: 'system', container: 'service', component: 'component' } as Record<string, string>)[e.kind] ?? e.kind;
+}
+
+/** One line of a feature's activity (GET /api/features/{n}/activity). */
+export interface ActivityEvent {
+  /** ISO 8601 UTC. */
+  t: string;
+  actor: string;
+  kind: 'turn' | 'agent' | 'decision' | 'gate' | 'move' | 'invite' | 'promote' | 'tts' | 'spec' | 'action';
+  floor?: Level | null;
+  text: string;
+  /** Agent run latency, or a person's (estimated) speaking time. */
+  ms?: number;
+  tokens?: number;
+}
+
+/** What happened on one floor of a feature. */
+export interface ActivityFloor {
+  floor: Level;
+  entered?: string | null;
+  /** Null while the feature is still on this floor. */
+  left?: string | null;
+  /** Times the feature came to this floor. */
+  laps: number;
+  humanSeconds: number;
+  agentTokens: number;
+  agentMs: number;
+  people: string[];
+  agents: string[];
+}
+
+export interface Activity {
+  feature: number;
+  events: ActivityEvent[];
+  floors: ActivityFloor[];
+  /** laps: times the feature came back to a floor it had left. */
+  totals: { humanSeconds: number; agentTokens: number; agentMs: number; laps: number; elapsedSeconds: number };
+}
+
+export interface DiffLine {
+  op: 'add' | 'del' | 'same';
+  text: string;
+}
+
+/** GET /api/features/{n}/specs/{floor}/diff */
+export interface SpecDiff {
+  floor: Level;
+  since: string;
+  /** What `old` is: `gate`, `commit`, a revision, or `empty` when there was none. */
+  base: string;
+  old: string;
+  new: string;
+  hunks: DiffLine[];
+  added: number;
+  removed: number;
+}
+
+/** GET /api/features/{n}/diff */
+export interface FeatureDiff {
+  feature: number;
+  since: string;
+  spec: { floor: Level; on: boolean; base: string; added: number; removed: number }[];
+  /** `since: "main"`: the shared model against it with the feature's proposed architecture. */
+  architecture: {
+    since: string;
+    added: number;
+    removed: number;
+    changed: number;
+    diff: import('./api').Diff;
+    ops?: number;
+    conflicts?: OverlayConflict[];
+    /** Line diff of the model files as they would be written (changed lines with 3 around). */
+    text?: { added: number; removed: number; hunks: DiffLine[] };
+  };
+  code: { from: string; files: number; added: number; removed: number; diff: string };
+}
+
+export type FeatureFileKind = 'spec' | 'gate' | 'decisions' | 'scenarios' | 'log' | 'doc';
+
+/** GET /api/features/{n}/files */
+export interface FeatureFile {
+  path: string;
+  kind: FeatureFileKind;
+  editable: boolean;
+  exists: boolean;
+  floor?: Level;
+}
+
+/** GET /api/features/{n}/files/{path} */
+export interface FeatureFileText {
+  path: string;
+  kind: FeatureFileKind;
+  editable: boolean;
+  hash: string;
+  text: string;
+}
+
+/** PUT /api/decisions/{n}: every field optional; an empty section string drops it. */
+export interface DecisionEdit {
+  status?: DecisionStatus;
+  title?: string;
+  scope?: 'feature' | 'architecture';
+  context?: string;
+  decision?: string;
+  contract?: string;
+  consequences?: string;
+  body?: string;
+  by?: string;
+  why?: string;
+}
+
+/** How a feature's proposed architecture changes a node or edge; `null`: unchanged. */
+export type OverlayChange = 'added' | 'changed' | 'removed' | null;
+
+/** An operation of a feature's proposal that no longer applies to the shared model. */
+export interface OverlayConflict {
+  index: number;
+  op: string;
+  error: string;
+}
+
+/** `overlay` of the model message: the room's feature's proposed architecture, or null. */
+export interface Overlay {
+  feature: number;
+  /** True while new operations go to this feature (it is on a floor that designs architecture). */
+  active: boolean;
+  ops: number;
+  changes: string[];
+  conflicts: OverlayConflict[];
+  diff: import('./api').Diff;
+  /** The shared model with the proposal on top. */
+  model: Model;
+}
+
+/** GET /api/rules: one ADR and the features that break it. */
+export interface RuleInfo {
+  adr: number;
+  title: string;
+  scope: 'feature' | 'architecture';
+  status: DecisionStatus;
+  violations: { feature: number; floor: Level | null; why: string; since: string }[];
 }
