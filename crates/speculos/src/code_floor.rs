@@ -436,8 +436,13 @@ pub fn build(shared: Shared) {
         let mut s = shared.lock().await;
         let def = implementer(&s);
         match result {
-            Ok((note, usage)) => {
-                s.agent_ran(&def, ms, usage, &note, true);
+            Ok(Built {
+                note,
+                usage,
+                model,
+                cost_usd,
+            }) => {
+                s.agent_ran_priced(&def, ms, usage, &note, true, model.as_deref(), cost_usd);
                 s.agent_status(id, crate::agents::RunStatus::Done, &note);
                 s.implemented();
             }
@@ -450,7 +455,15 @@ pub fn build(shared: Shared) {
     });
 }
 
-async fn run(shared: &Shared, f: &Feature, repo: &Path, agent: &str) -> Result<(String, crate::llm::Usage)> {
+/// A finished build: what to log, the tokens, the model and what the job says it cost.
+struct Built {
+    note: String,
+    usage: crate::llm::Usage,
+    model: Option<String>,
+    cost_usd: Option<f64>,
+}
+
+async fn run(shared: &Shared, f: &Feature, repo: &Path, agent: &str) -> Result<Built> {
     let code = shared.lock().await.settings.code.clone();
     let (repo2, remote, n, title) = (repo.to_path_buf(), code.remote.clone(), f.number, f.title.clone());
     let p = tokio::task::spawn_blocking(move || prepare(&repo2, &remote, n, &title)).await??;
@@ -597,7 +610,12 @@ async fn run(shared: &Shared, f: &Feature, repo: &Path, agent: &str) -> Result<(
         let text: String = summary.lines().filter(|l| !l.starts_with("TESTS:")).collect::<Vec<_>>().join(" ");
         shared.lock().await.agent_turn(&def, text.trim());
     }
-    Ok((note, usage))
+    Ok(Built {
+        note,
+        usage,
+        model: done["model"].as_str().map(str::to_string),
+        cost_usd: done["costUsd"].as_f64(),
+    })
 }
 
 /// Sends the job and relays its events into the room; returns the `done` event.

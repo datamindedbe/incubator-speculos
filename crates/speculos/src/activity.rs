@@ -13,6 +13,27 @@ use serde_json::{json, Value};
 use speculos_core::decision::Level;
 use std::collections::BTreeMap;
 
+/// The longest quiet stretch that still counts as time in the room: longer
+/// than this and the room is taken to have stopped.
+pub const IDLE_MS: u64 = 15 * 60_000;
+
+/// Time in `[from, until)` that the room was active: the gaps between
+/// `beats` (sorted times something happened), each at most [`IDLE_MS`].
+fn active_ms(beats: &[u64], from: u64, until: u64) -> u64 {
+    if until <= from {
+        return 0;
+    }
+    let lo = beats.partition_point(|&b| b <= from);
+    let hi = beats.partition_point(|&b| b < until);
+    let mut prev = from;
+    let mut sum = 0;
+    for &b in beats[lo..hi].iter().chain(std::iter::once(&until)) {
+        sum += (b - prev).min(IDLE_MS);
+        prev = b;
+    }
+    sum
+}
+
 /// Words people say per second, to estimate speaking time when a turn has no timing.
 const WORDS_PER_SECOND: f64 = 2.5;
 
@@ -171,28 +192,134 @@ fn describe(l: &LogLine) -> Option<(&'static str, String, String)> {
     })
 }
 
+/// What people and agents cost: the rates in the settings.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rates {
+    /// What one person costs for a day, in €.
+    pub people_eur_per_day: f64,
+    /// Hours in that day.
+    pub hours_per_day: f64,
+    /// € for one US dollar: model prices and the build job's cost are in dollars.
+    pub usd_to_eur: f64,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Rates {
+            people_eur_per_day: 1000.0,
+            hours_per_day: 8.0,
+            usd_to_eur: 0.86,
+        }
+    }
+}
+
+impl Rates {
+    /// What one person costs for an hour, in €.
+    pub fn eur_per_hour(&self) -> f64 {
+        if self.hours_per_day > 0.0 {
+            self.people_eur_per_day / self.hours_per_day
+        } else {
+            0.0
+        }
+    }
+
+    pub fn eur(&self, usd: f64) -> f64 {
+        usd * self.usd_to_eur
+    }
+}
+
+/// Model prices in US dollars per million tokens: `(model, input, output)`.
+const PRICES: [(&str, f64, f64); 3] = [
+    ("claude-haiku-5-5", 0.10, 0.50),
+    ("claude-sonnet-5-5", 2.0, 10.0),
+    ("claude-opus-5-5", 4.0, 20.0),
+];
+
+/// The price we charge a model we do not know: Sonnet's.
+const UNKNOWN_PRICE: (f64, f64) = (2.0, 10.0);
+
+/// A model id in one spelling: `anthropic/claude-haiku-5.5` (OpenRouter) and
+/// `claude-haiku-5-5` (the SDK) are both `claude-haiku-5-5`.
+pub fn normalise_model(model: &str) -> String {
+    let m = model.trim().to_lowercase();
+    m.rsplit('/').next().unwrap_or("").replace('.', "-")
+}
+
+/// A model's price in US dollars per million tokens, `(input, output)`, and
+/// whether it is a guess (an unknown or missing model is priced as Sonnet).
+pub fn price(model: Option<&str>) -> ((f64, f64), bool) {
+    let m = model.map(normalise_model).unwrap_or_default();
+    // A dated id (`claude-opus-5-5-20261001`) is the same model.
+    PRICES
+        .iter()
+        .find(|(id, _, _)| m == *id || m.strip_prefix(id).is_some_and(|rest| rest.starts_with('-')))
+        .map_or((UNKNOWN_PRICE, true), |&(_, i, o)| ((i, o), false))
+}
+
+/// What one agent run cost in US dollars, and whether that is a guess. The
+/// build job reports its own cost (`costUsd`): that is used when it is there;
+/// else the tokens times the model's price.
+pub fn run_usd(data: &Value) -> (f64, bool) {
+    if let Some(usd) = data["costUsd"].as_f64().filter(|c| *c > 0.0) {
+        return (usd, false);
+    }
+    let ((pin, pout), guess) = price(data["model"].as_str());
+    let (prompt, completion) = (data["prompt"].as_u64(), data["completion"].as_u64());
+    match (prompt, completion) {
+        (None, None) => {
+            // Older lines have only the total: price it all as input.
+            let total = data["tokens"].as_u64().unwrap_or(0);
+            (total as f64 * pin / 1e6, guess || total > 0)
+        }
+        (p, c) => ((p.unwrap_or(0) as f64 * pin + c.unwrap_or(0) as f64 * pout) / 1e6, guess),
+    }
+}
+
+fn cents(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
 #[derive(Default)]
 struct Floor {
     entered: Option<u64>,
     left: Option<u64>,
     laps: u32,
+    /// How long the room was on this feature and floor, in ms, over all laps.
+    room_ms: u64,
     human_seconds: f64,
     agent_tokens: u64,
     agent_ms: u64,
+    agent_usd: f64,
+    /// Some agent cost is a guess (a model without a known price).
+    estimated: bool,
     people: Vec<String>,
     agents: Vec<String>,
 }
 
+impl Floor {
+    /// What the people cost: everyone who spoke here, for all the time the
+    /// room was here.
+    fn people_eur(&self, rates: &Rates) -> f64 {
+        self.room_ms as f64 / 3_600_000.0 * self.people.len() as f64 * rates.eur_per_hour()
+    }
+}
+
 fn add_name(list: &mut Vec<String>, name: &str) {
-    if !name.is_empty() && name != "Unknown" && !list.iter().any(|x| x == name) {
+    if !name.is_empty() && name != "Unknown" && !name.starts_with("proxy:") && !list.iter().any(|x| x == name) {
         list.push(name.to_string());
     }
 }
 
-/// The activity of one feature. `logs` holds the log lines of every feature
-/// (to tell when the room was elsewhere), `transcript` every turn, `open`
-/// whether the feature is still being worked on, `now` the time in ms.
-pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bool, now: u64) -> Value {
+/// Per floor, what happened on a feature, and its events when `events` is set.
+struct Collected {
+    floors: BTreeMap<Level, Floor>,
+    events: Vec<(u64, Value)>,
+    first: Option<u64>,
+    end: u64,
+}
+
+fn collect(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bool, now: u64, with_events: bool) -> Collected {
     let tl = timeline(logs);
     let mine: Vec<&LogLine> = {
         let mut v: Vec<&LogLine> = logs.iter().filter(|l| l.feature == feature).collect();
@@ -222,6 +349,22 @@ pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bo
             fl.left = None;
         }
     }
+    // Room time: from each line where the room was on this feature and floor
+    // to the next line anywhere (the room may move to another feature); the
+    // last stretch runs to now while the feature is open. Quiet stretches
+    // (nothing logged, nobody spoke) count for at most `IDLE_MS`: the room
+    // went home.
+    let mut beats: Vec<u64> = tl.iter().map(|p| p.0).chain(transcript.iter().map(|s| s.at)).collect();
+    beats.sort_unstable();
+    for (i, &(t, f, level)) in tl.iter().enumerate() {
+        let (true, Some(level)) = (f == feature, level) else { continue };
+        let until = match tl.get(i + 1) {
+            Some(next) => next.0,
+            None if open => now.max(t),
+            None => t,
+        };
+        floors.entry(level).or_default().room_ms += active_ms(&beats, t, until);
+    }
     let mut events: Vec<(u64, Value)> = vec![];
     for l in &mine {
         last_t = last_t.max(l.t);
@@ -235,8 +378,14 @@ pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bo
                 let fl = floors.entry(lv).or_default();
                 fl.agent_tokens += l.data["tokens"].as_u64().unwrap_or(0);
                 fl.agent_ms += l.data["ms"].as_u64().unwrap_or(0);
+                let (usd, guess) = run_usd(&l.data);
+                fl.agent_usd += usd;
+                fl.estimated |= guess;
                 add_name(&mut fl.agents, l.data["actor"].as_str().unwrap_or(""));
             }
+        }
+        if !with_events {
+            continue;
         }
         let Some((kind, actor, text)) = describe(l) else { continue };
         let mut e = json!({"t": crate::state::iso(l.t), "actor": actor, "kind": kind, "floor": floor, "text": short(&text, 160)});
@@ -254,25 +403,72 @@ pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bo
             continue;
         }
         last_t = last_t.max(seg.at);
-        let mut e =
-            json!({"t": crate::state::iso(seg.at), "actor": seg.speaker, "kind": "turn", "floor": level, "text": short(&seg.text, 160)});
+        let mut e = with_events.then(
+            || json!({"t": crate::state::iso(seg.at), "actor": seg.speaker, "kind": "turn", "floor": level, "text": short(&seg.text, 160)}),
+        );
         if let Some(lv) = level {
             let fl = floors.entry(lv).or_default();
             if human(seg) {
                 let secs = speaking_seconds(seg);
                 fl.human_seconds += secs;
                 add_name(&mut fl.people, &seg.speaker);
-                e["ms"] = json!((secs * 1000.0).round() as u64);
+                if let Some(e) = e.as_mut() {
+                    e["ms"] = json!((secs * 1000.0).round() as u64);
+                }
             } else {
                 add_name(&mut fl.agents, &seg.speaker);
             }
         }
-        events.push((seg.at, e));
+        if let Some(e) = e {
+            events.push((seg.at, e));
+        }
     }
     events.sort_by_key(|e| e.0);
-    let keep = events.len().saturating_sub(2000);
     let first = tl.iter().find(|p| p.1 == feature).map(|p| p.0).or(mine.first().map(|l| l.t));
     let end = if open { now } else { last_t };
+    Collected {
+        floors,
+        events,
+        first,
+        end,
+    }
+}
+
+/// What a feature cost so far, in €: `{people, agents, total, estimated}`.
+fn spend_json(floors: &BTreeMap<Level, Floor>, rates: &Rates) -> Value {
+    let people: f64 = floors.values().map(|f| f.people_eur(rates)).sum();
+    let agents: f64 = rates.eur(floors.values().map(|f| f.agent_usd).sum());
+    json!({
+        "people": cents(people),
+        "agents": cents(agents),
+        "total": cents(people + agents),
+        "estimated": floors.values().any(|f| f.estimated),
+    })
+}
+
+/// What a feature cost so far, in € (see [`activity`]), without its events:
+/// light enough for every card on Home.
+pub fn spend(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bool, now: u64, rates: &Rates) -> Value {
+    spend_json(&collect(feature, logs, transcript, open, now, false).floors, rates)
+}
+
+/// The activity of one feature. `logs` holds the log lines of every feature
+/// (to tell when the room was elsewhere), `transcript` every turn, `open`
+/// whether the feature is still being worked on, `now` the time in ms.
+///
+/// Spend, in €: people cost the hours the room was on a floor (a quiet
+/// stretch counts for at most [`IDLE_MS`]) times the people who spoke there
+/// times the hourly rate; agents cost their tokens
+/// times their model's price (or the cost the build job reports), in dollars
+/// turned into €.
+pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bool, now: u64, rates: &Rates) -> Value {
+    let Collected {
+        floors,
+        events,
+        first,
+        end,
+    } = collect(feature, logs, transcript, open, now, true);
+    let keep = events.len().saturating_sub(2000);
     let floors_json: Vec<Value> = floors
         .iter()
         .map(|(l, fl)| {
@@ -281,14 +477,19 @@ pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bo
                 "entered": fl.entered.map(crate::state::iso),
                 "left": fl.left.map(crate::state::iso),
                 "laps": fl.laps,
+                "roomSeconds": fl.room_ms / 1000,
                 "humanSeconds": round1(fl.human_seconds),
                 "agentTokens": fl.agent_tokens,
                 "agentMs": fl.agent_ms,
                 "people": fl.people,
                 "agents": fl.agents,
+                "peopleEur": cents(fl.people_eur(rates)),
+                "agentEur": cents(rates.eur(fl.agent_usd)),
+                "estimated": fl.estimated,
             })
         })
         .collect();
+    let spend = spend_json(&floors, rates);
     json!({
         "feature": feature,
         "events": events.into_iter().skip(keep).map(|e| e.1).collect::<Vec<_>>(),
@@ -300,7 +501,13 @@ pub fn activity(feature: u32, logs: &[LogLine], transcript: &[Segment], open: bo
             // Times the feature came back to a floor it had left.
             "laps": floors.values().map(|f| f.laps.saturating_sub(1)).sum::<u32>(),
             "elapsedSeconds": first.map_or(0, |s| end.saturating_sub(s) / 1000),
+            "roomSeconds": floors.values().map(|f| f.room_ms).sum::<u64>() / 1000,
+            "peopleEur": spend["people"],
+            "agentEur": spend["agents"],
+            "eur": spend["total"],
+            "estimated": spend["estimated"],
         },
+        "rates": rates,
     })
 }
 
@@ -363,7 +570,7 @@ mod tests {
             seg("mic", "Jonny", "back up", 52 * s), // idea again
             seg(crate::state::SPECULOS, "SpeculOS", "Up to the idea level.", 53 * s),
         ];
-        let v = activity(1, &logs, &transcript, false, 100 * s);
+        let v = activity(1, &logs, &transcript, false, 100 * s, &Rates::default());
         let floor = |name: &str| v["floors"].as_array().unwrap().iter().find(|f| f["floor"] == name).unwrap().clone();
         let idea = floor("idea");
         assert_eq!(idea["laps"], 2);
@@ -395,5 +602,131 @@ mod tests {
         s.start = Some(1.0);
         s.end = Some(2.5);
         assert!((speaking_seconds(&s) - 1.5).abs() < 1e-9);
+    }
+
+    const MIN: u64 = 60_000;
+
+    #[test]
+    fn people_cost_the_time_in_the_room_not_the_time_they_spoke() {
+        let t0 = 1_700_000_000_000;
+        let logs = vec![
+            line(1, t0, "action", "idea", json!({"do": "feature", "title": "HubSpot link"})),
+            line(1, t0 + 30 * MIN, "move", "idea", json!({"from": "idea", "to": "context"})),
+        ];
+        let mut transcript: Vec<Segment> = (1..6)
+            .map(|k| seg("mic", "Jonny", "who has this problem", t0 + k * 5 * MIN))
+            .collect();
+        transcript.extend([
+            seg("mic", "Ana", "the data stewards", t0 + 2 * MIN),
+            // Cats and agents are not people.
+            seg("agent:cat", "Jan's cat", "Jan would say no", t0 + 3 * MIN),
+            seg("mic", "proxy:Jan", "Jan would say yes", t0 + 4 * MIN),
+        ]);
+        transcript.sort_by_key(|s| s.at);
+        let v = activity(1, &logs, &transcript, false, t0 + 90 * MIN, &Rates::default());
+        let idea = &v["floors"][0];
+        assert_eq!(idea["floor"], "idea");
+        assert_eq!(idea["people"], json!(["Ana", "Jonny"]));
+        assert_eq!(idea["roomSeconds"], 1800);
+        // 2 people × ½ hour × €125.
+        assert_eq!(idea["peopleEur"], 125.0);
+        assert_eq!(v["totals"]["peopleEur"], 125.0);
+        // The feature is closed: no time runs on the Context floor, where nobody spoke.
+        assert_eq!(v["floors"][1]["peopleEur"], 0.0);
+        assert_eq!(
+            spend(1, &logs, &transcript, false, t0 + 90 * MIN, &Rates::default())["total"],
+            125.0
+        );
+    }
+
+    #[test]
+    fn room_time_stops_while_the_room_is_on_another_feature_and_runs_to_now_while_open() {
+        let t0 = 1_700_000_000_000;
+        let logs = vec![
+            line(1, t0, "action", "idea", json!({"do": "feature", "title": "A"})),
+            line(1, t0 + 12 * MIN, "action", "idea", json!({"do": "switch", "feature": 2})),
+            line(2, t0 + 12 * MIN, "action", "idea", json!({"do": "feature", "title": "B"})),
+            line(2, t0 + 40 * MIN, "action", "idea", json!({"do": "switch", "feature": 1})),
+        ];
+        let transcript = vec![
+            seg("mic", "Jonny", "hello", t0 + MIN),
+            seg("mic", "Jonny", "still here", t0 + 50 * MIN),
+        ];
+        let v = activity(1, &logs, &transcript, true, t0 + 52 * MIN, &Rates::default());
+        // 12 minutes, then 12 more after coming back: 24 minutes, one person.
+        assert_eq!(v["floors"][0]["roomSeconds"], 24 * 60);
+        assert_eq!(v["totals"]["peopleEur"], 50.0);
+        // Hours later, nobody said anything since: only the first quiet quarter counts.
+        let v = activity(1, &logs, &transcript, true, t0 + 600 * MIN, &Rates::default());
+        assert_eq!(v["floors"][0]["roomSeconds"], (12 + 10 + 15) * 60);
+    }
+
+    #[test]
+    fn quiet_stretches_count_for_at_most_a_quarter_of_an_hour() {
+        let beats = [10 * MIN, 50 * MIN];
+        // 0→10, 10→50 capped at 15, 50→60.
+        assert_eq!(active_ms(&beats, 0, 60 * MIN), (10 + 15 + 10) * MIN);
+        assert_eq!(active_ms(&beats, 20 * MIN, 30 * MIN), 10 * MIN);
+        assert_eq!(active_ms(&beats, 5, 5), 0);
+    }
+
+    #[test]
+    fn model_ids_are_normalised_and_unknown_models_priced_as_sonnet() {
+        assert_eq!(normalise_model("anthropic/claude-haiku-5.5"), "claude-haiku-5-5");
+        assert_eq!(price(Some("anthropic/claude-haiku-5.5")), price(Some("claude-haiku-5-5")));
+        assert_eq!(price(Some("claude-haiku-5-5")), ((0.10, 0.50), false));
+        assert_eq!(price(Some("anthropic/claude-sonnet-5.5")), ((2.0, 10.0), false));
+        assert_eq!(price(Some("claude-opus-5-5")), ((4.0, 20.0), false));
+        assert_eq!(price(Some("claude-opus-5-5-20261001")), ((4.0, 20.0), false));
+        assert_eq!(price(Some("qwen2.5:7b")), ((2.0, 10.0), true));
+        assert_eq!(price(None), ((2.0, 10.0), true));
+        let usd = |d: Value| run_usd(&d);
+        let (opus, guess) = usd(json!({"model": "claude-opus-5-5", "prompt": 1_000_000, "completion": 1_000_000}));
+        assert!((opus - 24.0).abs() < 1e-9 && !guess);
+        let (haiku, _) = usd(json!({"model": "anthropic/claude-haiku-5.5", "prompt": 2_000_000, "completion": 200_000}));
+        assert!((haiku - 0.3).abs() < 1e-9);
+        let (unknown, guess) = usd(json!({"model": "mystery-1", "prompt": 1_000_000, "completion": 0}));
+        assert!((unknown - 2.0).abs() < 1e-9 && guess);
+    }
+
+    #[test]
+    fn the_build_jobs_own_cost_wins_over_its_tokens() {
+        let (c, guess) = run_usd(&json!({"model": "claude-opus-5-5", "prompt": 1_000_000, "completion": 1_000_000, "costUsd": 1.5}));
+        assert!((c - 1.5).abs() < 1e-9 && !guess);
+        // No cost reported (a failed run): the tokens are priced.
+        let (c, _) = run_usd(&json!({"model": "claude-opus-5-5", "prompt": 1_000_000, "completion": 0, "costUsd": 0}));
+        assert!((c - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dollars_turn_into_euros_at_the_settings_rate() {
+        let rates = Rates::default();
+        assert!((rates.eur(100.0) - 86.0).abs() < 1e-9);
+        assert!((rates.eur_per_hour() - 125.0).abs() < 1e-9);
+        let t0 = 1_700_000_000_000;
+        let logs = vec![
+            line(1, t0, "action", "code", json!({"do": "feature", "title": "A"})),
+            line(
+                1,
+                t0 + 1,
+                "agent",
+                "code",
+                json!({"actor": "Implementer", "model": "claude-opus-5-5", "prompt": 10, "completion": 10, "tokens": 20, "costUsd": 10.0}),
+            ),
+            line(
+                1,
+                t0 + 2,
+                "agent",
+                "code",
+                json!({"actor": "Moderator", "model": "anthropic/claude-haiku-5.5", "prompt": 1_000_000, "completion": 1_000_000, "tokens": 2_000_000}),
+            ),
+        ];
+        let v = activity(1, &logs, &[], false, t0 + 2, &rates);
+        // ($10 + $0.60) × 0.86.
+        assert_eq!(v["totals"]["agentEur"], 9.12);
+        assert_eq!(v["totals"]["eur"], 9.12);
+        assert_eq!(v["totals"]["estimated"], false);
+        let half = Rates { usd_to_eur: 0.5, ..rates };
+        assert_eq!(activity(1, &logs, &[], false, t0 + 2, &half)["floors"][0]["agentEur"], 5.3);
     }
 }

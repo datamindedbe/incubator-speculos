@@ -2,12 +2,12 @@
 // place; the other features fold into a narrow rail on the left.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, report } from '../api';
-import type { Feature, Level } from '../types';
+import type { Feature, Level, Spend } from '../types';
 import { Face, Icon, Lamps } from './faces';
 import { go, type Live, type Sub } from './FlowApp';
 import { Details } from './more';
 import { Session } from './session';
-import { FLOOR_NAME, floorHistory, floorsOf, intentOf, isAdr, lampsOf, myName, num, peopleIn, whyLine } from './util';
+import { eur, FLOOR_NAME, floorHistory, floorsOf, intentOf, isAdr, lampsOf, myName, num, peopleIn, totalSpend, whyLine } from './util';
 
 export function Who({ f, max = 4 }: { f: Feature; max?: number }) {
   const ppl = peopleIn(f).filter((p) => p.state !== 'not').slice(0, max);
@@ -165,6 +165,7 @@ export function Home({ live, open, sub, at }: { live: Live; open: number | null;
       <section className="fw-flist">
         <div className="fw-flisthead">
           <div className="fw-big">Features</div>
+          {features.some((f) => f.spend) && <HomeSpend features={features} />}
           <span className="fw-sp" />
           {!adding && (
             <button className="fw-btn fw-primary" onClick={() => setAdding(true)}>
@@ -214,20 +215,59 @@ function FeatureRow({ f, live, floors, onOpen }: { f: Feature; live: Live; floor
           <span className={why.waits ? 'fw-warntext' : 'fw-muted'}>{why.text}</span>
         </span>
       </button>
-      <div className="fw-elevator" role="group" aria-label={`Floors of ${num(f.number)}`}>
-        {floors.map((l, i) => (
-          <button
-            key={l}
-            className={`fw-ebtn ${lamps[i]}${f.status === 'done' ? ' done' : ''}`}
-            onClick={() => go(`f/${f.number}/at/${l}`)}
-            title={`${FLOOR_NAME[l]}: ${lamps[i] === 'on' ? 'passed' : lamps[i] === 'off' ? 'ahead' : 'here now'}${back.has(l) ? ' · sent back here' : ''}`}
-          >
-            {FLOOR_NAME[l]}
-            {back.has(l) && <i className="fw-ebback" />}
-          </button>
-        ))}
+      <div className="fw-frowside">
+        <div className="fw-elevator" role="group" aria-label={`Floors of ${num(f.number)}`}>
+          {floors.map((l, i) => (
+            <button
+              key={l}
+              className={`fw-ebtn ${lamps[i]}${f.status === 'done' ? ' done' : ''}`}
+              onClick={() => go(`f/${f.number}/at/${l}`)}
+              title={`${FLOOR_NAME[l]}: ${lamps[i] === 'on' ? 'passed' : lamps[i] === 'off' ? 'ahead' : 'here now'}${back.has(l) ? ' · sent back here' : ''}`}
+            >
+              {FLOOR_NAME[l]}
+              {back.has(l) && <i className="fw-ebback" />}
+            </button>
+          ))}
+        </div>
+        {f.spend && <SpendLine s={f.spend} />}
       </div>
     </li>
+  );
+}
+
+/** A feature's spend: one total, a thin bar people vs agents, and the split. */
+export function SpendLine({ s }: { s: Spend }) {
+  if (s.total <= 0) return <div className="fw-spend fw-muted">Nothing spent yet</div>;
+  const share = s.total > 0 ? (s.people / s.total) * 100 : 0;
+  return (
+    <div className="fw-spend" title={`Spent so far: people for their time in the room, agents for their tokens${s.estimated ? '; some agent costs are estimated' : ''}`}>
+      <div className="fw-spendtop">
+        <b>{eur(s.total, s.estimated)}</b>
+        <span className="fw-muted">spent</span>
+      </div>
+      <div className="fw-spendbar" aria-hidden="true">
+        {s.total > 0 && (
+          <>
+            <i className="p" style={{ width: `${share}%` }} />
+            <i className="a" style={{ width: `${100 - share}%` }} />
+          </>
+        )}
+      </div>
+      <div className="fw-spendsplit">
+        <span className="p">people {eur(s.people)}</span>
+        <span className="fw-muted"> · </span>
+        <span className="a">agents {eur(s.agents, s.estimated)}</span>
+      </div>
+    </div>
+  );
+}
+
+function HomeSpend({ features }: { features: Feature[] }) {
+  const t = totalSpend(features);
+  return (
+    <span className="fw-homespend" title={`people ${eur(t.people)} · agents ${eur(t.agents, t.estimated)}`}>
+      <span className="fw-muted">spent so far</span> {eur(t.total, t.estimated)}
+    </span>
   );
 }
 

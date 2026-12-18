@@ -3,18 +3,32 @@
 // and tokens, an activity log). Plus the Monitoring overview of all features.
 import { useEffect, useMemo, useState } from 'react';
 import { api, report } from '../api';
-import { LEVELS, type Feature, type Level } from '../types';
+import { LEVELS, type Feature, type Level, type Rates } from '../types';
 import { Face, Icon, Lamps } from './faces';
 import { go, type Live } from './FlowApp';
 import { DecisionDetail, FilesSection, SpecSections } from './edit';
 import { Md } from './md';
 import { RolesList } from './roles';
-import { drLabel, scrubNames, shownName, FLOOR_COLOR, FLOOR_NAME, floorHistory, floorInfo, floorsOf, gateOf, isAdr, kindOf, lampsOf, needOf, num } from './util';
+import { drLabel, eur, scrubNames, shownName, FLOOR_COLOR, FLOOR_NAME, floorHistory, floorInfo, floorsOf, gateOf, isAdr, kindOf, lampsOf, needOf, num } from './util';
 
 interface Activity {
   events: { t: string | number; actor: string; kind: string; floor?: Level | null; text: string; ms?: number; tokens?: number }[];
-  floors: { floor: Level; entered?: string | number | null; left?: string | number | null; laps?: number; humanSeconds?: number; agentTokens?: number; people?: string[]; agents?: string[] }[];
-  totals: { humanSeconds?: number; agentTokens?: number; laps?: number; elapsedSeconds?: number };
+  floors: {
+    floor: Level;
+    entered?: string | number | null;
+    left?: string | number | null;
+    laps?: number;
+    humanSeconds?: number;
+    agentTokens?: number;
+    people?: string[];
+    agents?: string[];
+    roomSeconds?: number;
+    peopleEur?: number;
+    agentEur?: number;
+    estimated?: boolean;
+  }[];
+  totals: { humanSeconds?: number; agentTokens?: number; laps?: number; elapsedSeconds?: number; roomSeconds?: number; peopleEur?: number; agentEur?: number; eur?: number; estimated?: boolean };
+  rates?: Rates;
 }
 
 /** The server's activity for a feature, or one built from the transcript while the endpoint is not there. */
@@ -278,10 +292,21 @@ function Monitoring({ f, live, floors, data, fromServer }: { f: Feature; live: L
         <Timeline f={f} live={live} floors={floors} data={data} />
       </div>
       <div className="fw-stats">
+        {data.totals.eur !== undefined && (
+          <div>
+            <span className="fw-label">Spent so far</span>
+            <b>{eur(data.totals.eur, data.totals.estimated)}</b>
+            <span className="fw-spendsplit">
+              <span className="p">people {eur(data.totals.peopleEur)}</span>
+              <span className="fw-muted"> · </span>
+              <span className="a">agents {eur(data.totals.agentEur, data.totals.estimated)}</span>
+            </span>
+          </div>
+        )}
         <div>
           <span className="fw-label">Human time</span>
           <b>{minutes(data.totals.humanSeconds)}</b>
-          {!fromServer && <span className="fw-muted">estimated from what people said</span>}
+          {!fromServer ? <span className="fw-muted">estimated from what people said</span> : data.totals.roomSeconds !== undefined && <span className="fw-muted">spoken · in the room {minutes(data.totals.roomSeconds)}</span>}
         </div>
         <div>
           <span className="fw-label">Agent tokens</span>
@@ -299,8 +324,11 @@ function Monitoring({ f, live, floors, data, fromServer }: { f: Feature; live: L
           <tr>
             <th>Floor</th>
             <th>Who was in</th>
-            <th>Human time</th>
+            <th>In the room</th>
+            <th>Spoke</th>
             <th>Agent tokens</th>
+            {fromServer && <th className="fw-num-col">People</th>}
+            {fromServer && <th className="fw-num-col">Agents</th>}
           </tr>
         </thead>
         <tbody>
@@ -324,13 +352,30 @@ function Monitoring({ f, live, floors, data, fromServer }: { f: Feature; live: L
                     <span className="fw-muted">{e?.agents?.length ? 'agents only' : 'nobody yet'}</span>
                   )}
                 </td>
+                <td>{e ? minutes(e.roomSeconds) : '–'}</td>
                 <td>{e ? minutes(e.humanSeconds) : '–'}</td>
                 <td>{tokens(e?.agentTokens)}</td>
+                {fromServer && <td className="fw-num-col fw-spendp">{e ? eur(e.peopleEur ?? 0) : '–'}</td>}
+                {fromServer && <td className="fw-num-col fw-spenda">{e ? eur(e.agentEur ?? 0, e.estimated) : '–'}</td>}
               </tr>
             );
           })}
         </tbody>
+        {fromServer && (
+          <tfoot>
+            <tr>
+              <td>Total</td>
+              <td className="fw-muted">{eur(data.totals.eur, data.totals.estimated)}</td>
+              <td>{minutes(data.totals.roomSeconds)}</td>
+              <td>{minutes(data.totals.humanSeconds)}</td>
+              <td>{tokens(data.totals.agentTokens)}</td>
+              <td className="fw-num-col fw-spendp">{eur(data.totals.peopleEur)}</td>
+              <td className="fw-num-col fw-spenda">{eur(data.totals.agentEur, data.totals.estimated)}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
+      {fromServer && data.rates && <RatesNote r={data.rates} estimated={!!data.totals.estimated} />}
       <div className="fw-loghead">
         <span className="fw-label">Activity</span>
         <span className="fw-sp" />
@@ -363,6 +408,16 @@ function Monitoring({ f, live, floors, data, fromServer }: { f: Feature; live: L
       </table>
       {events.length === 0 && <p className="fw-muted">Nothing logged yet.</p>}
     </section>
+  );
+}
+
+/** How the spend is counted, under the table. */
+function RatesNote({ r, estimated }: { r: Rates; estimated: boolean }) {
+  return (
+    <p className="fw-muted fw-small fw-ratesnote">
+      People: {eur(r.peopleEurPerDay)} a day of {r.hoursPerDay} h ({eur(r.peopleEurPerDay / (r.hoursPerDay || 1))} an hour) each, for all the time the room was on the floor. Agents: their tokens at their model's price, $1 = {eur(r.usdToEur)}.
+      {estimated && ' ≈ marks a cost estimated at Sonnet prices for a model without a known price.'}
+    </p>
   );
 }
 
@@ -605,6 +660,11 @@ export function MonitorPage({ live }: { live: Live }) {
               <Lamps lamps={lampsOf(f, floors)} floors={floors} />
             </div>
             <Wave f={f} live={live} />
+            {f.spend && (
+              <span className="fw-small">
+                {eur(f.spend.total, f.spend.estimated)} <span className="fw-muted">spent ·</span> <span className="fw-spendp">people {eur(f.spend.people)}</span> <span className="fw-muted">·</span> <span className="fw-spenda">agents {eur(f.spend.agents, f.spend.estimated)}</span>
+              </span>
+            )}
           </a>
         ))}
       </div>

@@ -452,6 +452,9 @@ pub struct Settings {
     /// Which agents speak out loud.
     #[serde(default)]
     pub voice: VoiceSettings,
+    /// What people and agents cost, for the spend on features.
+    #[serde(default)]
+    pub rates: crate::activity::Rates,
     /// What this server offers, for the UI. Set by the server; ignored when a
     /// client sends settings.
     #[serde(default, skip_deserializing)]
@@ -605,6 +608,7 @@ impl Default for Settings {
             floors: all_floors(),
             pause_ms: DEFAULT_PAUSE_MS,
             voice: VoiceSettings::default(),
+            rates: crate::activity::Rates::default(),
             offers: Offers::default(),
             code: code_floor::CodeSettings::default(),
         }
@@ -1125,6 +1129,7 @@ impl Session {
 
     /// Features with, per floor, the spec, the crew and the gate.
     pub fn features_json(&self) -> Value {
+        let logs = self.all_logs();
         let list: Vec<Value> = self
             .features
             .iter()
@@ -1154,6 +1159,14 @@ impl Session {
                 self.decorate_code(f, &mut v);
                 v["violations"] = json!(self.violations(f.number));
                 v["architectureOps"] = json!(self.overlay_entries(f.number).len());
+                v["spend"] = crate::activity::spend(
+                    f.number,
+                    &logs,
+                    &self.transcript,
+                    f.status == feature::Status::Open,
+                    now_ms(),
+                    &self.settings.rates,
+                );
                 v
             })
             .collect();
@@ -1177,10 +1190,14 @@ impl Session {
         }
     }
 
-    /// What happened on a feature, floor by floor: see [`crate::activity`].
-    pub fn activity(&self, number: u32) -> Option<Value> {
-        let f = self.features.iter().find(|f| f.number == number)?;
-        let logs: Vec<crate::activity::LogLine> = self
+    /// Every feature's log lines. Agent runs logged without their model
+    /// (older lines) get the model of the agent's definition, to price them.
+    fn all_logs(&self) -> Vec<crate::activity::LogLine> {
+        let models: HashMap<String, String> = crate::agents::load(&crate::agents::dir(&self.file))
+            .into_iter()
+            .filter_map(|d| d.model.map(|m| (d.id, m)))
+            .collect();
+        let mut logs: Vec<crate::activity::LogLine> = self
             .features
             .iter()
             .flat_map(|x| {
@@ -1190,12 +1207,30 @@ impl Session {
                     .collect::<Vec<_>>()
             })
             .collect();
+        for l in logs.iter_mut().filter(|l| l.kind == "agent" && l.data["model"].is_null()) {
+            let id = l.data["agent"].as_str().unwrap_or("");
+            // The Code floor's build job runs on Opus unless told otherwise.
+            let model = models
+                .get(id)
+                .map(String::as_str)
+                .or((id == "implementer").then_some("claude-opus-5-5"));
+            if let Some(m) = model {
+                l.data["model"] = json!(m);
+            }
+        }
+        logs
+    }
+
+    /// What happened on a feature, floor by floor: see [`crate::activity`].
+    pub fn activity(&self, number: u32) -> Option<Value> {
+        let f = self.features.iter().find(|f| f.number == number)?;
         Some(crate::activity::activity(
             number,
-            &logs,
+            &self.all_logs(),
             &self.transcript,
             f.status == feature::Status::Open,
             now_ms(),
+            &self.settings.rates,
         ))
     }
 
@@ -2290,17 +2325,36 @@ impl Session {
     /// An agent run ended: how long it took and the tokens it used, on the run
     /// and in the feature's log.
     pub fn agent_ran(&mut self, def: &crate::agents::Def, ms: u64, usage: crate::llm::Usage, note: &str, ok: bool) {
+        self.agent_ran_priced(def, ms, usage, note, ok, def.model.as_deref(), None);
+    }
+
+    /// [`Session::agent_ran`] with the model the run used and, when the run
+    /// reports it (the Code floor's build job), what it cost in US dollars.
+    #[allow(clippy::too_many_arguments)]
+    pub fn agent_ran_priced(
+        &mut self,
+        def: &crate::agents::Def,
+        ms: u64,
+        usage: crate::llm::Usage,
+        note: &str,
+        ok: bool,
+        model: Option<&str>,
+        cost_usd: Option<f64>,
+    ) {
         let run = self.agent_runs.entry(def.id.clone()).or_default();
         run.ms = Some(ms);
         run.tokens = Some(usage);
         if let Some(f) = self.feature().cloned() {
-            self.log_event(
-                &f,
-                "agent",
-                json!({"actor": def.name, "agent": def.id, "ms": ms, "prompt": usage.prompt,
-                       "completion": usage.completion, "tokens": usage.total(), "ok": ok,
-                       "note": note.chars().take(200).collect::<String>()}),
-            );
+            let mut line = json!({"actor": def.name, "agent": def.id, "ms": ms, "prompt": usage.prompt,
+                   "completion": usage.completion, "tokens": usage.total(), "ok": ok,
+                   "note": note.chars().take(200).collect::<String>()});
+            if let Some(m) = model {
+                line["model"] = json!(m);
+            }
+            if let Some(c) = cost_usd {
+                line["costUsd"] = json!(c);
+            }
+            self.log_event(&f, "agent", line);
         }
     }
 

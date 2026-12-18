@@ -1,5 +1,5 @@
 // Shared helpers for the flow UI: floors, lamps, names and faces.
-import { LEVELS, type Decision, type Feature, type FloorInfo, type Level, type Model, type ModeratorStyle, type Segment, type Settings } from '../types';
+import { LEVELS, type Decision, type Feature, type FloorInfo, type Level, type Model, type ModeratorStyle, type Segment, type Settings, type Spend } from '../types';
 
 export const FLOOR_NAME: Record<Level, string> = {
   idea: 'Idea',
@@ -200,4 +200,25 @@ export function needOf(what: string): Need {
   if (sec) return { text: `${sec[1]}: add at least one line to the spec`, fill: { kind: 'section', section: sec[1] } };
   if (/decisions .* accepted/i.test(what)) return { text: 'Accept or reject the open decisions on this floor' };
   return { text: what };
+}
+
+/** Euros, calm: cents under €10, whole euros above. */
+export function eur(n: number | undefined | null, estimated = false): string {
+  if (n === undefined || n === null || !Number.isFinite(n)) return '–';
+  const small = Math.abs(n) < 10;
+  const text = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', minimumFractionDigits: small ? 2 : 0, maximumFractionDigits: small ? 2 : 0 }).format(n);
+  return estimated ? `≈${text}` : text;
+}
+
+/** All features' spend added up. */
+export function totalSpend(features: Feature[]): Spend {
+  return features.reduce<Spend>(
+    (a, f) => ({
+      people: a.people + (f.spend?.people ?? 0),
+      agents: a.agents + (f.spend?.agents ?? 0),
+      total: a.total + (f.spend?.total ?? 0),
+      estimated: a.estimated || !!f.spend?.estimated,
+    }),
+    { people: 0, agents: 0, total: 0, estimated: false },
+  );
 }
