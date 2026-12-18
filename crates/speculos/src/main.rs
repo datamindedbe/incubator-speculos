@@ -4,12 +4,14 @@
 //! on the same model file the operations are sent to it (so every open
 //! browser updates live); otherwise the file is edited directly.
 
+mod activity;
 mod agents;
 mod git;
 mod llm;
 mod scribe;
 mod server;
 mod state;
+mod tts;
 mod workspace;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -104,9 +106,36 @@ enum Cmd {
         /// of a local Ollama
         #[arg(long, env = "OPENROUTER_API_KEY", hide_env_values = true)]
         openrouter_key: Option<String>,
-        /// Model for the LLM interpreter on OpenRouter [default: anthropic/claude-sonnet-5.5]
+        /// Model for the LLM interpreter on OpenRouter [default: anthropic/claude-haiku-5.5]
         #[arg(long, env = "SPECULOS_LLM_MODEL")]
         llm_model: Option<String>,
+        /// The floors features stop at, top to bottom, e.g. `idea,context,container,code`
+        /// (default: all six); the others are skipped
+        #[arg(long, value_delimiter = ',')]
+        floors: Vec<String>,
+        /// Speak the moderator's turns out loud (needs an ElevenLabs key)
+        #[arg(long)]
+        moderator_voice: bool,
+        /// Speak every agent's turns out loud, each with its own voice (needs an ElevenLabs key)
+        #[arg(long)]
+        agent_voices: bool,
+        /// Quiet time in ms before the moderator and the agents answer
+        #[arg(long, default_value_t = state::DEFAULT_PAUSE_MS)]
+        pause_ms: u64,
+        /// A local clone of the code repository: on the Code floor the agent
+        /// service (--agent) builds the feature in a worktree next to it
+        #[arg(long, env = "SPECULOS_CODE_REPO")]
+        code_repo: Option<PathBuf>,
+        /// The git remote of --code-repo to fetch from and push to
+        #[arg(long, default_value = "origin")]
+        code_remote: String,
+        /// Stop at the local commit and only show the `gh pr create --draft`
+        /// command; `false` pushes the branch and opens the draft pull request
+        #[arg(long, env = "SPECULOS_CODE_DRY_RUN", default_value_t = true, action = clap::ArgAction::Set)]
+        code_dry_run: bool,
+        /// GitHub `owner/name` for the pull request (default: from the remote's URL)
+        #[arg(long)]
+        code_github: Option<String>,
     },
     /// Print the model as an outline (the best way for an agent to read it)
     Show {
@@ -413,6 +442,48 @@ enum Cmd {
         /// context, container or component
         level: Option<String>,
     },
+    /// Invite a person to the floor: `speculos invite Jan --why "API shape changes" --cat`
+    Invite {
+        person: String,
+        #[arg(long, default_value = "")]
+        why: String,
+        /// Their cat (a proxy agent) may come instead
+        #[arg(long)]
+        cat: bool,
+    },
+    /// Propose sending the feature back to a floor; `--confirm` confirms the pending one
+    /// (to its floor, or to the floor given), `--dismiss` drops it
+    #[command(name = "sendback")]
+    SendBack {
+        /// idea, domain, context, container, component or code
+        floor: Option<String>,
+        #[arg(long, default_value = "")]
+        reason: String,
+        #[arg(long)]
+        confirm: bool,
+        #[arg(long)]
+        dismiss: bool,
+    },
+    /// Promote a decision to an ADR (a house rule for every feature): `speculos promote 8 --why "..."`
+    Promote {
+        number: u32,
+        #[arg(long)]
+        why: Option<String>,
+        /// Who promotes it (default: $USER)
+        #[arg(long)]
+        by: Option<String>,
+    },
+    /// Make an ADR a feature decision (DR) again
+    Demote {
+        number: u32,
+        #[arg(long)]
+        by: Option<String>,
+    },
+    /// Pass the floor's gate and ride down; `--override "reason"` when it is not green
+    Gate {
+        #[arg(long = "override")]
+        override_reason: Option<String>,
+    },
     /// Add or remove people and agents at a level: `speculos participants --add security --remove Ana`
     Participants {
         /// context, container, component or code; the current level when left out
@@ -514,12 +585,13 @@ impl Ctx {
 
     async fn mutate(&self, ops_: Vec<Op>, source: &str) -> Result<()> {
         if let Some(base) = self.server().await {
-            let resp = self
-                .http
-                .post(format!("{base}/api/ops"))
-                .json(&json!({"ops": ops_, "source": source}))
-                .send()
-                .await?;
+            // `SPECULOS_TARGET=main` changes the shared model even while the
+            // room designs a feature's architecture (`feature:<n>` for a feature).
+            let mut body = json!({"ops": ops_, "source": source});
+            if let Ok(t) = std::env::var("SPECULOS_TARGET") {
+                body["target"] = json!(t);
+            }
+            let resp = self.http.post(format!("{base}/api/ops")).json(&body).send().await?;
             let ok = resp.status().is_success();
             let v: Value = resp.json().await?;
             if !ok {
@@ -686,6 +758,14 @@ async fn run() -> Result<()> {
             elevenlabs_key,
             openrouter_key,
             llm_model,
+            floors,
+            moderator_voice,
+            agent_voices,
+            pause_ms,
+            code_repo,
+            code_remote,
+            code_dry_run,
+            code_github,
         } => {
             let file = match &repo {
                 Some(url) => {
@@ -700,11 +780,23 @@ async fn run() -> Result<()> {
                 }
                 None => ctx.file.clone(),
             };
-            let settings = state::Settings {
+            let mut settings = state::Settings {
                 interpreter: serde_json::from_value(json!(interpreter))
                     .map_err(|_| anyhow!("--interpreter must be off, rules, llm, hybrid or claude"))?,
                 auto_apply,
+                pause_ms,
                 ..Default::default()
+            };
+            if !floors.is_empty() {
+                settings.floors = state::parse_floors(&floors).map_err(|e| anyhow!(e))?;
+            }
+            settings.moderator.voice = moderator_voice;
+            settings.voice.agents = agent_voices;
+            settings.code = state::code_floor::CodeSettings {
+                repo: code_repo.map(|r| r.canonicalize().unwrap_or(r)),
+                remote: code_remote,
+                dry_run: code_dry_run,
+                github: code_github,
             };
             server::serve(server::ServeOptions {
                 file,
@@ -989,6 +1081,34 @@ async fn run() -> Result<()> {
         Cmd::Restart => act(&ctx, json!({"do": "restart"})).await?,
         Cmd::Ship { main } => act(&ctx, json!({"do": "ship", "to": if main { "main" } else { "pr" }})).await?,
         Cmd::Skip { level } => act(&ctx, json!({"do": "skip", "level": level})).await?,
+        Cmd::Invite { person, why, cat } => act(&ctx, json!({"do": "invite", "person": person, "why": why, "cat": cat})).await?,
+        Cmd::SendBack {
+            floor,
+            reason,
+            confirm,
+            dismiss,
+        } => {
+            let body = if dismiss {
+                json!({"do": "sendback.dismiss"})
+            } else if confirm {
+                json!({"do": "sendback.confirm", "floor": floor})
+            } else {
+                let Some(floor) = floor else {
+                    bail!("which floor? speculos sendback context --reason ...")
+                };
+                json!({"do": "sendback", "floor": floor, "reason": reason, "proposed_by": "cli"})
+            };
+            act(&ctx, body).await?
+        }
+        Cmd::Promote { number, why, by } => {
+            let by = by.or_else(|| std::env::var("USER").ok());
+            act(&ctx, json!({"do": "promote", "number": number, "why": why, "by": by})).await?
+        }
+        Cmd::Demote { number, by } => {
+            let by = by.or_else(|| std::env::var("USER").ok());
+            act(&ctx, json!({"do": "demote", "number": number, "by": by})).await?
+        }
+        Cmd::Gate { override_reason } => act(&ctx, json!({"do": "gate", "override_reason": override_reason})).await?,
         Cmd::Participants { level, add, remove } => {
             act(&ctx, json!({"do": "participants", "level": level, "add": add, "remove": remove})).await?
         }

@@ -15,6 +15,7 @@ pub mod likec4;
 pub mod lint;
 pub mod model;
 pub mod ops;
+pub mod overlay;
 pub mod owl;
 pub mod resolve;
 pub mod session;

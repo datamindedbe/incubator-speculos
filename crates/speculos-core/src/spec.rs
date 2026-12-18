@@ -214,6 +214,24 @@ impl Spec {
         items.len() != before
     }
 
+    /// Rewrites an item in place; an empty `new` removes it. Returns whether
+    /// `old` was there.
+    pub fn replace(&mut self, section: &str, old: &str, new: &str) -> bool {
+        let new = new.trim().trim_start_matches("- ").trim().to_string();
+        let Some((_, items)) = self.sections.iter_mut().find(|(s, _)| s.eq_ignore_ascii_case(section)) else {
+            return false;
+        };
+        let Some(i) = items.iter().position(|x| x == old.trim()) else {
+            return false;
+        };
+        if new.is_empty() || items.iter().enumerate().any(|(j, x)| j != i && *x == new) {
+            items.remove(i);
+        } else {
+            items[i] = new;
+        }
+        true
+    }
+
     pub fn is_empty(&self) -> bool {
         self.sections.iter().all(|(_, i)| i.is_empty())
     }
@@ -263,6 +281,9 @@ impl Spec {
 pub struct Check {
     pub what: String,
     pub ok: bool,
+    /// What it takes to tick it off, for an item still open; empty when `ok`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub needed: String,
 }
 
 /// Whether a feature may leave a floor: required sections filled, every role
@@ -273,18 +294,39 @@ pub fn gate(spec: &Spec, crew: &Crew, open_decisions: usize) -> Vec<Check> {
     let mut checks: Vec<Check> = t
         .roles
         .iter()
-        .map(|r| Check {
-            what: format!("{} is filled", r.name),
-            ok: crew.get(r.name).is_some_and(|w| !w.trim().is_empty()),
+        .map(|r| {
+            let ok = crew.get(r.name).is_some_and(|w| !w.trim().is_empty());
+            Check {
+                what: format!("{} is filled", r.name),
+                ok,
+                needed: if ok {
+                    String::new()
+                } else {
+                    format!("Name the {} of this floor: a person, their cat, or an agent", r.name)
+                },
+            }
         })
         .collect();
-    checks.extend(t.required.iter().map(|s| Check {
-        what: format!("{s} has at least one item"),
-        ok: !spec.items(s).is_empty(),
+    checks.extend(t.required.iter().map(|s| {
+        let ok = !spec.items(s).is_empty();
+        Check {
+            what: format!("{s} has at least one item"),
+            ok,
+            needed: if ok {
+                String::new()
+            } else {
+                format!("Write at least one item under {s} in this floor's spec")
+            },
+        }
     }));
     checks.push(Check {
         what: "The decisions on this floor are accepted".into(),
         ok: open_decisions == 0,
+        needed: match open_decisions {
+            0 => String::new(),
+            1 => "Accept or reject the 1 proposed decision on this floor".into(),
+            n => format!("Accept or reject the {n} proposed decisions on this floor"),
+        },
     });
     checks
 }
@@ -326,6 +368,9 @@ mod tests {
                 "The decisions on this floor are accepted"
             ]
         );
+        let checks = gate(&spec, &crew, 1);
+        assert_eq!(checks[0].needed, "Name the Owner of this floor: a person, their cat, or an agent");
+        assert!(checks.iter().all(|c| c.ok || !c.needed.is_empty()));
         crew.insert("Owner".into(), "Jonny".into());
         spec.add("Problem", "Owners don't see the HubSpot company of a client");
         spec.add("Outcome", "One click from a client to HubSpot");
@@ -341,5 +386,19 @@ mod tests {
             assert!(t.required.iter().all(|r| t.sections.contains(r)));
         }
         assert_eq!(default_crew(Level::Code, Some("Jonny"))["Reviewer"], "reviewer");
+    }
+
+    #[test]
+    fn an_item_is_replaced_in_place() {
+        let mut s = Spec::new(Level::Idea);
+        s.add("Problem", "one");
+        s.add("Problem", "two");
+        assert!(s.replace("problem", "one", "- uno"));
+        assert_eq!(s.items("Problem"), ["uno", "two"]);
+        assert!(!s.replace("Problem", "missing", "x"));
+        assert!(s.replace("Problem", "uno", "two"), "a duplicate is dropped");
+        assert_eq!(s.items("Problem"), ["two"]);
+        assert!(s.replace("Problem", "two", " "));
+        assert!(s.items("Problem").is_empty());
     }
 }

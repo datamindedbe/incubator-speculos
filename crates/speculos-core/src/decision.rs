@@ -1,4 +1,5 @@
-//! Decisions: architecture decision records (ADRs) in MADR form.
+//! Decisions: decision records in MADR form. A feature decision is a plain
+//! decision record (DR); one with `scope: architecture` is an ADR, a house rule.
 //!
 //! A decision is a Markdown file in the model's `decisions/` folder, named
 //! `0007-openrouter-for-the-chat-agent.md`. YAML front matter holds what tools
@@ -92,6 +93,63 @@ pub enum Status {
     Superseded,
 }
 
+/// How far a decision reaches. Most decisions are feature decisions (a plain
+/// decision record, "DR"); one that binds other features or the whole system
+/// is an architecture decision record ("ADR"): a house rule.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    Feature,
+    Architecture,
+}
+
+impl Scope {
+    pub fn is_feature(&self) -> bool {
+        *self == Scope::Feature
+    }
+
+    /// `DR` or `ADR`, for people.
+    pub fn short(self) -> &'static str {
+        match self {
+            Scope::Feature => "DR",
+            Scope::Architecture => "ADR",
+        }
+    }
+}
+
+/// The body sections of a decision, in the order [`Decision::new`] writes them.
+pub const SECTIONS: [&str; 6] = [
+    "Context and problem statement",
+    "Decision",
+    "Contract",
+    "Consequences",
+    "Model changes",
+    "Conversation",
+];
+
+/// A body as the text before its first `## ` heading, and its sections.
+fn split_sections(body: &str) -> (String, Vec<(String, String)>) {
+    let mut pre = String::new();
+    let mut sections: Vec<(String, String)> = vec![];
+    for line in body.split_inclusive('\n') {
+        if let Some(h) = line.strip_prefix("## ") {
+            sections.push((h.trim().to_string(), String::new()));
+        } else if let Some((_, t)) = sections.last_mut() {
+            t.push_str(line);
+        } else {
+            pre.push_str(line);
+        }
+    }
+    // Keep the preamble's text, without the blank lines before the first section.
+    let pre = match pre.trim_end_matches('\n') {
+        _ if sections.is_empty() => pre,
+        "" => String::new(),
+        p => format!("{p}\n"),
+    };
+    (pre, sections)
+}
+
 /// One decision record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
@@ -120,6 +178,15 @@ pub struct Decision {
     pub session: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub participants: Vec<String>,
+    /// `feature` (a DR, the default) or `architecture` (an ADR, a house rule).
+    #[serde(default)]
+    pub scope: Scope,
+    /// An agent suggests promoting it to an ADR, and why; people decide.
+    #[serde(default, rename = "promoteSuggested", skip_serializing_if = "Option::is_none")]
+    pub promote_suggested: Option<String>,
+    /// Who suggested the promotion.
+    #[serde(default, rename = "promoteSuggestedBy", skip_serializing_if = "Option::is_none")]
+    pub promote_suggested_by: Option<String>,
     /// Markdown after the title.
     pub body: String,
 }
@@ -164,6 +231,12 @@ struct Front {
     session: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     participants: Vec<String>,
+    #[serde(default, skip_serializing_if = "Scope::is_feature")]
+    scope: Scope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    promote_suggested: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    promote_suggested_by: Option<String>,
 }
 
 impl Decision {
@@ -202,6 +275,9 @@ impl Decision {
             supersedes: draft.supersedes.clone(),
             session: None,
             participants: vec![],
+            scope: Scope::Feature,
+            promote_suggested: None,
+            promote_suggested_by: None,
             body,
         }
     }
@@ -216,6 +292,45 @@ impl Decision {
             .trim()
     }
 
+    /// The text of a `## heading` section of the body, trimmed; empty when missing.
+    pub fn section(&self, heading: &str) -> String {
+        let (_, sections) = split_sections(&self.body);
+        sections
+            .into_iter()
+            .find(|(h, _)| h.eq_ignore_ascii_case(heading))
+            .map(|(_, t)| t.trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Sets a `## heading` section of the body: replaced where it is, added in
+    /// the usual order (context, decision, contract, consequences, model
+    /// changes, conversation) when new, dropped when `text` is empty.
+    pub fn set_section(&mut self, heading: &str, text: &str) {
+        let (pre, mut sections) = split_sections(&self.body);
+        let text = text.trim().to_string();
+        match sections.iter().position(|(h, _)| h.eq_ignore_ascii_case(heading)) {
+            Some(i) if text.is_empty() => {
+                sections.remove(i);
+            }
+            Some(i) => sections[i].1 = text,
+            None if text.is_empty() => {}
+            None => {
+                let rank = |h: &str| SECTIONS.iter().position(|s| s.eq_ignore_ascii_case(h));
+                let me = rank(heading).unwrap_or(SECTIONS.len());
+                let at = sections
+                    .iter()
+                    .position(|(h, _)| rank(h).is_some_and(|r| r > me))
+                    .unwrap_or(sections.len());
+                sections.insert(at, (heading.trim().to_string(), text));
+            }
+        }
+        let mut body = pre;
+        for (h, t) in sections {
+            body += &format!("\n## {h}\n\n{}\n", t.trim());
+        }
+        self.body = body;
+    }
+
     /// The file's text.
     pub fn render(&self) -> String {
         let front = Front {
@@ -228,6 +343,9 @@ impl Decision {
             supersedes: self.supersedes.clone(),
             session: self.session,
             participants: self.participants.clone(),
+            scope: self.scope,
+            promote_suggested: self.promote_suggested.clone(),
+            promote_suggested_by: self.promote_suggested_by.clone(),
         };
         let yaml = serde_yaml::to_string(&front).unwrap_or_default();
         format!("---\n{yaml}---\n\n# {}\n{}", self.title, self.body)
@@ -267,6 +385,9 @@ impl Decision {
             supersedes: front.supersedes,
             session: front.session,
             participants: front.participants,
+            scope: front.scope,
+            promote_suggested: front.promote_suggested,
+            promote_suggested_by: front.promote_suggested_by,
             body: body.to_string(),
         })
     }
@@ -322,5 +443,62 @@ mod tests {
         d.status = Status::Implemented;
         assert_eq!(d.render(), text.replace("accepted", "implemented"));
         assert!(Decision::parse("use-jj.md", text).is_err());
+    }
+
+    #[test]
+    fn scope_defaults_to_a_feature_decision_and_reads_back() {
+        let text = "---\nstatus: accepted\ndate: 2026-12-17\n---\n\n# Use jj\n\nBody.\n";
+        let mut d = Decision::parse("0002-use-jj.md", text).unwrap();
+        assert_eq!(d.scope, Scope::Feature);
+        assert_eq!(d.scope.short(), "DR");
+        // A feature decision writes no scope line: old files stay as they are.
+        assert!(!d.render().contains("scope"));
+        d.scope = Scope::Architecture;
+        d.promote_suggested = Some("binds every feature".into());
+        let out = d.render();
+        assert!(out.contains("scope: architecture\n"), "{out}");
+        let back = Decision::parse("0002-use-jj.md", &out).unwrap();
+        assert_eq!(back, d);
+        let json = serde_json::to_value(&back).unwrap();
+        assert_eq!(json["scope"], "architecture");
+        assert_eq!(json["promoteSuggested"], "binds every feature");
+    }
+
+    #[test]
+    fn sections_are_set_in_place_and_in_order() {
+        let draft = Draft {
+            title: "Use jj".into(),
+            context: "Many agents".into(),
+            decision: "Use jj".into(),
+            consequences: String::new(),
+            contract: String::new(),
+            elements: vec![],
+            supersedes: vec![],
+        };
+        let mut d = Decision::new(2, Status::Proposed, "2026-12-17", &draft, &[], &[("Jan".into(), "jj".into())]);
+        let before = d.body.clone();
+        d.set_section("Decision", "Use jj");
+        assert_eq!(d.body, before, "same text, same body");
+        d.set_section("Consequences", "Agents work in parallel");
+        d.set_section("decision", "Use jj workspaces");
+        assert_eq!(d.section("Decision"), "Use jj workspaces");
+        let order: Vec<usize> = ["## Context", "## Decision", "## Consequences", "## Conversation"]
+            .iter()
+            .map(|h| d.body.find(h).unwrap())
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{}", d.body);
+        d.set_section("Context and problem statement", "");
+        assert!(!d.body.contains("## Context"));
+        let back = Decision::parse(&d.file, &d.render()).unwrap();
+        assert_eq!(back, d);
+        let mut hand = Decision::parse(
+            "0003-x.md",
+            "---\nstatus: accepted\ndate: 2026-12-17\n---\n\n# X\n\nWritten by hand.\n",
+        )
+        .unwrap();
+        hand.set_section("Decision", "Y");
+        assert_eq!(hand.body, "\nWritten by hand.\n\n## Decision\n\nY\n");
+        hand.set_section("Decision", "Z");
+        assert_eq!(hand.body, "\nWritten by hand.\n\n## Decision\n\nZ\n");
     }
 }
